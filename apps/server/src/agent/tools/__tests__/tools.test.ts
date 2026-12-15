@@ -236,6 +236,25 @@ describe('run_command', () => {
     expect(result.blocked).toBe('sandbox_violation');
   });
 
+  it('never leaks server secrets or config into the shell', async () => {
+    // A1: the shell runs as the server user and can read mothership.db, so an
+    // exposed encryption key or JWT secret is a full compromise.
+    process.env.MOTHERSHIP_ENCRYPTION_KEY = 'ab'.repeat(32);
+    process.env.MOTHERSHIP_JWT_SECRET = 'cd'.repeat(32);
+    process.env.MOTHERSHIP_ADMIN_PASSWORD = 'leaked-admin-password';
+    process.env.NODE_ENV = 'production';
+    process.env.PORT = '3000';
+
+    const result = await runTool('run_command', ctx(), { command: 'env' });
+
+    expect(result.ok).toBe(true);
+    expect(result.output).not.toMatch(/MOTHERSHIP_/);
+    expect(result.output).not.toMatch(/^NODE_ENV=/m);
+    expect(result.output).not.toMatch(/^PORT=/m);
+    // The shell still needs to work.
+    expect(result.output).toMatch(/^PATH=/m);
+  });
+
   it('rejects an empty command', async () => {
     const result = await runTool('run_command', ctx(), { command: '   ' });
     expect(result.ok).toBe(false);

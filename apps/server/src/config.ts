@@ -96,3 +96,13 @@ function loadConfig(): AppConfig {
 }
 
 export const config: AppConfig = loadConfig();
+
+/**
+ * A1: `config` now holds these values, so remove them from the process
+ * environment. The agent's shell inherits `process.env`, runs as the server user
+ * and can read `mothership.db`; an exposed encryption key or JWT secret would let
+ * it decrypt every stored API key and forge an admin cookie (PRD.md §4).
+ */
+delete process.env.MOTHERSHIP_ADMIN_PASSWORD;
+delete process.env.MOTHERSHIP_ENCRYPTION_KEY;
+delete process.env.MOTHERSHIP_JWT_SECRET;

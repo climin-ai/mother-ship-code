@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { TOOL_LIMITS, gitDiffArgsSchema, type ToolResult } from '@mothership/shared';
+import { shellEnv } from '../../shell-env.js';
 import type { SandboxContext } from './sandbox.js';
 
 /**
@@ -24,7 +25,7 @@ export async function executeGitDiff(ctx: SandboxContext, rawArgs: unknown): Pro
         cwd: ctx.workspaceRoot,
         timeout: 30_000,
         maxBuffer: 8 * 1024 * 1024,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        env: shellEnv(),
       },
       (error, out) => {
         if (error) {

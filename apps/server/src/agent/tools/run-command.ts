@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { TOOL_LIMITS, runCommandArgsSchema, type ToolResult } from '@mothership/shared';
+import { shellEnv } from '../../shell-env.js';
 import { checkCommand, resolveSandboxPath, type SandboxContext } from './sandbox.js';
 
 /**
@@ -32,7 +33,7 @@ export async function executeRunCommand(
   return new Promise<ToolResult>((resolve) => {
     const child = spawn('sh', ['-c', args.command], {
       cwd,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      env: shellEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 

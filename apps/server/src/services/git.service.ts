@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ApiError } from '@mothership/shared';
+import { shellEnv } from '../shell-env.js';
 import { config } from '../config.js';
 
 /**
@@ -25,9 +26,12 @@ export interface GitRawResult extends GitResult {
   exitCode: number;
 }
 
-/** Never let a missing credential become an interactive prompt that hangs HTTP. */
+/**
+ * Git runs repository hooks as the server user, so it gets the same filtered
+ * environment as the shell rather than the server's full process.env.
+ */
 function gitEnv(): NodeJS.ProcessEnv {
-  return { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  return shellEnv();
 }
 
 export function runGit(
