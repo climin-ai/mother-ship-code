@@ -227,7 +227,7 @@
   * **Files:** `apps/server/src/services/diff.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, new `apps/server/src/services/__tests__/diff.service.test.ts`
   * **Verify:** permanent test using a local bare repo as `origin` and `vi.stubGlobal('fetch')` (the audit harness did exactly this). Assert: (a) two consecutive ships send `base` = default branch both times; (b) after a ship the checkout is on the default branch; (c) with a dead `origin`, `ship` rejects and afterwards `HEAD` is the original branch, `git status --porcelain` still lists the file, and `getDiff` returns `snapshot_id !== null`; (d) a retry after fixing `origin` succeeds with the same branch name. Then, on a dedicated test repo with a real PAT, open two PRs in a row.
 
-- [ ] **A3 Count all steps for tokens, tok/s and session totals** (`orchestrator.ts`, [ran], HIGH for the demo)
+- [x] **A3 Count all steps for tokens, tok/s and session totals** (`orchestrator.ts`, [ran], HIGH for the demo)
   * **Problem:** `onFinish` destructures `usage`, which in AI SDK v5 is the **last step only** (`ai@5.0.299`; the sum is `totalUsage`). A 3-step run at 1000 in / 50 out per step recorded `input 1000, output 50` (expected `3000 / 150`) and the session total was `1050`. tok/s is the headline metric for the Fireworks pitch and is under-reported. `cost_usd` is always `0`.
   * **Build:**
     1. Use `totalUsage` for `input_tokens`, `output_tokens`, `cache_read_tokens` and `addSessionUsage`. Keep the last step's `usage` for `context_tokens` (what is in the window now).

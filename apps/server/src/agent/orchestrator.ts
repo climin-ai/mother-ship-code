@@ -56,6 +56,18 @@ export interface RunAgentTurnInput {
   abortSignal: AbortSignal;
 }
 
+/**
+ * A3: model throughput, excluding time the turn spent inside tools.
+ *
+ * `toolMs` is clamped so a run that was entirely tool time cannot divide by zero.
+ */
+export function runThroughput(outputTokens: number, durationMs: number, toolMs: number): number {
+  if (outputTokens <= 0) return 0;
+
+  const modelMs = Math.max(1, durationMs - Math.max(0, toolMs));
+  return outputTokens / (modelMs / 1000);
+}
+
 /** Extract the text of a UI message for storage and search. */
 function messageText(message: UIMessage): string {
   return message.parts
@@ -68,8 +80,10 @@ function buildToolSet(params: {
   ctx: SandboxContext;
   runId: string;
   writer: UIMessageStreamWriter<UIMessage>;
+  /** Accumulates time spent inside tools, excluded from tok/s. */
+  timing: { ms: number };
 }) {
-  const { ctx, runId, writer } = params;
+  const { ctx, runId, writer, timing } = params;
 
   const executeTool = (name: ToolName) => async (rawArgs: unknown) => {
     const callId = randomUUID();
@@ -112,12 +126,15 @@ function buildToolSet(params: {
 
     const result = await runTool(name, ctx, rawArgs);
 
+    const durationMs = Date.now() - startedAt;
+    timing.ms += durationMs;
+
     completeToolCall({
       id: callId,
       status: result.blocked ? 'blocked' : result.ok ? 'success' : 'error',
       exit_code: result.exitCode ?? null,
       output_preview: result.output.slice(0, 4096),
-      duration_ms: Date.now() - startedAt,
+      duration_ms: durationMs,
     });
 
     return result;
@@ -201,7 +218,13 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     mode: input.permissionMode,
   };
 
-  const tools = buildToolSet({ ctx, runId, writer: input.writer });
+  /**
+   * A3: shell and tool time is not model time. Accumulating it here keeps a long
+   * `run_command` from diluting the tok/s the pitch is built on.
+   */
+  const toolTiming = { ms: 0 };
+
+  const tools = buildToolSet({ ctx, runId, writer: input.writer, timing: toolTiming });
   const modelMessages = await convertToModelMessages(input.uiMessages);
 
   /**
@@ -216,6 +239,8 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     inputTokens: number;
     outputTokens: number;
     cacheReadTokens: number;
+    /** Tokens in the window after the last step; defaults to the totals. */
+    contextTokens?: number;
     text: string;
   }): void => {
     if (finalised) return;
@@ -229,9 +254,8 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
       input_tokens: params.inputTokens,
       output_tokens: params.outputTokens,
       cache_read_tokens: params.cacheReadTokens,
-      context_tokens: params.inputTokens + params.outputTokens,
-      tokens_per_sec:
-        durationMs > 0 && params.outputTokens > 0 ? params.outputTokens / (durationMs / 1000) : 0,
+      context_tokens: params.contextTokens ?? params.inputTokens + params.outputTokens,
+      tokens_per_sec: runThroughput(params.outputTokens, durationMs, toolTiming.ms),
       // Cost estimation needs a price table the specification does not define,
       // so this reports 0 rather than inventing rates.
       cost_usd: 0,
@@ -293,16 +317,20 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
       console.error('[agent] upstream error', error);
       finalise({ status: 'failed', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, text: '' });
     },
-    onFinish: ({ text, usage, finishReason }) => {
+    onFinish: ({ text, usage, totalUsage, finishReason }) => {
       finalise({
         status: input.abortSignal.aborted
           ? 'aborted'
           : finishReason === 'error'
             ? 'failed'
             : 'completed',
-        inputTokens: usage.inputTokens ?? 0,
-        outputTokens: usage.outputTokens ?? 0,
-        cacheReadTokens: usage.cachedInputTokens ?? 0,
+        // A3: `usage` is the LAST step only. `totalUsage` is the sum across every
+        // step, which is what the run row, the session totals and tok/s mean.
+        inputTokens: totalUsage.inputTokens ?? 0,
+        outputTokens: totalUsage.outputTokens ?? 0,
+        cacheReadTokens: totalUsage.cachedInputTokens ?? 0,
+        // The context window holds the last request plus its output.
+        contextTokens: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
         text,
       });
     },
