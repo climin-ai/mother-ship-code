@@ -139,6 +139,60 @@ export interface SessionDetail {
   runs: Array<Record<string, unknown>>;
 }
 
+export interface DiffFileEntry {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  collapsed: boolean;
+  hash: string;
+}
+
+export interface DiffPreview {
+  workspace_id: string;
+  branch: string;
+  files_changed: number;
+  additions: number;
+  deletions: number;
+  files: DiffFileEntry[];
+  snapshot_id: string | null;
+  truncated: boolean;
+  diff: string;
+}
+
+export interface PlanSummaryDto {
+  has_plan_md: boolean;
+  next_slice: { phase: string; title: string; verify_command?: string } | null;
+  completed_count: number;
+  total_count: number;
+}
+
+export interface WorkspaceFileEntry {
+  path: string;
+  type: 'file' | 'dir';
+  git_status: string;
+}
+
+export interface CreatePullRequestInput {
+  session_id?: string;
+  snapshot_id: string;
+  branch_name: string;
+  commit_message: string;
+  pr_title: string;
+  pr_body?: string;
+}
+
+export interface ShippedPullRequest {
+  id: string;
+  workspace_id: string;
+  branch_name: string;
+  commit_sha: string;
+  pr_number: number;
+  pr_url: string;
+  status: string;
+  created_at: string;
+}
+
 export const api = {
   auth: {
     me: () => get<AuthMeResponse>('/auth/me'),
@@ -168,6 +222,21 @@ export const api = {
       del<{ deleted: true; id: string; files_purged: boolean }>(
         `/workspaces/${encodeURIComponent(id)}${purgeFiles ? '?purge_files=true' : ''}`,
       ),
+    diff: (id: string) => get<DiffPreview>(`/workspaces/${encodeURIComponent(id)}/diff`),
+    files: (id: string, query: { path?: string; max_depth?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (query.path) params.set('path', query.path);
+      if (query.max_depth !== undefined) params.set('max_depth', String(query.max_depth));
+      const suffix = params.size > 0 ? `?${params.toString()}` : '';
+      return get<{ workspace_id: string; files: WorkspaceFileEntry[] }>(
+        `/workspaces/${encodeURIComponent(id)}/files${suffix}`,
+      );
+    },
+    plan: (id: string) => get<PlanSummaryDto>(`/workspaces/${encodeURIComponent(id)}/plan`),
+    createPr: (id: string, input: CreatePullRequestInput) =>
+      post<ShippedPullRequest>(`/workspaces/${encodeURIComponent(id)}/pr`, input),
+    prs: (id: string) =>
+      get<Paginated<ShippedPullRequest>>(`/workspaces/${encodeURIComponent(id)}/prs`),
   },
 
   providers: {
@@ -204,5 +273,7 @@ export const api = {
     ) => patch<SessionDto>(`/sessions/${encodeURIComponent(id)}`, input),
     remove: (id: string) =>
       del<{ deleted: true; id: string }>(`/sessions/${encodeURIComponent(id)}`),
+    /** Export is a browser download, so the SPA only needs the URL. */
+    exportUrl: (id: string) => `${BASE_PATH}/sessions/${encodeURIComponent(id)}/export`,
   },
 };

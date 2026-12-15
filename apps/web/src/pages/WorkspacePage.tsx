@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { InspectorProvider } from '@/store/inspector-store';
 import { SessionProvider, useSessionStore } from '@/store/session-store';
 import { WorkspaceProvider, useWorkspaceStore } from '@/store/workspace-store';
 import { TopWorkspaceBar } from '@/components/layout/TopWorkspaceBar';
@@ -10,6 +11,8 @@ import { AgentWorkspace } from '@/components/canvas/AgentWorkspace';
 import { WorkspaceDetails } from '@/components/canvas/WorkspaceDetails';
 import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
+import { ContextDrawer } from '@/components/drawers/ContextDrawer';
+import { VpsFilesDrawer } from '@/components/drawers/VpsFilesDrawer';
 
 interface WorkspacePageProps {
   domain: string;
@@ -23,14 +26,14 @@ interface WorkspacePageProps {
  * session is active and the repository summary when none is selected.
  */
 function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
-  const { activeWorkspace, loading, error, refresh } = useWorkspaceStore();
-  const { activeSession, tokensPerSecond } = useSessionStore();
+  const { activeWorkspace, loading, error, refresh, drawer, setDrawer } = useWorkspaceStore();
+  const { activeSession, tokensPerSecond, setQueuedPrompt } = useSessionStore();
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-base">
       <TopWorkspaceBar tokensPerSecond={tokensPerSecond} />
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <LeftSidebar onSignOut={onSignedOut} />
 
         <main className="flex min-w-0 flex-1 flex-col">
@@ -72,6 +75,13 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
         </main>
       </div>
 
+      <ContextDrawer open={drawer === 'context'} onClose={() => setDrawer(null)} />
+      <VpsFilesDrawer
+        open={drawer === 'files'}
+        onClose={() => setDrawer(null)}
+        onExecuteNextSlice={(prompt) => setQueuedPrompt(prompt)}
+      />
+
       <CloneRepoModal />
       <ModelProviderModal />
     </div>
@@ -97,7 +107,9 @@ export function WorkspacePage({ onSignedOut }: WorkspacePageProps) {
   return (
     <WorkspaceProvider onUnauthorized={onSignedOut}>
       <SessionProvider onUnauthorized={onSignedOut}>
-        <WorkspaceShell onSignedOut={() => void handleSignOut()} />
+        <InspectorProvider onUnauthorized={onSignedOut}>
+          <WorkspaceShell onSignedOut={() => void handleSignOut()} />
+        </InspectorProvider>
       </SessionProvider>
     </WorkspaceProvider>
   );

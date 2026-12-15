@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, Cpu, Loader2, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
+import { Check, Cpu, FolderTree, Loader2, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { REASONING_EFFORT_LABELS } from '@mothership/shared';
 import { cn } from '@/lib/utils';
+import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
+import { ContextRing } from '@/components/canvas/ContextRing';
 
 /**
  * Zone 3 sub-header (DESIGN.md §6.2): breadcrumb plus the `...` session actions
@@ -13,7 +15,8 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * destructive. The Context Ring and drawer toggles land with their drawers.
  */
 export function WorkspaceSubHeader() {
-  const { activeWorkspace } = useWorkspaceStore();
+  const { activeWorkspace, drawer, setDrawer } = useWorkspaceStore();
+  const { telemetry } = useInspectorStore();
   const {
     activeSession,
     renameSession,
@@ -163,6 +166,27 @@ export function WorkspaceSubHeader() {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        <ContextRing
+          percent={contextPercent(telemetry)}
+          onClick={() => setDrawer(drawer === 'context' ? null : 'context')}
+          expanded={drawer === 'context'}
+        />
+
+        <button
+          type="button"
+          onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
+          aria-label="Toggle VPS files drawer"
+          aria-expanded={drawer === 'files'}
+          className={cn(
+            'rounded-md border p-1 transition-colors duration-150',
+            drawer === 'files'
+              ? 'border-focusring bg-elevated text-ink'
+              : 'border-line bg-surface text-ink-secondary hover:border-ink hover:bg-elevated hover:text-ink',
+          )}
+        >
+          <FolderTree aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+
         <button
           type="button"
           onClick={() => setProviderModalOpen(true)}
@@ -226,4 +250,18 @@ export function WorkspaceSubHeader() {
       </Dialog.Root>
     </div>
   );
+}
+
+/**
+ * Latest completed run's context usage, or null when the model capacity is not
+ * published (docs/FEATURES.md Feature 7).
+ */
+function contextPercent(telemetry: { runs: Array<Record<string, unknown>> } | null): number | null {
+  const latest = telemetry?.runs[0] as
+    { context_tokens?: number | null; context_limit?: number | null } | undefined;
+
+  if (!latest || latest.context_tokens == null || latest.context_limit == null) return null;
+  if (latest.context_limit <= 0) return null;
+
+  return (latest.context_tokens / latest.context_limit) * 100;
 }

@@ -31,6 +31,9 @@ interface SessionStoreValue {
   providerModalOpen: boolean;
   /** Live throughput from the latest completed run, read back from SQLite. */
   tokensPerSecond: number;
+  /** Prompt handed over by a drawer (the /next button) for the composer to send. */
+  queuedPrompt: string | null;
+  setQueuedPrompt: (prompt: string | null) => void;
   setSessionQuery: (query: string) => void;
   setProviderModalOpen: (open: boolean) => void;
   setReasoningEffort: (effort: ReasoningEffort) => void;
@@ -72,6 +75,7 @@ export function SessionProvider({
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('max');
   const [providerModalOpen, setProviderModalOpen] = useState(false);
   const [tokensPerSecond, setTokensPerSecond] = useState(0);
+  const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
 
   const handleFailure = useCallback(
     (caught: unknown): void => {
@@ -249,6 +253,8 @@ export function SessionProvider({
       reasoningEffort,
       providerModalOpen,
       tokensPerSecond,
+      queuedPrompt,
+      setQueuedPrompt,
       setSessionQuery,
       setProviderModalOpen,
       setReasoningEffort,
@@ -274,6 +280,7 @@ export function SessionProvider({
       reasoningEffort,
       providerModalOpen,
       tokensPerSecond,
+      queuedPrompt,
       selectModel,
       refreshSessions,
       refreshProviders,

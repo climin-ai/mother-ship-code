@@ -1,0 +1,253 @@
+import { useMemo, useState } from 'react';
+import { Check, ChevronRight, GitPullRequest, Loader2 } from 'lucide-react';
+import { ApiClientError, api } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { useInspectorStore } from '@/store/inspector-store';
+import { useSessionStore } from '@/store/session-store';
+import { useWorkspaceStore } from '@/store/workspace-store';
+
+/**
+ * Inline diff review and one-click PR shipping (DESIGN.md §5.3, §6.2;
+ * docs/FEATURES.md Feature 5).
+ *
+ * The preview is bound to a `snapshot_id`; the server refuses to commit if the
+ * working tree changed since the diff was fetched, so what the operator reviewed
+ * is exactly what ships.
+ */
+type DiffLineKind = 'add' | 'del' | 'hunk' | 'meta';
+
+function classify(line: string): DiffLineKind {
+  if (line.startsWith('@@')) return 'hunk';
+  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git'))
+    return 'meta';
+  if (line.startsWith('+')) return 'add';
+  if (line.startsWith('-')) return 'del';
+  return 'meta';
+}
+
+const LINE_CLASS: Record<DiffLineKind, string> = {
+  add: 'bg-emerald-bg text-emerald-text',
+  del: 'bg-cherry-surface text-cherry-text',
+  hunk: 'bg-royal text-royal-text',
+  meta: 'text-ink-secondary',
+};
+
+export function DiffViewerCard() {
+  const { activeWorkspace } = useWorkspaceStore();
+  const { activeSession } = useSessionStore();
+  const { diff, diffLoading, refreshDiff } = useInspectorStore();
+
+  const [expanded, setExpanded] = useState(true);
+  const [branch, setBranch] = useState('');
+  const [commitMessage, setCommitMessage] = useState('');
+  const [prTitle, setPrTitle] = useState('');
+  const [shipping, setShipping] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [shipped, setShipped] = useState<{ number: number; url: string } | null>(null);
+
+  const lines = useMemo(() => (diff?.diff ?? '').split('\n'), [diff?.diff]);
+
+  const filesChanged = diff?.files_changed ?? 0;
+  const canShip = Boolean(diff?.snapshot_id) && !diff?.truncated && branch.trim().length > 0;
+
+  if (!activeWorkspace) return null;
+  if (!diffLoading && filesChanged === 0 && !shipped) {
+    return (
+      <p className="rounded-lg border border-line bg-surface px-3 py-2 text-ui text-ink-secondary">
+        Working tree clean — no uncommitted changes.
+      </p>
+    );
+  }
+
+  async function ship(): Promise<void> {
+    if (!activeWorkspace || !diff?.snapshot_id || shipping) return;
+
+    setShipping(true);
+    setError(null);
+
+    try {
+      const result = await api.workspaces.createPr(activeWorkspace.id, {
+        ...(activeSession ? { session_id: activeSession.id } : {}),
+        snapshot_id: diff.snapshot_id,
+        branch_name: branch.trim(),
+        commit_message: commitMessage.trim() || prTitle.trim() || 'chore: apply agent changes',
+        pr_title: prTitle.trim() || commitMessage.trim() || 'Mothership Code changes',
+        pr_body: 'Automated PR shipped via Mothership Code.',
+      });
+
+      setShipped({ number: result.pr_number, url: result.pr_url });
+      await refreshDiff();
+    } catch (caught) {
+      if (caught instanceof ApiClientError) {
+        if (caught.status === 409) {
+          setError(
+            'The working tree changed since this review. Refreshing the diff — review again.',
+          );
+          await refreshDiff();
+        } else if (caught.status === 403) {
+          setError('This workspace has no GitHub PAT. Add one before shipping.');
+        } else if (caught.status === 502) {
+          setError('GitHub rejected the push. Check the PAT has repo write access.');
+        } else {
+          setError(caught.message);
+        }
+      } else {
+        setError('Could not reach the VPS. Check the server and retry.');
+      }
+    } finally {
+      setShipping(false);
+    }
+  }
+
+  return (
+    <section
+      aria-label="Changed files"
+      className="overflow-hidden rounded-lg border border-line bg-surface"
+    >
+      <button
+        type="button"
+        onClick={() => setExpanded((current) => !current)}
+        aria-expanded={expanded}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-elevated"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            'h-3 w-3 shrink-0 text-ink-muted transition-transform duration-150',
+            expanded && 'rotate-90',
+          )}
+        />
+        <span className="text-ui font-medium text-ink">Changed files</span>
+        <span className="rounded border border-line bg-base px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+          {filesChanged}
+        </span>
+        <span className="font-mono text-code text-emerald-text">+{diff?.additions ?? 0}</span>
+        <span className="font-mono text-code text-cherry-text">-{diff?.deletions ?? 0}</span>
+        <span className="flex-1" />
+        {diffLoading ? (
+          <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-ink-secondary" />
+        ) : null}
+      </button>
+
+      {expanded ? (
+        <div className="border-t border-line">
+          <ul className="divide-y divide-line">
+            {(diff?.files ?? []).map((file) => (
+              <li key={file.path} className="flex items-center gap-2 px-3 py-1.5">
+                <span
+                  className={cn(
+                    'w-4 shrink-0 text-center font-mono text-micro',
+                    file.status === 'A'
+                      ? 'text-emerald-text'
+                      : file.status === 'D'
+                        ? 'text-cherry-text'
+                        : 'text-amber-text',
+                  )}
+                >
+                  {file.status}
+                </span>
+                <span
+                  className="min-w-0 flex-1 truncate font-mono text-code text-ink"
+                  title={file.path}
+                >
+                  {file.path}
+                </span>
+                {file.collapsed ? (
+                  <span className="shrink-0 rounded border border-line bg-base px-1.5 py-0.5 font-mono text-micro text-ink-muted">
+                    lockfile collapsed
+                  </span>
+                ) : null}
+                <span className="shrink-0 font-mono text-code text-emerald-text">
+                  +{file.additions}
+                </span>
+                <span className="shrink-0 font-mono text-code text-cherry-text">
+                  -{file.deletions}
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          {diff?.truncated ? (
+            <p className="border-t border-cherry-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text">
+              This review is too large to ship. Reduce the change set and refresh.
+            </p>
+          ) : null}
+
+          {lines.length > 0 && diff?.diff ? (
+            <pre className="max-h-72 overflow-auto border-t border-line bg-base py-1 font-mono text-code">
+              {lines.map((line, index) => (
+                <div key={index} className={cn('px-3', LINE_CLASS[classify(line)])}>
+                  {line.length > 0 ? line : '\u00A0'}
+                </div>
+              ))}
+            </pre>
+          ) : null}
+
+          <div className="flex flex-col gap-2 border-t border-line bg-sidebar px-3 py-2.5">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <input
+                value={branch}
+                onChange={(event) => setBranch(event.target.value)}
+                placeholder="feat/branch-name"
+                aria-label="Branch name"
+                className="rounded-md border border-ink-secondary bg-base px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+              />
+              <input
+                value={commitMessage}
+                onChange={(event) => setCommitMessage(event.target.value)}
+                placeholder="Commit message"
+                aria-label="Commit message"
+                className="rounded-md border border-ink-secondary bg-base px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+              />
+              <input
+                value={prTitle}
+                onChange={(event) => setPrTitle(event.target.value)}
+                placeholder="Pull request title"
+                aria-label="Pull request title"
+                className="rounded-md border border-ink-secondary bg-base px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+              />
+            </div>
+
+            {error ? (
+              <p role="alert" className="text-[11px] leading-4 text-crimson-text">
+                {error}
+              </p>
+            ) : null}
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-code text-ink-muted">
+                {diff?.branch ? `on ${diff.branch}` : ''}
+              </span>
+
+              {shipped ? (
+                <a
+                  href={shipped.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
+                >
+                  <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                  PR #{shipped.number} Opened ✓
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void ship()}
+                  disabled={!canShip || shipping}
+                  className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-white transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+                >
+                  {shipping ? (
+                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <GitPullRequest aria-hidden="true" className="h-3.5 w-3.5" />
+                  )}
+                  <span>{shipping ? 'Shipping…' : 'Commit & Open PR'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}

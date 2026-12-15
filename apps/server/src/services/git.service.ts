@@ -21,7 +21,16 @@ export interface GitResult {
   stderr: string;
 }
 
-function runGit(
+export interface GitRawResult extends GitResult {
+  exitCode: number;
+}
+
+/** Never let a missing credential become an interactive prompt that hangs HTTP. */
+function gitEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+}
+
+export function runGit(
   args: string[],
   options: { cwd?: string; timeoutMs?: number } = {},
 ): Promise<GitResult> {
@@ -33,9 +42,7 @@ function runGit(
         cwd: options.cwd,
         timeout: options.timeoutMs ?? GIT_TIMEOUT_MS,
         maxBuffer: MAX_BUFFER_BYTES,
-        // Never let a missing credential turn into an interactive prompt that
-        // hangs the HTTP request.
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        env: gitEnv(),
       },
       (error, stdout, stderr) => {
         if (error) {
@@ -51,6 +58,40 @@ function runGit(
           return;
         }
         resolve({ stdout, stderr });
+      },
+    );
+  });
+}
+
+/**
+ * Run git and return its output even when it exits non-zero.
+ *
+ * `git diff` and `git diff --no-index` exit 1 when they find differences, which
+ * is a normal result rather than a failure.
+ */
+export function runGitRaw(
+  args: string[],
+  options: { cwd?: string; timeoutMs?: number } = {},
+): Promise<GitRawResult> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      args,
+      {
+        cwd: options.cwd,
+        timeout: options.timeoutMs ?? GIT_TIMEOUT_MS,
+        maxBuffer: MAX_BUFFER_BYTES,
+        env: gitEnv(),
+      },
+      (error, stdout, stderr) => {
+        const exitCode =
+          error && typeof (error as { code?: unknown }).code === 'number'
+            ? (error as { code: number }).code
+            : error
+              ? 1
+              : 0;
+
+        resolve({ stdout, stderr, exitCode });
       },
     );
   });

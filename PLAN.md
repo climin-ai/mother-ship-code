@@ -78,20 +78,20 @@
 
 *Goal: Complete all Startup-ready developer workflows—inline git diffs, one-click GitHub PRs, `/next` `PLAN.md` execution, and telemetry/files drawers.*
 
-- [ ] **3.1 Vertical Slice — Live Git Diff & One-Click GitHub PR Shipper**
+- [x] **3.1 Vertical Slice — Live Git Diff & One-Click GitHub PR Shipper**
   * **Build:** Implement `GET /api/v1/workspaces/:id/diff` and `POST /api/v1/workspaces/:id/pr` (revalidate combined `snapshot_id`, branch, stage reviewed contents, commit, push via encrypted PAT, GitHub REST PR creation, insert into `pull_requests`), wired to inline collapsible `DiffViewerCard.tsx` with `Commit & Open PR` button.
   * **Review:** Cap the browser preview at 250 KB after auto-collapsing known lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `Cargo.lock`). Bind `snapshot_id` to the workspace, HEAD, complete reviewed file list and full content hashes, including collapsed files. Keep the 50 KB limit on the LLM's `git_diff` tool. Read paginated PR history from `GET /api/v1/workspaces/:id/prs` using `idx_pull_requests_workspace`.
   * **Files:** `apps/server/src/services/git.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `apps/server/src/db/queries.ts`
   * **Depends on:** `2.3`
   * **Verify:** Let the agent edit a file in a test GitHub repo, inspect the solid green/cherry unified diff in the feed, click `Commit & Open PR`, and confirm a real PR opens on GitHub. Verify a large collapsed lockfile can ship and that the resulting PR appears in history. Changing its contents invalidates the snapshot. Stale or genuinely truncated previews cannot ship.
 
-- [ ] **3.2 Vertical Slice — `/next` `PLAN.md` Parser & VPS Files Drawer**
+- [x] **3.2 Vertical Slice — `/next` `PLAN.md` Parser & VPS Files Drawer**
   * **Build:** Implement `plan.service.ts`, `GET /api/v1/workspaces/:id/files`, and `GET /api/v1/workspaces/:id/plan`, wired to `VpsFilesDrawer.tsx` (`Changed on VPS` + `Execute /next Slice` button) and `/next` prompt injection in `prompts.ts`.
   * **Files:** `apps/server/src/services/plan.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `apps/server/src/agent/prompts.ts`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`
   * **Depends on:** `2.3`
   * **Verify:** Open a repo containing `PLAN.md`, open the VPS Files Drawer, click `Execute /next Slice`, and confirm the agent targets the first unchecked task.
 
-- [ ] **3.3 Vertical Slice — Context & Telemetry Inspector Drawer + JSON Export**
+- [x] **3.3 Vertical Slice — Context & Telemetry Inspector Drawer + JSON Export**
   * **Build:** Implement `GET /api/v1/sessions/:id/export` and wire `ContextDrawer.tsx` (circular usage ring from the latest context size and model capacity, provider/model, cache tokens, session cost, raw message log table, and `Export JSON` download). Share the export endpoint with the session menu.
   * **Files:** `apps/server/src/routes/sessions.routes.ts`, `apps/web/src/components/drawers/ContextDrawer.tsx`, `apps/web/src/components/layout/WorkspaceSubHeader.tsx`
   * **Depends on:** `2.3`

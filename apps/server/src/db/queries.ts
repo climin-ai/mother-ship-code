@@ -768,3 +768,67 @@ export function failInterruptedRuns(): number {
 
   return result.changes;
 }
+
+/* ── Pull requests ─────────────────────────────────────────────────────────── */
+
+export interface PullRequestRow {
+  id: string;
+  workspace_id: string;
+  session_id: string | null;
+  branch_name: string;
+  commit_sha: string;
+  pr_number: number | null;
+  pr_url: string | null;
+  title: string;
+  status: 'open' | 'merged' | 'closed';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InsertPullRequestInput {
+  id: string;
+  workspace_id: string;
+  session_id: string | null;
+  branch_name: string;
+  commit_sha: string;
+  pr_number: number | null;
+  pr_url: string | null;
+  title: string;
+}
+
+export function insertPullRequest(input: InsertPullRequestInput): void {
+  getDb()
+    .prepare(
+      `INSERT INTO pull_requests
+         (id, workspace_id, session_id, branch_name, commit_sha, pr_number, pr_url, title, status, created_at, updated_at)
+       VALUES
+         (@id, @workspace_id, @session_id, @branch_name, @commit_sha, @pr_number, @pr_url, @title, 'open', ${NOW}, ${NOW})`,
+    )
+    .run(input);
+}
+
+/** Newest first, using idx_pull_requests_workspace (docs/API.md §3.3). */
+export function listPullRequests(
+  workspaceId: string,
+  limit: number,
+  offset: number,
+): PullRequestRow[] {
+  return getDb()
+    .prepare<[string, number, number], PullRequestRow>(
+      `SELECT * FROM pull_requests
+       WHERE workspace_id = ?
+       ORDER BY created_at DESC, id DESC
+       LIMIT ? OFFSET ?`,
+    )
+    .all(workspaceId, limit, offset);
+}
+
+export function countPullRequests(workspaceId: string): number {
+  return (
+    getDb()
+      .prepare<[string], { total: number }>(
+        `SELECT COUNT(*) AS total FROM pull_requests WHERE workspace_id = ?`,
+      )
+      .get(workspaceId)?.total ?? 0
+  );
+}

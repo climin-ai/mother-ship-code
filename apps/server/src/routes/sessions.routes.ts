@@ -16,6 +16,7 @@ import {
   insertSession,
   listMessagesBySession,
   listRecentRuns,
+  listToolCallsBySession,
   listSessions,
   softDeleteSession,
   sumCacheReadTokens,
@@ -205,6 +206,32 @@ export function createSessionRoutes(): Hono {
     softDeleteSession(id);
 
     return c.json({ deleted: true as const, id });
+  });
+
+  /**
+   * Full session export (docs/API.md §3.4, docs/FEATURES.md Feature 7): the
+   * session, every message, every run and every tool call, as a download.
+   */
+  sessions.get('/:id/export', (c) => {
+    const id = c.req.param('id');
+    const session = findSessionById(id);
+
+    if (!session) {
+      throw new ApiError('NOT_FOUND', 'Session not found');
+    }
+
+    const payload = {
+      exported_at: new Date().toISOString(),
+      session: toSessionDto(session),
+      messages: listMessagesBySession(id),
+      runs: listRecentRuns(id, 1000),
+      tool_calls: listToolCallsBySession(id),
+    };
+
+    c.header('Content-Disposition', `attachment; filename="session-${id}.json"`);
+    c.header('Content-Type', 'application/json; charset=utf-8');
+
+    return c.body(JSON.stringify(payload, null, 2));
   });
 
   return sessions;

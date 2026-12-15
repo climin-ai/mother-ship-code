@@ -83,6 +83,18 @@ export const workspaceUpdateSchema = z
   })
   .strict();
 
+/** Body for POST /api/v1/workspaces/:id/pr (docs/API.md §3.3). */
+export const pullRequestCreateSchema = z
+  .object({
+    session_id: z.string().min(1).optional(),
+    snapshot_id: z.string().min(1),
+    branch_name: branchNameSchema,
+    commit_message: z.string().trim().min(1).max(200),
+    pr_title: z.string().trim().min(1).max(200),
+    pr_body: z.string().max(5000).optional(),
+  })
+  .strict();
+
 /** Public workspace shape. The PAT is only ever exposed as a boolean. */
 export interface WorkspaceDto {
   id: string;

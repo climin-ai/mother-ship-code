@@ -4,25 +4,38 @@ import { Hono } from 'hono';
 import {
   ApiError,
   listQuerySchema,
+  pullRequestCreateSchema,
   workspaceCreateSchema,
   workspaceSlugSchema,
   workspaceUpdateSchema,
 } from '@mothership/shared';
 import { config } from '../config.js';
-import { encryptSecret } from '../auth/crypto.js';
+import { decryptSecret, encryptSecret } from '../auth/crypto.js';
 import { requireAdmin } from '../auth/middleware.js';
 import {
+  countPullRequests,
   countWorkspaces,
+  findSessionById,
   findWorkspaceById,
   findWorkspaceBySlugOrPath,
+  insertPullRequest,
   insertWorkspace,
+  listPullRequests,
   listWorkspaces,
   softDeleteWorkspace,
   toWorkspaceDto,
   updateWorkspacePat,
   updateWorkspacePermissionMode,
 } from '../db/queries.js';
-import { cloneRepository, detectPlanMd, purgeWorkspaceFiles } from '../services/git.service.js';
+import {
+  cloneRepository,
+  detectPlanMd,
+  purgeWorkspaceFiles,
+  workspaceCheckoutExists,
+} from '../services/git.service.js';
+import { getDiff, shipPullRequest } from '../services/diff.service.js';
+import { listWorkspaceFiles } from '../services/files.service.js';
+import { readPlan } from '../services/plan.service.js';
 import { heavyOperationRateLimit } from '../middleware/rate-limit.js';
 
 /**
@@ -202,6 +215,163 @@ export function createWorkspaceRoutes(): Hono {
     softDeleteWorkspace(id);
 
     return c.json({ deleted: true as const, id, files_purged: filesPurged });
+  });
+
+  /* ── Review & ship (docs/API.md §3.3) ─────────────────────────────────────── */
+
+  workspaces.get('/:id/diff', async (c) => {
+    const id = c.req.param('id');
+    const existing = findWorkspaceById(id);
+
+    if (!existing) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found');
+    }
+
+    if (!workspaceCheckoutExists(existing.local_path)) {
+      throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
+    }
+
+    return c.json(await getDiff(id, existing.local_path));
+  });
+
+  workspaces.post('/:id/pr', heavyOperationRateLimit, async (c) => {
+    const id = c.req.param('id');
+    const existing = findWorkspaceById(id);
+
+    if (!existing) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found');
+    }
+
+    const raw = await c.req.json().catch(() => null);
+    const parsed = pullRequestCreateSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid pull request payload', {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    // A missing PAT is an actionable refusal, not a server fault.
+    if (!existing.github_pat_encrypted) {
+      throw new ApiError(
+        'SANDBOX_VIOLATION',
+        'This workspace has no GitHub PAT. Add one with PATCH /api/v1/workspaces/:id before shipping.',
+        { workspace_id: id },
+      );
+    }
+
+    const body = parsed.data;
+
+    if (body.session_id && !findSessionById(body.session_id)) {
+      throw new ApiError('NOT_FOUND', 'Session not found', { field: 'session_id' });
+    }
+
+    const shipped = await shipPullRequest({
+      workspaceId: id,
+      root: existing.local_path,
+      repoUrl: existing.repo_url,
+      githubPat: decryptSecret(existing.github_pat_encrypted),
+      snapshotId: body.snapshot_id,
+      branchName: body.branch_name,
+      commitMessage: body.commit_message,
+      prTitle: body.pr_title,
+      prBody: body.pr_body ?? 'Automated PR shipped via Mothership Code.',
+    });
+
+    const recordId = randomUUID();
+
+    insertPullRequest({
+      id: recordId,
+      workspace_id: id,
+      session_id: body.session_id ?? null,
+      branch_name: shipped.branch_name,
+      commit_sha: shipped.commit_sha,
+      pr_number: shipped.pr_number,
+      pr_url: shipped.pr_url,
+      title: body.pr_title,
+    });
+
+    return c.json(
+      {
+        id: recordId,
+        workspace_id: id,
+        branch_name: shipped.branch_name,
+        commit_sha: shipped.commit_sha,
+        pr_number: shipped.pr_number,
+        pr_url: shipped.pr_url,
+        status: 'open' as const,
+        created_at: new Date().toISOString(),
+      },
+      201,
+    );
+  });
+
+  workspaces.get('/:id/prs', (c) => {
+    const id = c.req.param('id');
+
+    if (!findWorkspaceById(id)) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found');
+    }
+
+    const parsed = listQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid list query');
+    }
+
+    const { limit, offset } = parsed.data;
+    const rows = listPullRequests(id, limit, offset);
+    const total = countPullRequests(id);
+
+    return c.json({
+      data: rows.map((row) => ({
+        id: row.id,
+        workspace_id: row.workspace_id,
+        pr_number: row.pr_number,
+        title: row.title,
+        pr_url: row.pr_url,
+        status: row.status,
+        created_at: row.created_at,
+      })),
+      pagination: { total, limit, offset, has_more: offset + rows.length < total },
+    });
+  });
+
+  workspaces.get('/:id/files', async (c) => {
+    const id = c.req.param('id');
+    const existing = findWorkspaceById(id);
+
+    if (!existing) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found');
+    }
+
+    if (!workspaceCheckoutExists(existing.local_path)) {
+      throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
+    }
+
+    const requestedPath = c.req.query('path');
+    const maxDepthRaw = c.req.query('max_depth');
+    const maxDepth = maxDepthRaw ? Number.parseInt(maxDepthRaw, 10) : undefined;
+
+    return c.json(
+      await listWorkspaceFiles(id, existing.local_path, {
+        ...(requestedPath ? { path: requestedPath } : {}),
+        ...(maxDepth !== undefined && Number.isFinite(maxDepth) ? { maxDepth } : {}),
+      }),
+    );
+  });
+
+  workspaces.get('/:id/plan', (c) => {
+    const id = c.req.param('id');
+    const existing = findWorkspaceById(id);
+
+    if (!existing) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found');
+    }
+
+    return c.json(readPlan(existing.local_path));
   });
 
   return workspaces;

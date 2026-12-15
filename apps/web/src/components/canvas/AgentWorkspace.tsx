@@ -3,9 +3,11 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { PermissionMode, SessionMode } from '@mothership/shared';
 import { api } from '@/lib/api';
+import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
+import { DiffViewerCard } from '@/components/canvas/DiffViewerCard';
 import { FloatingComposer } from '@/components/composer/FloatingComposer';
 
 /**
@@ -24,7 +26,10 @@ export function AgentWorkspace() {
     reasoningEffort,
     setProviderModalOpen,
     setTokensPerSecond,
+    queuedPrompt,
+    setQueuedPrompt,
   } = useSessionStore();
+  const { refreshDiff, refreshTelemetry } = useInspectorStore();
 
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<SessionMode>(activeSession?.mode ?? 'build');
@@ -109,6 +114,10 @@ export function AgentWorkspace() {
         if (typeof latest?.tokens_per_sec === 'number') {
           setTokensPerSecond(latest.tokens_per_sec);
         }
+
+        // A finished run may have edited files and spent tokens, so the review
+        // card and the telemetry drawer both need fresh data.
+        await Promise.all([refreshDiff(), refreshTelemetry()]);
       } catch {
         // Telemetry is advisory; a failed refresh must not disturb the thread.
       }
@@ -117,7 +126,7 @@ export function AgentWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [status, activeSession?.id, setTokensPerSecond]);
+  }, [status, activeSession?.id, setTokensPerSecond, refreshDiff, refreshTelemetry]);
 
   const submit = useCallback(
     (text: string) => {
@@ -134,6 +143,14 @@ export function AgentWorkspace() {
     [activeSession, selectedProvider, selectedModelId, sendMessage],
   );
 
+  // The VPS Files drawer hands over a /next prompt; send it once.
+  useEffect(() => {
+    if (!queuedPrompt) return;
+    const prompt = queuedPrompt;
+    setQueuedPrompt(null);
+    setInput(prompt);
+  }, [queuedPrompt, setQueuedPrompt]);
+
   const disabled = !activeSession || !selectedProvider || !selectedModelId;
 
   return (
@@ -144,6 +161,10 @@ export function AgentWorkspace() {
           onQuickStart={disabled ? undefined : submit}
           disabled={disabled || streaming}
         />
+
+        <div className="mx-auto w-full max-w-canvas px-4 pb-4">
+          <DiffViewerCard />
+        </div>
       </div>
 
       <FloatingComposer
