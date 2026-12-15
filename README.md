@@ -19,6 +19,19 @@ pnpm dev
 
 Open `https://localhost:5173`. The API listens on `http://localhost:3000`; Vite proxies `/api/v1` to it.
 
+## Docker
+
+```bash
+# Required in .env (or the shell):
+#   MOTHERSHIP_DOMAIN, MOTHERSHIP_ADMIN_PASSWORD,
+#   MOTHERSHIP_ENCRYPTION_KEY, MOTHERSHIP_JWT_SECRET
+docker compose up --build -d
+```
+
+The app container is never published; Caddy is the only ingress and terminates
+TLS. Data lives in the `mothership_data` (SQLite) and `mothership_workspaces`
+(checkouts) volumes.
+
 ## Quality gates
 
 ```bash

@@ -30,8 +30,11 @@ COPY packages/shared/package.json packages/shared/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile
+# BuildKit's `--mount=type=cache` would speed repeat installs up, but this host
+# runs the legacy builder without the buildx plugin. A plain install keeps the
+# image buildable everywhere; layer caching still skips this step when the
+# manifests above are unchanged.
+RUN pnpm install --frozen-lockfile
 
 # ── build: compile the SPA and bundle the server ──────────────────────────────
 FROM deps AS build

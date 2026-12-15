@@ -122,7 +122,7 @@
 
 *Goal: Package Mothership Code into a hardened 2-service Docker Compose stack and deploy live on a Linux VPS with Caddy Auto-HTTPS.*
 
-- [ ] **5.1 Production Multi-Stage Dockerfile & Static SPA Serving**
+- [x] **5.1 Production Multi-Stage Dockerfile & Static SPA Serving**
   * **Build:** Configure Hono to serve `apps/web/dist` in production, write multi-stage non-root `Dockerfile` (Node 22 + `git` + `ripgrep`), `docker-compose.yml` (`cap_drop: [ALL]`, `no-new-privileges:true`), and `Caddyfile`. Use `GET /api/v1/health` for the Docker healthcheck.
   * **Files:** `Dockerfile`, `docker-compose.yml`, `Caddyfile`, `apps/server/src/index.ts`
   * **Depends on:** `3.3`
