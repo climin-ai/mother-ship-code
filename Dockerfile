@@ -52,13 +52,30 @@ RUN pnpm deploy --filter @mothership/server --prod /out/server \
 # ── runtime: minimal, non-root, read-only ─────────────────────────────────────
 FROM node:${NODE_VERSION} AS runtime
 
+# B1: the agent runs the cloned repo's own toolchain, so the image ships one.
+# Without these, only plain-npm JavaScript repositories can be built; pnpm,
+# Python, native modules and anything needing curl fail inside the workspace.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       git \
       ripgrep \
       ca-certificates \
       tini \
- && rm -rf /var/lib/apt/lists/* /var/lib/apt/lists/*
+      build-essential \
+      python3 \
+      python3-pip \
+      python3-venv \
+      curl \
+      jq \
+      unzip \
+ && rm -rf /var/lib/apt/lists/*
+
+# pnpm is prepared at build time so the runtime never downloads a package
+# manager. COREPACK_HOME must match the runtime value: prepared into root's home
+# it is never found again, and every shell re-downloads pnpm.
+RUN mkdir -p /cache/corepack \
+ && COREPACK_HOME=/cache/corepack corepack enable \
+ && COREPACK_HOME=/cache/corepack corepack prepare pnpm@12.28.0 --activate
 
 # A fixed UID makes volume permissions predictable on the host.
 RUN groupadd --gid 10001 mothership \
@@ -69,14 +86,20 @@ COPY --from=build /out/server /app
 COPY --from=build /repo/apps/web/dist /app/web
 
 RUN mkdir -p /app/data /workspaces \
- && chown -R 10001:10001 /app/data /workspaces
+ && chown -R 10001:10001 /app/data /workspaces /cache
 
+# B1: caches live on a volume. HOME=/tmp is a tmpfs that is wiped on restart, so
+# a package download would be lost every time.
 ENV NODE_ENV=production \
     PORT=3000 \
     DATA_DIR=/app/data \
     WORKSPACES_DIR=/workspaces \
     WEB_DIST_DIR=/app/web \
-    HOME=/tmp
+    HOME=/tmp \
+    COREPACK_HOME=/cache/corepack \
+    npm_config_cache=/cache/npm \
+    PIP_CACHE_DIR=/cache/pip \
+    XDG_CACHE_HOME=/cache/xdg
 
 USER 10001:10001
 EXPOSE 3000

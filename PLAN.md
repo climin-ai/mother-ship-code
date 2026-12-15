@@ -280,7 +280,7 @@
 
 ## Phase B: Container and VPS fitness (with PLAN 5.2)
 
-- [ ] **B1 Give the runtime image a real toolchain** ([read], HIGH)
+- [x] **B1 Give the runtime image a real toolchain** ([read], HIGH)
   * **Problem:** the runtime stage is `node:22-bookworm-slim` + `git`, `ripgrep`, `tini`. There is no `python3`, `make`, `g++`, `curl`, `pnpm`, `cargo` or `go`, the root filesystem is read-only, and the user is non-root, so the agent cannot install anything outside the workspace. Plain-npm JS repos work; pnpm (including this repo), Python, Rust, Go and native-module builds do not. **Not built or run in the audit**, so confirm with the commands below.
   * **Build:**
     1. In the runtime stage (as root, before `USER`): `apt-get install -y build-essential python3 python3-pip python3-venv curl jq unzip`, then `corepack enable && corepack prepare pnpm@12.28.0 --activate`.

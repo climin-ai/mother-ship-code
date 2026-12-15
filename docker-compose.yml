@@ -27,6 +27,7 @@ services:
     volumes:
       - mothership_data:/app/data
       - mothership_workspaces:/workspaces
+      - mothership_cache:/cache
     # Hardening: no capabilities, no privilege escalation, immutable rootfs.
     cap_drop:
       - ALL
@@ -77,6 +78,7 @@ services:
 volumes:
   mothership_data:
   mothership_workspaces:
+  mothership_cache:
   caddy_data:
   caddy_config:
 

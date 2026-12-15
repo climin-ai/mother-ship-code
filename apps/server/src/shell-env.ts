@@ -12,10 +12,23 @@
  */
 const SHELL_ENV_ALLOWLIST = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TERM', 'TZ', 'CI'] as const;
 
+/**
+ * Package-manager caches live on a volume (`/cache`), and the agent's installs
+ * are the only thing that uses them. They are not secrets, and without them the
+ * work lands in `HOME=/tmp` — a tmpfs that is wiped on restart, so every run
+ * re-downloads pnpm and every dependency.
+ */
+const CACHE_ENV_ALLOWLIST = [
+  'COREPACK_HOME',
+  'npm_config_cache',
+  'PIP_CACHE_DIR',
+  'XDG_CACHE_HOME',
+] as const;
+
 export function shellEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: '0' };
 
-  for (const key of SHELL_ENV_ALLOWLIST) {
+  for (const key of [...SHELL_ENV_ALLOWLIST, ...CACHE_ENV_ALLOWLIST]) {
     const value = process.env[key];
     if (value) env[key] = value;
   }
