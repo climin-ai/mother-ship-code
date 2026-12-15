@@ -1,9 +1,24 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, Cpu, FolderTree, Loader2, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  CircleNotch,
+  Cpu,
+  DotsThree,
+  PencilSimple,
+  Trash,
+  TreeStructure,
+  X,
+} from '@phosphor-icons/react';
 import { REASONING_EFFORT_LABELS } from '@mothership/shared';
 import { cn, latestCompletedRun } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -68,8 +83,13 @@ export function WorkspaceSubHeader() {
     setConfirmOpen(false);
   }
 
+  function handleDialogChange(open: boolean): void {
+    if (!open && deleting) return;
+    setConfirmOpen(open);
+  }
+
   return (
-    <div className="flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-line bg-base px-3">
+    <div className="flex h-subheader shrink-0 items-center justify-between gap-2 border-b border-line bg-base px-3">
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="truncate text-ui text-ink-secondary">
           {activeWorkspace ? activeWorkspace.name : 'No workspace'}
@@ -103,13 +123,13 @@ export function WorkspaceSubHeader() {
                   }}
                   onBlur={() => void commitRename()}
                   maxLength={120}
-                  className="min-w-0 rounded border border-focusring bg-base px-1.5 py-0.5 text-ui text-ink"
+                  className="min-w-0 rounded-md border border-focusring bg-base px-1.5 py-0.5 text-ui text-ink"
                 />
                 <button
                   type="button"
                   aria-label="Save title"
                   onClick={() => void commitRename()}
-                  className="rounded p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink"
+                  className="rounded-md p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink"
                 >
                   <Check aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
@@ -117,7 +137,7 @@ export function WorkspaceSubHeader() {
                   type="button"
                   aria-label="Cancel rename"
                   onClick={() => setRenaming(false)}
-                  className="rounded p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink"
+                  className="rounded-md p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink"
                 >
                   <X aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
@@ -126,41 +146,29 @@ export function WorkspaceSubHeader() {
               <span className="truncate text-ui font-medium text-ink">{activeSession.title}</span>
             )}
 
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <button
-                  type="button"
-                  aria-label="Session actions"
-                  className="ms-0.5 rounded-md p-1 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink"
-                >
-                  <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-                </button>
-              </DropdownMenu.Trigger>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label="Session actions"
+                className="rounded-md p-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink"
+              >
+                <DotsThree aria-hidden="true" className="h-3.5 w-3.5" />
+              </DropdownMenuTrigger>
 
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  align="start"
-                  sideOffset={4}
-                  className="z-50 min-w-[168px] rounded-lg border border-line bg-surface p-1.5 shadow-popover"
-                >
-                  <DropdownMenu.Item
-                    onSelect={startRename}
-                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-ui text-ink-secondary outline-none data-[highlighted]:bg-elevated data-[highlighted]:text-ink"
-                  >
-                    <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>Rename</span>
-                  </DropdownMenu.Item>
+              <DropdownMenuContent align="start" className="min-w-[168px]">
+                <DropdownMenuItem onClick={startRename}>
+                  <PencilSimple aria-hidden="true" />
+                  <span>Rename</span>
+                </DropdownMenuItem>
 
-                  <DropdownMenu.Item
-                    onSelect={() => setConfirmOpen(true)}
-                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-ui text-cherry-text outline-none data-[highlighted]:bg-cherry-surface"
-                  >
-                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                    <span>Delete</span>
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+                <DropdownMenuItem
+                  onClick={() => setConfirmOpen(true)}
+                  className="text-crimson-text data-[highlighted]:bg-crimson-bg data-[highlighted]:text-crimson-text"
+                >
+                  <Trash aria-hidden="true" />
+                  <span>Delete</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         ) : null}
       </div>
@@ -172,90 +180,68 @@ export function WorkspaceSubHeader() {
           expanded={drawer === 'context'}
         />
 
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
           aria-label="Toggle VPS files drawer"
           aria-expanded={drawer === 'files'}
           className={cn(
-            'rounded-md border p-1 transition-colors duration-150',
-            drawer === 'files'
-              ? 'border-focusring bg-elevated text-ink'
-              : 'border-line bg-surface text-ink-secondary hover:border-ink hover:bg-elevated hover:text-ink',
+            'h-8 w-8 p-0',
+            drawer === 'files' ? 'border-focusring bg-elevated text-ink' : 'text-ink-secondary',
           )}
         >
-          <FolderTree aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+          <TreeStructure aria-hidden="true" />
+        </Button>
 
-        <button
-          type="button"
-          onClick={(event) => openProviderModal(event.currentTarget)}
-          className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:border-ink hover:bg-elevated hover:text-ink"
-          title="Choose provider, model and reasoning effort"
-        >
-          <Cpu aria-hidden="true" className="h-3.5 w-3.5" />
+        <Button variant="ghost" onClick={(event) => openProviderModal(event.currentTarget)}>
+          <Cpu aria-hidden="true" />
           <span className="max-w-[140px] truncate">{selectedProvider?.name ?? 'No provider'}</span>
           <span className="max-w-[120px] truncate font-mono text-code text-ink">
             {selectedModelId?.split('/').pop() ?? '—'}
           </span>
-          <span className="rounded border border-royal-border bg-royal px-1 py-0.5 font-mono text-micro text-royal-text">
+          <span className="font-mono text-code text-ink-secondary">
             {REASONING_EFFORT_LABELS[reasoningEffort]}
           </span>
-        </button>
+        </Button>
       </div>
 
-      <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-backdrop" />
-          <Dialog.Content
-            aria-describedby={undefined}
-            className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line bg-surface p-4 shadow-drawer"
-          >
-            <Dialog.Title className="text-section-title text-ink">Delete session?</Dialog.Title>
-            <p className="mt-2 text-body text-ink-secondary">
-              <span className="font-medium text-ink">{activeSession?.title}</span> will be
-              soft-deleted. Its messages, runs and tool calls stay in the database.
-            </p>
+      <Dialog open={confirmOpen} onOpenChange={handleDialogChange}>
+        <DialogContent className="flex max-w-sm flex-col gap-4 p-4 sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-section-title">Delete session?</DialogTitle>
+          </DialogHeader>
 
-            <div className="mt-4 flex justify-end gap-2">
-              <Dialog.Close asChild>
-                <button
-                  type="button"
-                  disabled={deleting}
-                  className="rounded-md border border-ink-secondary bg-elevated px-3 py-1.5 text-ui text-ink hover:border-ink disabled:cursor-not-allowed disabled:text-ink-muted"
-                >
-                  Cancel
-                </button>
-              </Dialog.Close>
+          <p className="text-body text-ink-secondary">
+            <span className="font-medium text-ink">{activeSession?.title}</span> will be
+            soft-deleted. Its messages, runs and tool calls stay in the database.
+          </p>
 
-              <button
-                type="button"
-                onClick={() => void confirmDelete()}
-                disabled={deleting}
-                className={cn(
-                  'flex items-center gap-2 rounded-md border border-crimson-border bg-crimson-bg px-3 py-1.5 text-ui font-semibold text-crimson-text',
-                  'hover:border-crimson-text disabled:cursor-not-allowed disabled:opacity-60',
-                )}
-              >
-                {deleting ? (
-                  <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                )}
-                <span>Delete session</span>
-              </button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" disabled={deleting} onClick={() => handleDialogChange(false)}>
+              Cancel
+            </Button>
+
+            <Button
+              variant="outline"
+              disabled={deleting}
+              onClick={() => void confirmDelete()}
+              className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-bg hover:text-crimson-text"
+            >
+              {deleting ? (
+                <CircleNotch aria-hidden="true" className="animate-spin" />
+              ) : (
+                <Trash aria-hidden="true" />
+              )}
+              <span>Delete session</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-/**
- * Latest completed run's context usage, or null when the model capacity is not
- * published (docs/FEATURES.md Feature 7).
- */
+/** Latest completed run's context usage, or null when capacity is unpublished. */
 function contextPercent(telemetry: { runs: Array<Record<string, unknown>> } | null): number | null {
   const latest = latestCompletedRun(telemetry?.runs);
 

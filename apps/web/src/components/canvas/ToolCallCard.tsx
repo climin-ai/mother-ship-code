@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import {
-  ChevronRight,
-  FileEdit,
+  CaretRight,
   FileText,
-  FolderTree,
-  GitCompare,
-  Search,
-  Terminal,
-} from 'lucide-react';
+  GitDiff,
+  MagnifyingGlass,
+  NotePencil,
+  TerminalWindow,
+  TreeStructure,
+} from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -29,12 +29,12 @@ interface ToolResultShape {
 
 const TOOL_META: Record<string, { label: string; icon: typeof FileText; tone: 'royal' | 'amber' }> =
   {
-    list_files: { label: 'List Files', icon: FolderTree, tone: 'royal' },
+    list_files: { label: 'List Files', icon: TreeStructure, tone: 'royal' },
     read_file: { label: 'Read File', icon: FileText, tone: 'royal' },
-    search_code: { label: 'Search Code', icon: Search, tone: 'royal' },
-    git_diff: { label: 'Git Diff', icon: GitCompare, tone: 'royal' },
-    write_file: { label: 'Edit File', icon: FileEdit, tone: 'amber' },
-    run_command: { label: 'Shell', icon: Terminal, tone: 'royal' },
+    search_code: { label: 'Search Code', icon: MagnifyingGlass, tone: 'royal' },
+    git_diff: { label: 'Git Diff', icon: GitDiff, tone: 'royal' },
+    write_file: { label: 'Edit File', icon: NotePencil, tone: 'amber' },
+    run_command: { label: 'Shell', icon: TerminalWindow, tone: 'royal' },
   };
 
 function isToolResult(value: unknown): value is ToolResultShape {
@@ -65,7 +65,7 @@ export function ToolCallCard({
   output?: unknown;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const meta = TOOL_META[name] ?? { label: name, icon: Terminal, tone: 'royal' as const };
+  const meta = TOOL_META[name] ?? { label: name, icon: TerminalWindow, tone: 'royal' as const };
   const Icon = meta.icon;
 
   const running = state === 'input-streaming' || state === 'input-available';
@@ -115,7 +115,7 @@ export function ToolCallCard({
       )}
     >
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 hover:bg-elevated">
-        <ChevronRight
+        <CaretRight
           aria-hidden="true"
           className="h-3 w-3 shrink-0 text-ink-muted transition-transform duration-150 group-open:rotate-90"
         />
@@ -159,7 +159,7 @@ export function ToolCallCard({
         )}
       </summary>
 
-      <pre className="max-h-80 overflow-auto border-t border-line bg-base px-3 py-2 font-mono text-code text-ink">
+      <pre className="max-h-80 overflow-auto border-t border-line bg-canvas px-3 py-2 font-mono text-code text-ink">
         {body.length > 0 ? body : '(no output)'}
         {result?.truncated ? '\n[truncated]' : ''}
       </pre>

@@ -1,4 +1,4 @@
-import { HardDrive, PanelLeft, Plus, X } from 'lucide-react';
+import { HardDrives, Plus, SidebarSimple, X } from '@phosphor-icons/react';
 import { cn, formatBytes, formatTokensPerSecond } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { MothershipMark } from '@/components/brand/MothershipMark';
@@ -37,7 +37,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
         aria-expanded={!sidebarCollapsed}
         className="rounded-md p-1.5 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
       >
-        <PanelLeft aria-hidden="true" className="h-4 w-4" />
+        <SidebarSimple aria-hidden="true" className="h-4 w-4" />
       </button>
 
       <div className="flex shrink-0 items-center gap-1.5">
@@ -49,7 +49,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
         className="hidden items-center gap-1.5 rounded border border-line bg-surface px-2 py-1 font-mono text-code text-ink-secondary xl:flex"
         title="VPS SSD usage of the workspaces volume"
       >
-        <HardDrive aria-hidden="true" className="h-3 w-3" />
+        <HardDrives aria-hidden="true" className="h-3 w-3" />
         {system
           ? `${system.hostname} · ${formatBytes(system.ssd.used_bytes)} / ${formatBytes(system.ssd.total_bytes)}`
           : 'VPS metrics unavailable'}
@@ -72,7 +72,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
                 className={cn(
                   'flex items-center gap-1.5 rounded-t-md border-b-2 px-2.5 text-ui transition-colors duration-150',
                   isActive
-                    ? 'border-cherry bg-base font-medium text-ink'
+                    ? 'border-cherry bg-canvas font-medium text-ink'
                     : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
                 )}
               >

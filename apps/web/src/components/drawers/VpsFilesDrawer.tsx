@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { FileEdit, Loader2, Play, RefreshCw } from 'lucide-react';
+import { ArrowsClockwise, CircleNotch, NotePencil, Play } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
@@ -67,7 +67,10 @@ export function VpsFilesDrawer({
           aria-label="Refresh VPS files"
           className="rounded p-1 text-ink-secondary hover:bg-elevated hover:text-ink"
         >
-          <RefreshCw aria-hidden="true" className={cn('h-3 w-3', filesLoading && 'animate-spin')} />
+          <ArrowsClockwise
+            aria-hidden="true"
+            className={cn('h-3 w-3', filesLoading && 'animate-spin')}
+          />
         </button>
       </div>
 
@@ -83,14 +86,14 @@ export function VpsFilesDrawer({
         <ul className="mt-2 flex flex-col gap-0.5">
           {changed.map((file) => (
             <li key={file.path} className="flex items-center gap-1.5">
-              <FileEdit aria-hidden="true" className="h-3 w-3 shrink-0 text-amber-text" />
+              <NotePencil aria-hidden="true" className="h-3 w-3 shrink-0 text-amber-text" />
               <span
                 className="min-w-0 flex-1 truncate font-mono text-code text-ink"
                 title={file.path}
               >
                 {file.path}
               </span>
-              <span className="shrink-0 rounded border border-line bg-base px-1 font-mono text-micro text-amber-text">
+              <span className="shrink-0 rounded border border-line bg-canvas px-1 font-mono text-micro text-amber-text">
                 {file.git_status}
               </span>
             </li>
@@ -141,7 +144,7 @@ export function VpsFilesDrawer({
 
       {filesLoading ? (
         <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
-          <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
+          <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
           Reading VPS SSD…
         </p>
       ) : null}

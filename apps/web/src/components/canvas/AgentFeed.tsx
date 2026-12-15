@@ -53,7 +53,7 @@ export function AgentFeed({ messages, onQuickStart, disabled = false }: AgentFee
                   type="button"
                   disabled={disabled}
                   onClick={() => onQuickStart(item.prompt)}
-                  className="rounded-md border border-ink-secondary bg-base px-2.5 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:text-ink-muted"
+                  className="rounded-md border border-ink-secondary bg-canvas px-2.5 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:text-ink-muted"
                 >
                   {item.label}
                 </button>

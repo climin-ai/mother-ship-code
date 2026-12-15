@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CircleNotch } from '@phosphor-icons/react';
 import { api } from '@/lib/api';
 import { LoginPage } from '@/pages/LoginPage';
 import { WorkspacePage } from '@/pages/WorkspacePage';
@@ -44,9 +44,9 @@ export function App() {
 
   if (auth.status === 'checking') {
     return (
-      <main className="grid h-full place-items-center bg-base">
+      <main className="grid h-full place-items-center bg-canvas">
         <div className="flex items-center gap-2 text-ui text-ink-secondary">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+          <CircleNotch aria-hidden="true" className="h-4 w-4 animate-spin" />
           <span role="status">Restoring session…</span>
         </div>
       </main>

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Check, ChevronRight, GitPullRequest, Loader2 } from 'lucide-react';
+import { CaretRight, Check, CircleNotch, GitPullRequest } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { cn, diffCount } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
-import { useToast } from '@/store/toast-store';
+import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
@@ -37,7 +37,6 @@ export function DiffViewerCard() {
   const { activeWorkspace } = useWorkspaceStore();
   const { activeSession } = useSessionStore();
   const { diff, diffLoading, refreshDiff } = useInspectorStore();
-  const { push: pushToast } = useToast();
 
   const [expanded, setExpanded] = useState(true);
   const [branch, setBranch] = useState('');
@@ -98,7 +97,7 @@ export function DiffViewerCard() {
       }
 
       setError(message);
-      pushToast('error', message);
+      toast.error(message);
     } finally {
       setShipping(false);
     }
@@ -115,7 +114,7 @@ export function DiffViewerCard() {
         aria-expanded={expanded}
         className="flex w-full items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-elevated"
       >
-        <ChevronRight
+        <CaretRight
           aria-hidden="true"
           className={cn(
             'h-3 w-3 shrink-0 text-ink-muted transition-transform duration-150',
@@ -132,7 +131,7 @@ export function DiffViewerCard() {
         ) : null}
         <span className="flex-1" />
         {diffLoading ? (
-          <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-ink-secondary" />
+          <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-ink-secondary" />
         ) : null}
       </button>
 
@@ -163,7 +162,7 @@ export function DiffViewerCard() {
                     {file.path}
                   </span>
                   {file.collapsed ? (
-                    <span className="shrink-0 rounded border border-line bg-base px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+                    <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
                       lockfile collapsed
                     </span>
                   ) : null}
@@ -189,7 +188,7 @@ export function DiffViewerCard() {
           ) : null}
 
           {lines.length > 0 && diff?.diff ? (
-            <pre className="max-h-72 overflow-auto border-t border-line bg-base py-1 font-mono text-code">
+            <pre className="max-h-72 overflow-auto border-t border-line bg-canvas py-1 font-mono text-code">
               {lines.map((line, index) => (
                 <div key={index} className={cn('px-3', LINE_CLASS[classify(line)])}>
                   {line.length > 0 ? line : '\u00A0'}
@@ -205,21 +204,21 @@ export function DiffViewerCard() {
                 onChange={(event) => setBranch(event.target.value)}
                 placeholder="feat/branch-name"
                 aria-label="Branch name"
-                className="rounded-md border border-ink-secondary bg-base px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="rounded-md border border-ink-secondary bg-canvas px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
               />
               <input
                 value={commitMessage}
                 onChange={(event) => setCommitMessage(event.target.value)}
                 placeholder="Commit message"
                 aria-label="Commit message"
-                className="rounded-md border border-ink-secondary bg-base px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="rounded-md border border-ink-secondary bg-canvas px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
               />
               <input
                 value={prTitle}
                 onChange={(event) => setPrTitle(event.target.value)}
                 placeholder="Pull request title"
                 aria-label="Pull request title"
-                className="rounded-md border border-ink-secondary bg-base px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="rounded-md border border-ink-secondary bg-canvas px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
               />
             </div>
 
@@ -248,7 +247,7 @@ export function DiffViewerCard() {
                   className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-white transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
                 >
                   {shipping ? (
-                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                    <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <GitPullRequest aria-hidden="true" className="h-3.5 w-3.5" />
                   )}

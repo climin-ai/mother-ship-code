@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CircleNotch } from '@phosphor-icons/react';
 import { api } from '@/lib/api';
 import { InspectorProvider } from '@/store/inspector-store';
-import { ToastProvider } from '@/store/toast-store';
+import { Toaster } from '@/components/ui/toast';
 import { SessionProvider, useSessionStore } from '@/store/session-store';
 import { WorkspaceProvider, useWorkspaceStore } from '@/store/workspace-store';
 import { TopWorkspaceBar } from '@/components/layout/TopWorkspaceBar';
@@ -12,7 +12,6 @@ import { AgentWorkspace } from '@/components/canvas/AgentWorkspace';
 import { WorkspaceDetails } from '@/components/canvas/WorkspaceDetails';
 import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
-import { ToastViewport } from '@/components/ui/ToastViewport';
 import { ContextDrawer } from '@/components/drawers/ContextDrawer';
 import { VpsFilesDrawer } from '@/components/drawers/VpsFilesDrawer';
 
@@ -32,7 +31,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
   const { activeSession, tokensPerSecond, setQueuedPrompt } = useSessionStore();
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-base">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-canvas">
       <TopWorkspaceBar tokensPerSecond={tokensPerSecond} />
 
       <div className="relative flex min-h-0 flex-1">
@@ -43,7 +42,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
 
           {loading ? (
             <div className="flex flex-1 items-center justify-center gap-2 text-ui text-ink-secondary">
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              <CircleNotch aria-hidden="true" className="h-4 w-4 animate-spin" />
               <span role="status">Loading workspaces…</span>
             </div>
           ) : error ? (
@@ -86,7 +85,6 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
 
       <CloneRepoModal />
       <ModelProviderModal />
-      <ToastViewport />
     </div>
   );
 }
@@ -111,9 +109,9 @@ export function WorkspacePage({ onSignedOut }: WorkspacePageProps) {
     <WorkspaceProvider onUnauthorized={onSignedOut}>
       <SessionProvider onUnauthorized={onSignedOut}>
         <InspectorProvider onUnauthorized={onSignedOut}>
-          <ToastProvider>
+          <Toaster>
             <WorkspaceShell onSignedOut={() => void handleSignOut()} />
-          </ToastProvider>
+          </Toaster>
         </InspectorProvider>
       </SessionProvider>
     </WorkspaceProvider>

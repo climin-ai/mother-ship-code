@@ -1,4 +1,4 @@
-import { Download, Loader2 } from 'lucide-react';
+import { CircleNotch, DownloadSimple } from '@phosphor-icons/react';
 import { api } from '@/lib/api';
 import { cn, formatCount, formatUsd, latestCompletedRun } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
@@ -75,7 +75,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
                 href={api.sessions.exportUrl(activeSession.id)}
                 className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink"
               >
-                <Download aria-hidden="true" className="h-3 w-3" />
+                <DownloadSimple aria-hidden="true" className="h-3 w-3" />
                 <span>Export JSON</span>
               </a>
             ) : null}
@@ -122,7 +122,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
           {telemetryLoading ? (
             <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
-              <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
+              <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
               Refreshing telemetry…
             </p>
           ) : null}

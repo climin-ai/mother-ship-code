@@ -4,7 +4,7 @@ import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { PermissionMode, SessionMode } from '@mothership/shared';
 import { api } from '@/lib/api';
 import { useInspectorStore } from '@/store/inspector-store';
-import { useToast } from '@/store/toast-store';
+import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
@@ -32,7 +32,6 @@ export function AgentWorkspace() {
     setQueuedPrompt,
   } = useSessionStore();
   const { refreshDiff, refreshTelemetry } = useInspectorStore();
-  const { push: pushToast } = useToast();
 
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<SessionMode>(activeSession?.mode ?? 'build');
@@ -99,7 +98,7 @@ export function AgentWorkspace() {
       // same text would double-announce to a screen reader.
       setError(null);
       setRunFailed(true);
-      pushToast('error', message);
+      toast.error(message);
 
       // Never lose the user's prompt: restore it unless they already retyped.
       setInput((current) => (current.trim().length > 0 ? current : lastSubmittedRef.current));

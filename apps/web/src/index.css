@@ -1,5 +1,9 @@
+/* UI SDK runtime styles sit in this layer, declared first so app classes win. */
+@layer ui-sdk;
+
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
 
 /**
  * DESIGN.md §2 — shadcn preset `ui-sdk-luma` (b51GFh7y6).
@@ -44,7 +48,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
 
   /* Project aliases used by the existing components */
-  --color-base: var(--background);
+  --color-canvas: var(--background);
   --color-surface: var(--card);
   --color-elevated: var(--muted);
   --color-line: var(--border);
@@ -248,7 +252,7 @@
   }
 
   body {
-    @apply bg-base font-sans text-body text-ink antialiased;
+    @apply bg-canvas font-sans text-body text-ink antialiased;
     text-rendering: optimizeLegibility;
   }
 

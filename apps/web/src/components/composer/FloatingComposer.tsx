@@ -1,6 +1,12 @@
 import { useEffect, useRef, type FormEvent, type KeyboardEvent } from 'react';
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ArrowUp, ChevronDown, Cpu, Square } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ArrowUp, CaretDown, Cpu, Square } from '@phosphor-icons/react';
 import {
   REASONING_EFFORT_LABELS,
   SESSION_MODES,
@@ -124,42 +130,28 @@ export function FloatingComposer({
         ) : null}
 
         <div className="flex items-center gap-1.5 px-2.5 pb-2.5 pt-1">
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger asChild>
-              <button
-                type="button"
-                aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
-                className="flex items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink"
-              >
-                <span>{SESSION_MODE_LABELS[mode]}</span>
-                <ChevronDown aria-hidden="true" className="h-3 w-3 opacity-70" />
-              </button>
-            </DropdownMenu.Trigger>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
+              className="flex items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
+            >
+              <span>{SESSION_MODE_LABELS[mode]}</span>
+              <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
+            </DropdownMenuTrigger>
 
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                side="top"
-                align="start"
-                sideOffset={6}
-                className="z-50 min-w-[160px] rounded-lg border border-line bg-surface p-1.5 shadow-popover"
+            <DropdownMenuContent side="top" align="start" className="min-w-[160px]">
+              <DropdownMenuRadioGroup
+                value={mode}
+                onValueChange={(next) => onModeChange(next as SessionMode)}
               >
-                <DropdownMenu.RadioGroup
-                  value={mode}
-                  onValueChange={(next) => onModeChange(next as SessionMode)}
-                >
-                  {SESSION_MODES.map((option) => (
-                    <DropdownMenu.RadioItem
-                      key={option}
-                      value={option}
-                      className="cursor-pointer rounded px-2 py-1.5 text-ui text-ink-secondary outline-none data-[highlighted]:bg-elevated data-[highlighted]:text-ink data-[state=checked]:text-cherry-text"
-                    >
-                      {SESSION_MODE_LABELS[option]}
-                    </DropdownMenu.RadioItem>
-                  ))}
-                </DropdownMenu.RadioGroup>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
+                {SESSION_MODES.map((option) => (
+                  <DropdownMenuRadioItem key={option} value={option} className="text-ink-secondary">
+                    {SESSION_MODE_LABELS[option]}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           <PermissionSelector
             value={permissionMode}

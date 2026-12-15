@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CircleNotch } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { MothershipMark } from '@/components/brand/MothershipMark';
@@ -68,7 +68,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
   }
 
   return (
-    <main className="grid min-h-full h-full place-items-center bg-base px-4 py-10">
+    <main className="grid min-h-full h-full place-items-center bg-canvas px-4 py-10">
       <div className="w-full max-w-[380px]">
         <form
           noValidate
@@ -105,7 +105,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
                 }
               }}
               className={cn(
-                'w-full rounded-md border bg-base px-3 py-2 text-ui text-ink',
+                'w-full rounded-md border bg-canvas px-3 py-2 text-ui text-ink',
                 'placeholder:text-ink-secondary',
                 'transition-colors duration-150',
                 'disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary',
@@ -140,7 +140,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
           >
             {isSubmitting ? (
               <>
-                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                 <span>Signing in…</span>
               </>
             ) : (

@@ -1,4 +1,4 @@
-import { KeyRound, ShieldCheck } from 'lucide-react';
+import { Key, ShieldCheck } from '@phosphor-icons/react';
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -67,7 +67,7 @@ export function WorkspaceDetails() {
               activeWorkspace.has_github_pat ? 'text-emerald-text' : 'text-ink-secondary',
             )}
           >
-            <KeyRound aria-hidden="true" className="h-3 w-3" />
+            <Key aria-hidden="true" className="h-3 w-3" />
             {activeWorkspace.has_github_pat ? 'configured' : 'not configured'}
           </p>
         </div>

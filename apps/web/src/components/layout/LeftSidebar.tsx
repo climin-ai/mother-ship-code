@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, FileCode2, Home, LogOut, Plus, Search } from 'lucide-react';
+import { CaretDown, FileCode, House, MagnifyingGlass, Plus, SignOut } from '@phosphor-icons/react';
 import type { SessionDto, WorkspaceDto } from '@mothership/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { useSessionStore } from '@/store/session-store';
@@ -91,12 +91,12 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
           type="button"
           className="flex items-center gap-2 rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
         >
-          <Home aria-hidden="true" className="h-3.5 w-3.5" />
+          <House aria-hidden="true" className="h-3.5 w-3.5" />
           <span>Home</span>
         </button>
 
         <div className="relative">
-          <Search
+          <MagnifyingGlass
             aria-hidden="true"
             className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
           />
@@ -107,7 +107,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             onChange={(event) => setSessionQuery(event.target.value)}
             placeholder="Search sessions…"
             aria-label="Search sessions"
-            className="w-full w-full rounded-md border border-ink-secondary bg-base py-1.5 py-1.5 ps-7 pe-2 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
+            className="w-full w-full rounded-md border border-ink-secondary bg-canvas py-1.5 py-1.5 ps-7 pe-2 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
           />
         </div>
 
@@ -116,7 +116,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
           className="flex items-center justify-between rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
         >
           <span className="flex items-center gap-2">
-            <FileCode2 aria-hidden="true" className="h-3.5 w-3.5" />
+            <FileCode aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Automations</span>
           </span>
           <span className="font-mono text-code text-ink-secondary">/next</span>
@@ -165,7 +165,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                         isActive ? 'text-cherry-text' : 'text-ink-secondary hover:text-ink',
                       )}
                     >
-                      <ChevronDown
+                      <CaretDown
                         aria-hidden="true"
                         className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
                       />
@@ -260,7 +260,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             title="Sign out"
             className="rounded p-1 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
           >
-            <LogOut aria-hidden="true" className="h-3.5 w-3.5" />
+            <SignOut aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>

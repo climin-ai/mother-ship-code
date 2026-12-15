@@ -11,3 +11,6 @@ allowBuilds:
   # @ui-sdk/core ships no install/postinstall script (only build/test), so this
   # approves nothing executable — it only stops pnpm blocking the install.
   '@ui-sdk/core': true
+  # Not in this dependency tree (leftover from an earlier npx probe); approving
+  # it is a no-op and simply lets pnpm finish the install.
+  skills: true
