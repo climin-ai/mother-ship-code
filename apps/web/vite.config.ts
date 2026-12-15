@@ -1,23 +1,26 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import basicSsl from '@vitejs/plugin-basic-ssl';
+import mkcert from 'vite-plugin-mkcert';
 
 /**
  * Local development serves the SPA over HTTPS on https://localhost:5173 because
- * the session cookie is `Secure`. `/api/v1` is proxied to the loopback Hono
- * listener so the browser only ever talks to one origin
- * (ARCHITECTURE.md §5.2).
+ * the session cookie is `Secure` (ARCHITECTURE.md §5.2).
+ *
+ * `vite-plugin-mkcert` issues a certificate signed by a local CA that the
+ * browser trusts, so `https://localhost:5173` loads without a warning. The CA is
+ * installed once into the user's certificate stores; nothing here affects the
+ * production deployment, where Caddy terminates real Let's Encrypt traffic.
+ *
+ * Set DEV_HTTPS=false only when a trusted certificate cannot be installed. The
+ * app still works because `localhost` is a secure context, so the Secure cookie
+ * is accepted over plain HTTP.
  */
 export default defineConfig(() => {
-  // HTTPS is the default because the session cookie is `Secure`. Set
-  // DEV_HTTPS=false only for local visual checks where the dev certificate is
-  // not yet trusted — `localhost` still counts as a secure context, so the
-  // Secure cookie keeps working.
   const useHttps = process.env.DEV_HTTPS !== 'false';
 
   return {
-    plugins: useHttps ? [react(), basicSsl()] : [react()],
+    plugins: useHttps ? [react(), mkcert()] : [react()],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -27,10 +30,11 @@ export default defineConfig(() => {
       host: true,
       port: 5173,
       strictPort: true,
-      ...(useHttps ? { https: {} } : {}),
       proxy: {
         '/api/v1': {
           target: `http://127.0.0.1:${process.env.PORT ?? '3000'}`,
+          // Keep the original Host header so the server's same-origin guard sees
+          // one consistent origin (apps/server/src/middleware/same-origin.ts).
           changeOrigin: false,
           secure: false,
         },

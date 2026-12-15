@@ -13,7 +13,8 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * 12px radius, drawer shadow).
  */
 export function CloneRepoModal() {
-  const { cloneModalOpen, setCloneModalOpen, cloneModalTrigger, addWorkspace } = useWorkspaceStore();
+  const { cloneModalOpen, setCloneModalOpen, cloneModalTrigger, addWorkspace } =
+    useWorkspaceStore();
 
   const [repoUrl, setRepoUrl] = useState('');
   const [githubPat, setGithubPat] = useState('');

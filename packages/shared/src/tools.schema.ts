@@ -127,4 +127,3 @@ export interface ToolResult {
   /** Machine-readable refusal reason, for blocked calls. */
   blocked?: 'sandbox_violation' | 'protected_path' | 'read_only' | 'approval_required';
 }
-

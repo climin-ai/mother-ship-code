@@ -32,7 +32,8 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
   const isSubmitting = status === 'submitting';
   const hasError = status === 'error';
 
-  const displayDomain = domain ?? (typeof window === 'undefined' ? 'localhost' : window.location.hostname);
+  const displayDomain =
+    domain ?? (typeof window === 'undefined' ? 'localhost' : window.location.hostname);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -114,7 +115,11 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
             />
 
             {hasError && error ? (
-              <p id={errorId} role="alert" className="mt-1.5 text-[11px] leading-4 text-crimson-text">
+              <p
+                id={errorId}
+                role="alert"
+                className="mt-1.5 text-[11px] leading-4 text-crimson-text"
+              >
                 {error}
               </p>
             ) : null}

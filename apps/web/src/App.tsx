@@ -5,9 +5,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { WorkspacePage } from '@/pages/WorkspacePage';
 
 type AuthState =
-  | { status: 'checking' }
-  | { status: 'anonymous' }
-  | { status: 'authenticated'; domain: string };
+  { status: 'checking' } | { status: 'anonymous' } | { status: 'authenticated'; domain: string };
 
 /**
  * Auth gate (ARCHITECTURE.md §2, DESIGN.md §6).
@@ -65,5 +63,7 @@ export function App() {
     );
   }
 
-  return <WorkspacePage domain={auth.domain} onSignedOut={() => setAuth({ status: 'anonymous' })} />;
+  return (
+    <WorkspacePage domain={auth.domain} onSignedOut={() => setAuth({ status: 'anonymous' })} />
+  );
 }

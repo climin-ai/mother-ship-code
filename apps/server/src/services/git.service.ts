@@ -21,7 +21,10 @@ export interface GitResult {
   stderr: string;
 }
 
-function runGit(args: string[], options: { cwd?: string; timeoutMs?: number } = {}): Promise<GitResult> {
+function runGit(
+  args: string[],
+  options: { cwd?: string; timeoutMs?: number } = {},
+): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
@@ -37,9 +40,13 @@ function runGit(args: string[], options: { cwd?: string; timeoutMs?: number } = 
       (error, stdout, stderr) => {
         if (error) {
           reject(
-            new ApiError('UPSTREAM_ERROR', `git ${args[0] ?? ''} failed: ${stderr.trim() || error.message}`, {
-              exit_code: typeof error.code === 'number' ? error.code : null,
-            }),
+            new ApiError(
+              'UPSTREAM_ERROR',
+              `git ${args[0] ?? ''} failed: ${stderr.trim() || error.message}`,
+              {
+                exit_code: typeof error.code === 'number' ? error.code : null,
+              },
+            ),
           );
           return;
         }

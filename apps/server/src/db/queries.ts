@@ -294,7 +294,10 @@ export function findWorkspaceById(id: string): WorkspaceRow | undefined {
 }
 
 /** Includes soft-deleted rows: slugs and paths stay reserved forever. */
-export function findWorkspaceBySlugOrPath(slug: string, localPath: string): WorkspaceRow | undefined {
+export function findWorkspaceBySlugOrPath(
+  slug: string,
+  localPath: string,
+): WorkspaceRow | undefined {
   return getDb()
     .prepare<[string, string], WorkspaceRow>(
       `SELECT * FROM workspaces WHERE slug = ? OR local_path = ? LIMIT 1`,
@@ -405,14 +408,7 @@ export function listSessions(options: SessionListOptions): SessionRow[] {
        ORDER BY last_activity_at DESC
        LIMIT ? OFFSET ?`,
     )
-    .all(
-      workspaceId,
-      workspaceId,
-      like,
-      like,
-      options.limit,
-      options.offset,
-    );
+    .all(workspaceId, workspaceId, like, like, options.limit, options.offset);
 }
 
 export function countSessions(workspaceId?: string, q?: string): number {
@@ -421,10 +417,7 @@ export function countSessions(workspaceId?: string, q?: string): number {
 
   return (
     getDb()
-      .prepare<
-        [string | null, string | null, string | null, string | null],
-        { total: number }
-      >(
+      .prepare<[string | null, string | null, string | null, string | null], { total: number }>(
         `SELECT COUNT(*) AS total FROM sessions
          WHERE deleted_at IS NULL
            AND (? IS NULL OR workspace_id = ?)

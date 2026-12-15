@@ -60,9 +60,7 @@ export function slugifyRepoName(name: string): string {
 }
 
 /** Parse `owner/name` and `name` out of a GitHub HTTPS URL. */
-export function parseGithubRepoUrl(
-  url: string,
-): { owner: string; name: string } | null {
+export function parseGithubRepoUrl(url: string): { owner: string; name: string } | null {
   const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url.trim());
   if (!match) return null;
   const [, owner, name] = match;

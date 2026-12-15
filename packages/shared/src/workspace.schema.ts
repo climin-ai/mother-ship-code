@@ -51,7 +51,7 @@ export const SESSION_MODE_LABELS: Record<SessionMode, string> = {
 };
 
 /** Git branch names are validated with Git's own rules (docs/AUTH_SECURITY.md §5). */
-export const BRANCH_NAME_PATTERN = /^(?!\/)(?!.*\.\.)(?!.*\/$)[A-Za-z0-9._\/-]{1,120}$/;
+export const BRANCH_NAME_PATTERN = /^(?!\/)(?!.*\.\.)(?!.*\/$)[A-Za-z0-9._/-]{1,120}$/;
 
 export const branchNameSchema = z
   .string()

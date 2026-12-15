@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Mothership Code SPA — React, Vite, Tailwind and the solid matte dark charcoal design system.",
   "scripts": {
-    "dev": "vite",
+    "dev": "TRUST_STORES=nss vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
@@ -17,11 +17,7 @@
     "@fontsource/jetbrains-mono": "^5.1.0",
     "@mothership/shared": "workspace:*",
     "@radix-ui/react-dialog": "^1.1.4",
-    "@radix-ui/react-dropdown-menu": "^2.1.4",
-    "@radix-ui/react-popover": "^1.1.4",
-    "@radix-ui/react-tooltip": "^1.1.6",
     "ai": "^5.0.0",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",
@@ -31,13 +27,13 @@
   "devDependencies": {
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-basic-ssl": "^1.2.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",
     "vite": "^6.0.7",
+    "vite-plugin-mkcert": "^2.1.0",
     "vitest": "^2.1.8"
   }
 }

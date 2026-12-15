@@ -78,7 +78,10 @@ const get = <T>(path: string): Promise<T> => request<T>(path);
 const post = <T>(path: string, body?: unknown): Promise<T> =>
   request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
 const patch = <T>(path: string, body?: unknown): Promise<T> =>
-  request<T>(path, { method: 'PATCH', body: body === undefined ? undefined : JSON.stringify(body) });
+  request<T>(path, {
+    method: 'PATCH',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 const del = <T>(path: string): Promise<T> => request<T>(path, { method: 'DELETE' });
 
 export interface CreateWorkspaceInput {

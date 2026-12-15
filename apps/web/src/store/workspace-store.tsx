@@ -82,7 +82,10 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     setError(null);
 
     try {
-      const [list, info] = await Promise.all([api.workspaces.list({ limit: 100 }), api.system.info()]);
+      const [list, info] = await Promise.all([
+        api.workspaces.list({ limit: 100 }),
+        api.system.info(),
+      ]);
 
       setWorkspaces(list.data);
       setSystem(info);

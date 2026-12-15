@@ -58,12 +58,7 @@ export function decryptSecret(payload: string): string {
 const PASSWORD_SALT = Buffer.from('mothership-code:admin:v1', 'utf8');
 const SCRYPT_PARAMS = { N: 16_384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 } as const;
 
-const expectedPasswordHash = scryptSync(
-  config.adminPassword,
-  PASSWORD_SALT,
-  32,
-  SCRYPT_PARAMS,
-);
+const expectedPasswordHash = scryptSync(config.adminPassword, PASSWORD_SALT, 32, SCRYPT_PARAMS);
 
 export function verifyAdminPassword(candidate: string): boolean {
   if (typeof candidate !== 'string' || candidate.length === 0) return false;

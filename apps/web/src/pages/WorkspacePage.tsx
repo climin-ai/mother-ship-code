@@ -105,7 +105,9 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
                       <p
                         className={cn(
                           'mt-1 flex items-center gap-1.5 text-code',
-                          activeWorkspace.has_github_pat ? 'text-emerald-text' : 'text-ink-secondary',
+                          activeWorkspace.has_github_pat
+                            ? 'text-emerald-text'
+                            : 'text-ink-secondary',
                         )}
                       >
                         <KeyRound aria-hidden="true" className="h-3 w-3" />

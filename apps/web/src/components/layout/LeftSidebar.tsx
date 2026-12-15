@@ -138,7 +138,9 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                       ) : null}
                     </summary>
 
-                    <p className="px-6 py-1.5 text-code font-mono text-ink-muted">No sessions yet</p>
+                    <p className="px-6 py-1.5 text-code font-mono text-ink-muted">
+                      No sessions yet
+                    </p>
                   </details>
                 </li>
               );
