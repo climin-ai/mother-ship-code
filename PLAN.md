@@ -304,7 +304,7 @@
   * **Files:** `apps/server/src/agent/tools/sandbox.ts`, `apps/server/src/agent/tools/read-file.ts`, `apps/server/src/agent/prompts.ts`, `apps/server/src/agent/tools/__tests__/sandbox.test.ts`
   * **Verify:** tests assert the three `rm` examples above are blocked, `rm -rf node_modules` in the workspace is still allowed, and `read_file .env` returns a blocked result.
 
-- [ ] **B4 Approvals: fix the session id and add the missing tests** ([read], LOW)
+- [x] **B4 Approvals: fix the session id and add the missing tests** ([read], LOW)
   * **Problem:** `orchestrator.ts:89` sets `sessionId: ctx.workspaceRoot`. No test covers approval refusal, cancellation, stale decisions or replay, although FEATURES F4 requires them. `chat.routes.ts` rejects `extended_path` and `full_ssd` before streaming, so the approval path is unreachable today (acceptable per PRD, but then it should be tested at unit level).
   * **Build:** pass `input.session.id` into `buildToolSet`; add `approvals.test.ts` covering approve, reject, timeout-is-reject, wrong `runId`, and second use of the same `approval_id` (`CONFLICT`).
   * **Files:** `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/approvals.ts`, new `apps/server/src/agent/__tests__/approvals.test.ts`

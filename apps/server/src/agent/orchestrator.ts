@@ -100,11 +100,13 @@ function messageText(message: UIMessage): string {
 function buildToolSet(params: {
   ctx: SandboxContext;
   runId: string;
+  /** B4: the approval is bound to the session, not to a filesystem path. */
+  sessionId: string;
   writer: UIMessageStreamWriter<UIMessage>;
   /** Accumulates time spent inside tools, excluded from tok/s. */
   timing: { ms: number };
 }) {
-  const { ctx, runId, writer, timing } = params;
+  const { ctx, runId, sessionId, writer, timing } = params;
 
   const executeTool = (name: ToolName) => async (rawArgs: unknown) => {
     const callId = randomUUID();
@@ -121,7 +123,7 @@ function buildToolSet(params: {
     if (requiresApproval(ctx, name)) {
       const { approval, decision } = createApproval({
         runId,
-        sessionId: ctx.workspaceRoot,
+        sessionId,
         toolName: name,
         permissionMode: ctx.mode,
         target: ctx.workspaceRoot,
@@ -258,7 +260,13 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
    */
   const toolTiming = { ms: 0 };
 
-  const tools = buildToolSet({ ctx, runId, writer: input.writer, timing: toolTiming });
+  const tools = buildToolSet({
+    ctx,
+    runId,
+    sessionId: input.session.id,
+    writer: input.writer,
+    timing: toolTiming,
+  });
   const reasoningOption = toProviderReasoningEffort(input.reasoningEffort);
   const modelMessages = await convertToModelMessages(input.uiMessages);
 
