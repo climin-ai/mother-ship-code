@@ -19,6 +19,7 @@ import {
 } from '../db/queries.js';
 import { resolveApproval } from '../agent/approvals.js';
 import { runAgentTurn } from '../agent/orchestrator.js';
+import { readPlan } from '../services/plan.service.js';
 import { chatRateLimit } from '../middleware/rate-limit.js';
 import { resolveModelId } from '../services/session-model.js';
 
@@ -77,6 +78,12 @@ export function createChatRoutes(): Hono {
     });
 
     const permissionMode: PermissionMode = body.permission_mode ?? session.permission_mode;
+    // A6: the composer's mode, resolved server-side.
+    const mode = body.mode ?? session.mode;
+
+    // A6: `/next` reads the slice here instead of trusting a client-built prompt.
+    const planSlice = mode === 'next' ? readPlan(workspace.local_path).next_slice : null;
+
     // A4: the composer's selection, falling back to the session's stored value.
     // The stored column is a plain string, so it is validated rather than cast.
     const reasoningEffort: ReasoningEffort =
@@ -143,6 +150,8 @@ export function createChatRoutes(): Hono {
           modelId,
           permissionMode,
           reasoningEffort,
+          mode,
+          planSlice,
           uiMessages,
           writer,
           abortSignal,

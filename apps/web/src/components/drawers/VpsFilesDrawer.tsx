@@ -37,21 +37,14 @@ export function VpsFilesDrawer({
 
   const changed = files.filter((file) => file.git_status !== 'clean' && file.type === 'file');
 
+  /**
+   * A6: the server owns the slice. Sending `/next` is enough — the route reads
+   * PLAN.md and injects the task, so the client no longer composes the prompt.
+   */
   function execute(): void {
     if (!plan?.next_slice) return;
 
-    const slice = plan.next_slice;
-    const prompt = [
-      '/next',
-      `Execute slice: ${slice.title}`,
-      `Phase: ${slice.phase}`,
-      slice.verify_command ? `Verify with: ${slice.verify_command}` : '',
-      'Implement only this slice, then run its verification.',
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    onExecuteNextSlice(prompt);
+    onExecuteNextSlice('/next');
     setDrawer(null);
     onClose();
   }

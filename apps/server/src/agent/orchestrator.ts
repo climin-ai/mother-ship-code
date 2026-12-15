@@ -19,6 +19,7 @@ import {
   type PermissionMode,
   type PlanSlice,
   type ReasoningEffort,
+  type SessionMode,
   type ToolName,
 } from '@mothership/shared';
 import { decryptSecret } from '../auth/crypto.js';
@@ -55,6 +56,8 @@ export interface RunAgentTurnInput {
   planSlice?: PlanSlice | null;
   /** A4: the composer's Reasoning Effort, forwarded to the provider. */
   reasoningEffort?: ReasoningEffort;
+  /** A6: the composer's mode. `ask` and `plan` cannot mutate anything. */
+  mode?: SessionMode;
   writer: UIMessageStreamWriter<UIMessage>;
   abortSignal: AbortSignal;
 }
@@ -236,9 +239,15 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     includeUsage: true,
   });
 
+  /**
+   * A6: `ask` and `plan` are read-only regardless of the permission selector.
+   * The selector is a preference; the mode is a contract.
+   */
+  const readOnlyMode = input.mode === 'ask' || input.mode === 'plan';
+
   const ctx: SandboxContext = {
     workspaceRoot: input.workspace.local_path,
-    mode: input.permissionMode,
+    mode: readOnlyMode ? 'read_only' : input.permissionMode,
     // A5: Stop must reach the tools, not just the stream.
     abortSignal: input.abortSignal,
   };
@@ -330,8 +339,9 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     system: buildSystemPrompt({
       workspaceName: input.workspace.name,
       defaultBranch: input.workspace.default_branch,
-      permissionMode: input.permissionMode,
+      permissionMode: readOnlyMode ? 'read_only' : input.permissionMode,
       planSlice: input.planSlice ?? null,
+      mode: input.mode,
     }),
     messages: modelMessages,
     tools,

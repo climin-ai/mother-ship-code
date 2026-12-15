@@ -1,4 +1,4 @@
-import type { PermissionMode, PlanSlice } from '@mothership/shared';
+import type { PermissionMode, PlanSlice, SessionMode } from '@mothership/shared';
 
 /**
  * System prompt construction (ARCHITECTURE.md §2, PLAN.md §3.2).
@@ -12,6 +12,8 @@ export interface PromptContext {
   permissionMode: PermissionMode;
   /** Injected when the run is a `/next` execution. */
   planSlice?: PlanSlice | null;
+  /** A6: the composer's mode. Enforced server-side, never just in the UI. */
+  mode?: SessionMode;
 }
 
 const TOOL_CONTRACT = `
@@ -36,7 +38,7 @@ Rules you must follow:
 6. When you finish, state what changed and what you verified.
 `.trim();
 
-const MODE_GUIDANCE: Record<PermissionMode, string> = {
+const PERMISSION_GUIDANCE: Record<PermissionMode, string> = {
   workspace_jail: 'You may read and write inside the workspace and run shell commands inside it.',
   read_only:
     'This is an audit session. You may only read, search and inspect diffs. write_file and run_command will be refused.',
@@ -46,12 +48,25 @@ const MODE_GUIDANCE: Record<PermissionMode, string> = {
     'You have host-level scope. Every tool call requires explicit human approval before it runs.',
 };
 
+/**
+ * A6: each mode has a job. `ask` and `plan` also run read-only at the tool layer,
+ * so this is guidance for a model that has already been fenced in.
+ */
+const MODE_GUIDANCE: Record<SessionMode, string> = {
+  build: 'Build mode: implement the change and verify it.',
+  plan: 'Plan mode: produce a plan only. Do not edit files or run mutating commands.',
+  ask: 'Ask mode: answer the question from the code. Do not edit files or run mutating commands.',
+  next: 'Execute the PLAN.md slice below and nothing after it.',
+};
+
 export function buildSystemPrompt(context: PromptContext): string {
   const sections = [
     TOOL_CONTRACT,
     `Workspace: ${context.workspaceName} (branch ${context.defaultBranch}).`,
-    `Permission mode: ${context.permissionMode}. ${MODE_GUIDANCE[context.permissionMode]}`,
+    `Permission mode: ${context.permissionMode}. ${PERMISSION_GUIDANCE[context.permissionMode]}`,
   ];
+
+  if (context.mode) sections.push(MODE_GUIDANCE[context.mode]);
 
   if (context.planSlice) {
     sections.push(

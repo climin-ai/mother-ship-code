@@ -160,13 +160,16 @@ export function AgentWorkspace() {
     [activeSession, selectedProvider, selectedModelId, sendMessage],
   );
 
-  // The VPS Files drawer hands over a /next prompt; send it once.
+  /**
+   * A6: the VPS Files drawer's Execute button submits the run. It used to fill
+   * the composer and wait for a second click.
+   */
   useEffect(() => {
     if (!queuedPrompt) return;
     const prompt = queuedPrompt;
     setQueuedPrompt(null);
-    setInput(prompt);
-  }, [queuedPrompt, setQueuedPrompt]);
+    submit(prompt);
+  }, [queuedPrompt, setQueuedPrompt, submit]);
 
   const disabled = !activeSession || !selectedProvider || !selectedModelId;
 

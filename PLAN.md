@@ -253,7 +253,7 @@
   * **Files:** `apps/server/src/agent/tools/run-command.ts`, `apps/server/src/agent/tools/sandbox.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/src/db/queries.ts`
   * **Verify:** unit test: `sleep 31337; echo done` with a 400 ms timeout leaves no `sleep 31337` process (`pgrep` empty). Mock-LLM scenario: abort the client at 3 s during `sleep 41`; run is `aborted`, tool call is not `running`, `pgrep -f 'sleep 41'` is empty.
 
-- [ ] **A6 Enforce Build / Plan / Ask / `/next` on the server** ([ran] for Ask, [read] for `/next`)
+- [x] **A6 Enforce Build / Plan / Ask / `/next` on the server** ([ran] for Ask, [read] for `/next`)
   * **Problem:** `body.mode` is never read. In `ask` mode the mock agent created `zz_ask_mode_test.txt`. The server-side `planSlice` path in `prompts.ts` is never called (`chat.routes.ts:131` omits it). `/next` only works because `VpsFilesDrawer.tsx` builds the prompt text on the client, and the button fills the composer instead of submitting a run (PLAN 3.2 says it submits).
   * **Build:**
     1. `const mode = body.mode ?? session.mode;` pass it to `runAgentTurn`.
