@@ -18,13 +18,108 @@ export interface PromptContext {
   runCommandEnabled: boolean;
 }
 
+/**
+ * D3: why the shell is unavailable, so the prompt can say something true and
+ * specific instead of a generic refusal.
+ */
+export type ShellUnavailableReason = 'deployment' | 'mode' | 'permission' | null;
+
+export interface ShellAvailability {
+  available: boolean;
+  reason: ShellUnavailableReason;
+}
+
+/**
+ * The single decision the prompt, the tool description and the tests share.
+ *
+ * Precedence: deployment policy, then the session mode (Ask and Plan are
+ * read-only at the tool layer), then the permission mode. Anything the model is
+ * told about shell access is derived from this, never from a single flag.
+ */
+export function shellAvailability(input: {
+  runCommandEnabled: boolean;
+  mode?: SessionMode;
+  permissionMode: PermissionMode;
+}): ShellAvailability {
+  if (!input.runCommandEnabled) return { available: false, reason: 'deployment' };
+
+  if (input.mode === 'ask' || input.mode === 'plan') return { available: false, reason: 'mode' };
+
+  if (input.permissionMode === 'read_only') return { available: false, reason: 'permission' };
+
+  return { available: true, reason: null };
+}
+
+function shellUnavailableSentence(reason: ShellUnavailableReason): string {
+  switch (reason) {
+    case 'deployment':
+      return "Shell execution is disabled on this deployment by the server's security policy.";
+    case 'mode':
+      return 'Shell execution is unavailable in Ask and Plan mode; both are read-only at the tool layer. Switch to Build to run commands.';
+    case 'permission':
+      return 'Shell execution is unavailable under the Read-Only SSD permission.';
+    default:
+      return '';
+  }
+}
+
 const SHELL_ENABLED_LINE =
   '- run_command { command, cwd? }  Run a shell command. 60s timeout, 20 KB output cap.';
 
-const SHELL_DISABLED_LINE =
-  '- run_command  UNAVAILABLE: this deployment has disabled command execution by security policy. Every call is refused.';
+const SHELL_DISABLED_LINE = (reason: ShellUnavailableReason): string =>
+  `- run_command  UNAVAILABLE: ${shellUnavailableSentence(reason)} Every call is refused.`;
 
-const TOOL_CONTRACT = (runCommandEnabled: boolean): string =>
+/**
+ * D3: dependency guidance that applies in every environment.
+ *
+ * These are the safeguards, not the mechanics: they must reach the model whether
+ * or not shell execution is available, because "you cannot install here" is not a
+ * licence to recommend approving everything somewhere else.
+ */
+const DEPENDENCY_SAFEGUARDS = [
+  'Dependencies and native builds:',
+  '- Identify the package manager and its pinned version before touching dependencies: `packageManager` in package.json, the lockfile, and `pnpm-workspace.yaml` when present. Do not assume pnpm; npm, Yarn and Bun have their own mechanisms and configuration.',
+  '- Inspect the existing dependency approval configuration first, and respect the decisions already recorded there.',
+  '- Request explicit operator approval before changing any approval configuration, and change it only for the package the operator approved.',
+  '- Never self-approve a dependency build script. Never recommend blanket approval, and never approve a package because it is popular.',
+  '- Distinguish three failures: a blocked lifecycle script (the install reports skipped builds), a missing toolchain (no compiler, wrong Node version), and an ordinary install failure (network, registry, version conflict).',
+].join('\n');
+
+/**
+ * Mechanics that only matter where commands can run. Verified against the pinned
+ * pnpm 12 documentation: approvals live in `allowBuilds`, an argument-less
+ * `approve-builds` needs a terminal, `--all` is blanket, and a named approval
+ * rebuilds that package immediately.
+ */
+const DEPENDENCY_ENABLED = [
+  '- pnpm 12 records approvals in `allowBuilds` in `pnpm-workspace.yaml`, which is the mechanism this project uses. In a cloned repository on pnpm 12.11.0 or newer, an existing `permissions` setting may control build approvals instead: detect which mechanism the repository already uses and follow that one.',
+  '- Respect the repository’s existing approval mechanism. Never add a second, competing approval configuration beside it.',
+  '- `ignoreScripts` disables lifecycle execution — it grants no approval at all.',
+  '- Never run an interactive approval command. `pnpm approve-builds` with no package names waits on a terminal this runner does not have and fails with `ERR_PNPM_APPROVE_BUILDS_NON_INTERACTIVE`; `--all` (or `dangerouslyAllowAllBuilds`) approves every pending script.',
+  '- Targeted approval is different: `pnpm approve-builds <pkg>` names one package, affects only what is named, and rebuilds an approved package that was awaiting approval right away. Propose that exact command for the operator; do not run it yourself.',
+  '- An install can add placeholder entries to `allowBuilds` for packages with skipped builds. A placeholder is not an approval until the operator sets it to true.',
+  '- After an approval, re-run the install and verify that the native module actually loads.',
+].join('\n');
+
+/**
+ * What remains true when commands cannot run: the work is handed to the operator
+ * with the exact action, and nothing is claimed to have happened.
+ */
+const DEPENDENCY_DISABLED = [
+  'Installation and rebuilding cannot be performed here: shell execution is unavailable.',
+  '- Do not modify dependency approval configuration unless the operator explicitly authorizes that change.',
+  '- Tell the operator exactly which package needs approval and the exact command to run in an environment where shell execution is enabled.',
+  '- Never claim that a package was installed, rebuilt or verified.',
+].join('\n');
+
+function dependencyGuidance(availability: ShellAvailability): string {
+  return [
+    DEPENDENCY_SAFEGUARDS,
+    availability.available ? DEPENDENCY_ENABLED : DEPENDENCY_DISABLED,
+  ].join('\n');
+}
+
+const TOOL_CONTRACT = (availability: ShellAvailability): string =>
   `
 You are Mothership Code, an autonomous coding agent running on a Linux VPS.
 
@@ -35,64 +130,86 @@ You have six tools and no others:
 - read_file { path, startLine?, endLine? }  Read a file. Returns at most 500 lines or 50 KB.
 - write_file { path, content }  Create or overwrite a file. Parent directory must exist.
 - search_code { query, path? }  ripgrep search. At most 50 matches.
-${runCommandEnabled ? SHELL_ENABLED_LINE : SHELL_DISABLED_LINE}
+${availability.available ? SHELL_ENABLED_LINE : SHELL_DISABLED_LINE(availability.reason)}
 - git_diff { staged? }  Show the unified diff against HEAD.
 
 Rules you must follow:
 1. Read before you write. Never edit a file you have not read in this session.
-2. ${runCommandEnabled ? "Verify your work: run the project's own checks (typecheck, tests, build) after editing." : 'Verify your work where you can: re-read what you changed and inspect the diff. Shell execution is disabled, so name the exact check that remains outstanding instead of running it.'}
-3. ${runCommandEnabled ? '.git and .env are protected. read_file and write_file refuse them, and the shell refuses writes to them. Templates (.env.example, .env.sample) are fine. The shell can still read a .env, so never put credentials in the workspace.' : '.git and .env are protected. read_file and write_file refuse them. Templates (.env.example, .env.sample) are fine.'}
+2. ${
+    availability.available
+      ? "Verify your work: run the project's own checks (typecheck, tests, build) after editing."
+      : 'Verify your work where you can: re-read what you changed and inspect the diff. Shell execution is unavailable here, so name the exact check that remains outstanding instead of running it.'
+  }
+3. ${
+    availability.available
+      ? '.git and .env are protected. read_file and write_file refuse them, and the shell refuses writes to them. Templates (.env.example, .env.sample) are fine. The shell can still read a .env, so never put credentials in the workspace.'
+      : '.git and .env are protected. read_file and write_file refuse them. Templates (.env.example, .env.sample) are fine.'
+  }
 4. If a tool is blocked or fails, read the error and adapt. Do not repeat the same failing call.
 5. Prefer small, focused edits over rewrites.
 6. When you finish, state what changed and what you verified.
 ${
-  runCommandEnabled
+  availability.available
     ? ''
     : `
-Shell execution is disabled on this deployment. You cannot run tests, builds or any command, and no
-approval can change that. Do not attempt run_command and do not describe commands you did not run.
-When a task needs verification, name the exact command that remains outstanding, say plainly that
-you could not run it, and never mark a PLAN.md task complete on unverified work.`
+${shellUnavailableSentence(availability.reason)}
+Do not attempt run_command and do not describe commands you did not run. When a task needs
+verification, name the exact command that remains outstanding, say plainly that you could not run it,
+and never mark a PLAN.md task complete on unverified work.`
 }
+
+${dependencyGuidance(availability)}
 `.trim();
 
 /**
- * D2.1: permission guidance depends on the deployment as well as the mode.
+ * D3: permission guidance follows the *effective* capability, not just the mode.
  *
- * Telling a model it may run shell commands when the deployment has disabled them
- * is a contradiction the model would act on, so the shell clause is generated
- * from the effective capability rather than baked into the mode.
+ * Ask and Plan run read-only at the tool layer, so advertising write access or a
+ * shell in those modes is the same contradiction as advertising it on a disabled
+ * deployment.
  */
-function permissionGuidance(mode: PermissionMode, runCommandEnabled: boolean): string {
-  switch (mode) {
-    case 'workspace_jail':
-      return runCommandEnabled
-        ? 'You may read and write inside the workspace and run shell commands inside it.'
-        : 'You may read and write inside the workspace. Shell execution is disabled by deployment policy, so every run_command call is refused.';
+function permissionGuidance(
+  permissionMode: PermissionMode,
+  availability: ShellAvailability,
+): string {
+  const modeNote =
+    availability.reason === 'mode'
+      ? ' Ask and Plan are read-only at the tool layer: write_file and run_command are refused in this mode.'
+      : '';
 
+  switch (permissionMode) {
     case 'read_only':
       return 'This is an audit session. You may only read, search and inspect diffs. write_file and run_command will be refused.';
 
+    case 'workspace_jail':
+      if (availability.available) {
+        return 'You may read and write inside the workspace and run shell commands inside it.';
+      }
+
+      return availability.reason === 'mode'
+        ? `You may read and write inside the workspace in Build mode.${modeNote}`
+        : 'You may read and write inside the workspace. Shell execution is disabled by deployment policy, so every run_command call is refused.';
+
     case 'extended_path':
-      return runCommandEnabled
+      return availability.available
         ? 'You may also reach one operator-configured mount. Writes and shell commands there require explicit human approval.'
-        : 'You may also reach one operator-configured mount. Writes there require explicit human approval, and shell execution is disabled by deployment policy.';
+        : `You may also reach one operator-configured mount, where writes require explicit human approval.${modeNote || ' Shell execution is disabled by deployment policy.'}`;
 
     case 'full_ssd':
-      return runCommandEnabled
+      return availability.available
         ? 'You have host-level scope. Every tool call requires explicit human approval before it runs.'
-        : 'You have host-level scope. Every tool call requires explicit human approval before it runs, and shell execution is disabled by deployment policy.';
+        : `You have host-level scope. Every tool call requires explicit human approval before it runs.${modeNote || ' Shell execution is disabled by deployment policy.'}`;
   }
 }
 
 /**
- * D2.1: the registered tool description must match the effective capability, so
- * the model is not offered a tool it cannot use.
+ * D2.1 / D3: the registered tool description must match the effective
+ * capability, so the model is not offered a tool it cannot use.
  */
-export function runCommandToolDescription(runCommandEnabled: boolean): string {
-  return runCommandEnabled
+export function runCommandToolDescription(availability: ShellAvailability): string {
+  return availability.available
     ? 'Run a shell command inside the workspace. 60s timeout, 20 KB output cap.'
-    : 'Unavailable on this deployment: command execution is disabled by server security policy. Every call is refused; do not call this tool.';
+    : `Unavailable here: ${shellUnavailableSentence(availability.reason)} Do not call this tool.`;
 }
 
 /**
@@ -107,10 +224,16 @@ const MODE_GUIDANCE: Record<SessionMode, string> = {
 };
 
 export function buildSystemPrompt(context: PromptContext): string {
+  const availability = shellAvailability({
+    runCommandEnabled: context.runCommandEnabled,
+    mode: context.mode,
+    permissionMode: context.permissionMode,
+  });
+
   const sections = [
-    TOOL_CONTRACT(context.runCommandEnabled),
+    TOOL_CONTRACT(availability),
     `Workspace: ${context.workspaceName} (branch ${context.defaultBranch}).`,
-    `Permission mode: ${context.permissionMode}. ${permissionGuidance(context.permissionMode, context.runCommandEnabled)}`,
+    `Permission mode: ${context.permissionMode}. ${permissionGuidance(context.permissionMode, availability)}`,
   ];
 
   if (context.mode) sections.push(MODE_GUIDANCE[context.mode]);

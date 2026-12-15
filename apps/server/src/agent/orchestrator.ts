@@ -36,7 +36,7 @@ import {
 } from '../db/queries.js';
 import { createApproval, discardRunApprovals } from './approvals.js';
 import { config } from '../config.js';
-import { buildSystemPrompt, runCommandToolDescription } from './prompts.js';
+import { buildSystemPrompt, runCommandToolDescription, shellAvailability } from './prompts.js';
 import {
   deploymentBlockedReason,
   requiresApproval,
@@ -111,8 +111,10 @@ function buildToolSet(params: {
   writer: UIMessageStreamWriter<UIMessage>;
   /** Accumulates time spent inside tools, excluded from tok/s. */
   timing: { ms: number };
+  /** D3: the description reflects the effective shell availability. */
+  runCommandDescription: string;
 }) {
-  const { ctx, runId, sessionId, writer, timing } = params;
+  const { ctx, runId, sessionId, writer, timing, runCommandDescription } = params;
 
   const executeTool = (name: ToolName) => async (rawArgs: unknown) => {
     const callId = randomUUID();
@@ -215,7 +217,7 @@ function buildToolSet(params: {
       execute: executeTool('search_code'),
     }),
     run_command: tool({
-      description: runCommandToolDescription(config.runCommandEnabled),
+      description: runCommandDescription,
       inputSchema: runCommandArgsSchema,
       execute: executeTool('run_command'),
     }),
@@ -285,12 +287,23 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
    */
   const toolTiming = { ms: 0 };
 
+  /**
+   * D3: the description the model sees follows the same decision the prompt does
+   * — deployment policy, then mode, then permission.
+   */
+  const shell = shellAvailability({
+    runCommandEnabled: config.runCommandEnabled,
+    mode: input.mode,
+    permissionMode: input.permissionMode,
+  });
+
   const tools = buildToolSet({
     ctx,
     runId,
     sessionId: input.session.id,
     writer: input.writer,
     timing: toolTiming,
+    runCommandDescription: runCommandToolDescription(shell),
   });
   const reasoningOption = toProviderReasoningEffort(input.reasoningEffort);
   const modelMessages = await convertToModelMessages(input.uiMessages);

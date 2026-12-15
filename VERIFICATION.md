@@ -709,3 +709,144 @@ Project, volumes and the check image were removed afterwards.
 Two failures were found and fixed during this pass, both introduced by the new tests: an `it.each`
 tuple that TypeScript widened to a union, and an `import()` type annotation that the lint rule
 forbids. Neither reached the report as a pass.
+
+---
+
+## 14. D3 — Native dependency approval guidance (15 Dec 2026)
+
+* **Task:** D3 — Document safe native dependency approval.
+* **Revision:** `645902a` (D2.1 committed locally).
+
+### Verified facts
+
+- `package.json` pins `pnpm@12.28.0`; `pnpm --version` reports the same.
+- pnpm 12's build setting is **`allowBuilds`** in `pnpm-workspace.yaml` (confirmed in the official
+  settings reference, under Build settings, alongside `strictDepBuilds` and
+  `dangerouslyAllowAllBuilds`). This repository already approves `better-sqlite3` and `esbuild`
+  there, with a reason recorded for each.
+- `pnpm approve-builds` with no package arguments **is interactive** ("the packages awaiting
+  approval are chosen interactively", per `pnpm help approve-builds`); `--all` approves every
+  pending dependency. The command runner has no interactive stdin.
+
+### Implementation
+
+The prompt module now derives one `shellAvailability()` decision from **deployment → mode →
+permission**, and everything the model is told comes from it:
+
+| Deployment | Mode / permission | Guidance |
+| :--- | :--- | :--- |
+| Disabled | any | unavailable by deployment policy |
+| Enabled | Ask | unavailable in this mode (read-only at the tool layer) |
+| Enabled | Plan | unavailable in this mode |
+| Enabled | read_only | unavailable under the Read-Only SSD permission |
+| Enabled | Build / Next + Workspace Jail | available with the existing restrictions |
+
+`runCommandToolDescription()` takes the same decision, so the registered tool description matches
+the prompt. All six tools stay registered, and server-side enforcement is unchanged — this is
+guidance, not a new gate.
+
+The dependency section instructs the agent to: identify the package manager and pinned version
+before touching dependencies; read and respect existing approval configuration; name the exact
+blocked package and why it needs a build script; request operator approval and never self-approve;
+never run an interactive approval command (`approve-builds` without arguments, `--all`,
+`dangerouslyAllowAllBuilds`); change approval configuration only for the approved package;
+distinguish a blocked lifecycle script from a missing toolchain and from an ordinary install
+failure; and re-verify after an approval. It explicitly says not to assume pnpm and to follow npm,
+Yarn or Bun's own mechanisms. When the shell is unavailable it says the agent cannot install or
+build, and must give the operator the exact command instead of claiming success.
+
+### Documentation
+
+`docs/DEPENDENCIES.md` gained the approval contract (the `allowBuilds` convention, why the runner
+cannot use an interactive command, the operator review steps, and the disabled-deployment
+behaviour). `docs/TESTING.md` records how to verify a native build in a controlled environment
+(`RUN_COMMAND_ENABLED=true`) and that the deployed instance cannot. `docs/SECURITY.md` §4.2 states
+that dependency approval is an operator action and that this remains a capability restriction, not
+isolation. `pnpm-workspace.yaml`, dependency versions and the lockfile were **not** changed.
+
+### Regression coverage
+
+`prompts.test.ts` grew from 16 to 28 cases:
+
+| Area | Assertions |
+| :--- | :--- |
+| `shellAvailability` | deployment → mode → permission precedence; available for Build/Next in the jail |
+| Guidance matrix | disabled deployment across Build/Next/Ask/Plan × jail/read-only; enabled Ask and Plan; enabled read-only; enabled Build and Next |
+| Native dependencies | `allowBuilds` and `pnpm-workspace.yaml` named; interactive command refused; `--all` only as a warning; no blind or self-approval; no pnpm assumption; blocked script vs missing toolchain vs ordinary failure |
+| Tool description | available, deployment, mode and permission variants, each saying not to call it when withheld |
+
+The end-to-end suite keeps its disabled-deployment case, with the assertion updated to the new
+wording (it now checks the deployment sentence and the outstanding-verification instruction, which
+is stricter than the sentence it replaced).
+
+### Verification results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **194 server + 28 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 29 completed, 18 pending, `next_slice` = D5 |
+
+One failure was found and fixed during this pass: an end-to-end assertion quoted a sentence the new
+prompt no longer contains. It was replaced with assertions on the new text, not deleted.
+
+### Remaining limitations
+
+- D3 is **prompt-level guidance**. The only server-enforced guarantee remains D2.1's capability
+  check; nothing prevents an enabled-development agent from editing `allowBuilds` through
+  `write_file` other than its instructions and the operator's review. Making that a hard rule would
+  need a policy check on protected configuration, which is outside D3's approved scope and is
+  reported here rather than implemented.
+- No native dependency was installed or rebuilt during verification; the existing approved
+  `better-sqlite3` binding is what the server runs on, and no lifecycle script was executed.
+- The deployed instance cannot verify a native build at all, by design.
+
+### D3 review corrections (15 Dec 2026)
+
+- **R1 — safeguards in every environment.** `dependencyGuidance()` returned early when the shell was
+  unavailable, dropping every approval rule. It is now two layers: `DEPENDENCY_SAFEGUARDS` (package
+  manager identification, respect for existing configuration, operator authorization, no
+  self-approval, no blanket approval, no pnpm assumption, the three failure kinds) plus an
+  environment block. The disabled branch adds "installation and rebuilding cannot be performed",
+  "do not modify approval configuration without explicit operator authorization", the exact operator
+  action, and "never claim that a package was installed, rebuilt or verified".
+- **R2 — pnpm mechanics.** Verified against the pinned pnpm 12 documentation for `approve-builds`:
+  the argument-less form is interactive and fails with `ERR_PNPM_APPROVE_BUILDS_NON_INTERACTIVE`
+  outside CI; named packages are non-interactive, affect only what is named, and an approved package
+  that was awaiting approval is **rebuilt immediately**; `--all` is blanket and cannot be combined
+  with names; `ignoreScripts` suppresses lifecycle execution rather than granting approval; and an
+  install can write **placeholders** into `allowBuilds` that are not approvals until set to `true`.
+  The prompt and `docs/DEPENDENCIES.md` now state all of this, with a comparison table. No approval
+  was changed and `pnpm-workspace.yaml` is untouched.
+- **R3 — coverage.** The disabled test that asserted `allowBuilds` was *absent* is replaced by
+  shared-safeguard assertions run in **both** environments: package-manager identification, respect
+  for recorded decisions, operator authorization before changing configuration, no self-approval, no
+  blanket approval, no popularity argument, and the three failure kinds. Environment-specific tests
+  cover the enabled mechanics (interactive failure, targeted rebuild, `ignoreScripts`, placeholder)
+  and the disabled behaviour (no installation, no unauthorized configuration change, exact operator
+  action, no success claims). `prompts.test.ts` is now 43 cases.
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **209 server + 28 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 29 completed, 18 pending, `next_slice` = D5 |
+
+### D3 final correction (15 Dec 2026)
+
+The pnpm guidance now states the approval mechanism explicitly: this project uses `allowBuilds` in
+`pnpm-workspace.yaml`; a cloned repository on pnpm **12.11.0 or newer** may instead have an existing
+`permissions` setting that controls build approvals; the agent must detect which mechanism the
+repository already uses, follow it, and never add a second competing configuration beside it.
+Operator authorization and the rest of the safeguards are unchanged. One focused assertion was added
+(44 prompt cases now).

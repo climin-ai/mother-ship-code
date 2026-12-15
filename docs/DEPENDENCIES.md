@@ -93,6 +93,79 @@ the difference is a decision, not an accident.
    (`~/.pki/nssdb`, which Chromium and the desktop app read) produces a trusted
    certificate with no elevation. Documented in `apps/web/package.json`.
 
+## Dependency build scripts (pnpm 12)
+
+This repository pins `pnpm@12.28.0`. pnpm 12 does **not** run a dependency's
+`install`/`postinstall` lifecycle scripts unless that package is explicitly allowed,
+so a native module fails to build until it is approved.
+
+### The approved convention
+
+`allowBuilds` in `pnpm-workspace.yaml` is a package → boolean map. Only packages
+listed there may run build scripts. The current file approves `better-sqlite3`
+(compiles a native binding) and `esbuild` (downloads a platform binary), and
+records why for each. That file is the approval register — not `package.json`,
+not `.npmrc`.
+
+Two settings must never be used to widen this: `dangerouslyAllowAllBuilds` and
+`ignoreScripts`. The first approves every pending script, the second silently
+skips them all; both hide the decision instead of recording it.
+
+### Three different approvals
+
+The pinned pnpm 12 documents three distinct behaviours, and they are not
+interchangeable:
+
+| Form | Behaviour |
+| :--- | :--- |
+| `pnpm approve-builds` (no names) | Interactive. Outside CI it needs a terminal and fails with `ERR_PNPM_APPROVE_BUILDS_NON_INTERACTIVE` — the agent's runner has no stdin, so this can never work there |
+| `pnpm approve-builds <pkg> !<other>` | Targeted and non-interactive. Only the named packages change, and an approved package that was awaiting approval is **rebuilt immediately**. `--all` cannot be combined with names |
+| `pnpm approve-builds --all` / `dangerouslyAllowAllBuilds` | Blanket. Approves every pending script; never appropriate here |
+
+Two related facts the agent must not confuse with approval:
+
+- **`ignoreScripts` disables lifecycle execution.** It suppresses builds; it does
+  not approve anything, and a skipped build is not a verified build.
+- **An install can write placeholders.** Packages with skipped builds are added to
+  `allowBuilds` with a placeholder value during install. A placeholder is not an
+  approval until an operator sets it to `true`.
+
+Approvals are recorded in `allowBuilds` in `pnpm-workspace.yaml` (`true` to approve,
+`false` to deny). Since pnpm v12.11.0, when a `permissions` setting exists, the
+decisions are written there instead; this repository does not use that setting.
+
+### Why the agent must not run `pnpm approve-builds`
+
+Approval is a decision about executing third-party code, so it belongs to the
+operator, not the agent. The runner also has no interactive stdin, so the
+argument-less form cannot run at all. The agent names the exact package and
+proposes the exact non-interactive command; it never runs the approval itself and
+never reaches for `--all`.
+
+### Operator review
+
+1. The agent names the package, the reason it needs a build script, and the exact
+   command.
+2. The operator checks the package name against the registry and the lockfile,
+   and decides whether that one package may build.
+3. The operator runs the targeted non-interactive approval (which rebuilds that
+   package immediately), or adds the single entry to `allowBuilds`, and commits
+   the change with a reason.
+4. The install is re-run and the native module is verified to load.
+
+Approval is per package and never blanket. A popular package is not a reason to
+approve it.
+
+### When shell execution is disabled
+
+`RUN_COMMAND_ENABLED=false` (the deployed default, `PLAN.md` D2.1) means the agent
+cannot install dependencies or run lifecycle scripts at all. It reports which
+package needs approval and what the operator should run, and states plainly that
+nothing was installed or verified. This is a capability restriction, not a
+sandbox: see `docs/SECURITY.md` §3.7 and §4.2.
+
+---
+
 ## Removing a dependency
 
 Deleting a row here without deleting the package — or the reverse — is a review failure.

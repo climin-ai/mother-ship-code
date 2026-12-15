@@ -179,7 +179,7 @@
   * Verify: automated configuration, unit, integration and release container tests.
   * **Verify:** `pnpm --filter @mothership/server test:e2e`
 
-- [ ] **D3 Document safe native dependency approval**
+- [x] **D3 Document safe native dependency approval**
   * Priority: Medium
   * Build: The command runner has no interactive stdin, so pnpm's interactive build approval cannot work through it. Document the pnpm 12 `allowBuilds` convention, require operator approval for dependency build scripts, and explain failed native installs in the agent response. This applies to explicitly enabled controlled development and test environments; the deployed instance has shell execution disabled by D2.1.
   * Files: `docs/TESTING.md`, `apps/server/src/agent/prompts.ts`, `pnpm-workspace.yaml`

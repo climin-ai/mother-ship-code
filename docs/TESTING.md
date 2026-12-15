@@ -97,6 +97,27 @@ and the workspace row is inserted through `insertWorkspace` — no GitHub, no PA
 deliberate opt-in inside isolated fixtures, not a weakening of the default. Tests that assert the
 disabled behaviour flip `config.runCommandEnabled` at runtime and restore it afterwards.
 
+### Native dependency verification (D3)
+
+A native build can only be verified where shell execution is enabled:
+
+```bash
+# controlled development or test host only — never the deployed instance
+RUN_COMMAND_ENABLED=true pnpm dev
+```
+
+Then, inside a workspace, the agent inspects `packageManager`, the lockfile and
+`pnpm-workspace.yaml`, names the blocked package, and asks the operator to approve
+that one package. Approval is recorded in `allowBuilds` (`docs/DEPENDENCIES.md`);
+the agent never runs `pnpm approve-builds` itself, because the runner has no
+interactive stdin; the targeted form (`pnpm approve-builds <pkg>`) is
+non-interactive and rebuilds the approved package immediately, but it is still an
+operator decision. After an approval, re-run the install and confirm the native
+module loads.
+
+On the deployed instance (`RUN_COMMAND_ENABLED=false`) this path is unavailable by
+design: the agent reports the operator action instead of attempting it.
+
 ## 4. Known gaps — stated, not hidden
 
 | Gap | Why | Mitigation |

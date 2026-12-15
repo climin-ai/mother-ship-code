@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { PermissionMode, SessionMode } from '@mothership/shared';
-import { buildSystemPrompt, runCommandToolDescription } from '../prompts.js';
+import {
+  buildSystemPrompt,
+  runCommandToolDescription,
+  shellAvailability,
+  type ShellAvailability,
+} from '../prompts.js';
 
 /**
- * D2.1: the generated prompt must never advertise a capability the deployment
- * withholds. These assertions read the complete prompt, so a stray sentence that
- * promises shell access fails the test even when the tool list is correct.
+ * D2.1 / D3: the generated prompt must never advertise a capability the
+ * deployment, the mode or the permission withholds. These assertions read the
+ * complete prompt, so a stray sentence fails the test even when the tool list is
+ * correct.
  */
 const MODES: SessionMode[] = ['build', 'next', 'ask', 'plan'];
 const PERMISSIONS: PermissionMode[] = ['workspace_jail', 'read_only'];
@@ -24,68 +30,253 @@ function prompt(options: {
   });
 }
 
-const CASES: Array<[SessionMode, PermissionMode]> = MODES.flatMap((mode) =>
-  PERMISSIONS.map((permissionMode) => [mode, permissionMode] as [SessionMode, PermissionMode]),
-);
+const AVAILABLE: ShellAvailability = { available: true, reason: null };
+const DISABLED_BY_DEPLOYMENT: ShellAvailability = { available: false, reason: 'deployment' };
+const DISABLED_BY_MODE: ShellAvailability = { available: false, reason: 'mode' };
+const DISABLED_BY_PERMISSION: ShellAvailability = { available: false, reason: 'permission' };
 
-describe('system prompt with shell disabled', () => {
-  it.each(CASES)('is consistent for %s mode and %s permission', (mode, permissionMode) => {
+describe('shellAvailability', () => {
+  it('is decided by deployment first', () => {
+    expect(
+      shellAvailability({
+        runCommandEnabled: false,
+        mode: 'build',
+        permissionMode: 'workspace_jail',
+      }),
+    ).toEqual({
+      available: false,
+      reason: 'deployment',
+    });
+  });
+
+  it('then by Ask and Plan', () => {
+    expect(
+      shellAvailability({ runCommandEnabled: true, mode: 'ask', permissionMode: 'workspace_jail' })
+        .reason,
+    ).toBe('mode');
+    expect(
+      shellAvailability({ runCommandEnabled: true, mode: 'plan', permissionMode: 'workspace_jail' })
+        .reason,
+    ).toBe('mode');
+  });
+
+  it('then by a read-only permission', () => {
+    expect(
+      shellAvailability({ runCommandEnabled: true, mode: 'build', permissionMode: 'read_only' })
+        .reason,
+    ).toBe('permission');
+  });
+
+  it('is available for Build and Next inside the workspace', () => {
+    for (const mode of ['build', 'next'] as const) {
+      expect(
+        shellAvailability({ runCommandEnabled: true, mode, permissionMode: 'workspace_jail' }),
+      ).toEqual(AVAILABLE);
+    }
+  });
+});
+
+describe('system prompt — shell guidance matrix', () => {
+  it.each(
+    MODES.flatMap((mode) => PERMISSIONS.map((p) => [mode, p] as [SessionMode, PermissionMode])),
+  )('disabled deployment is consistent for %s / %s', (mode, permissionMode) => {
     const text = prompt({ runCommandEnabled: false, mode, permissionMode });
 
-    // Correct guidance is present.
     expect(text).toContain('UNAVAILABLE');
-    expect(text).toContain('Shell execution is disabled');
-    expect(text).toMatch(/name the exact check that remains outstanding/i);
-
-    // No contradictory statements anywhere in the prompt.
+    expect(text).toMatch(/disabled on this deployment/i);
     expect(text).not.toContain('run shell commands inside it');
     expect(text).not.toContain("run the project's own checks");
     expect(text).not.toContain('The shell can still read a .env');
-
-    // The six-tool contract is preserved.
     expect(text).toContain('You have six tools and no others');
   });
 
-  it('keeps read_only guidance identical in both configurations', () => {
-    const disabled = prompt({ runCommandEnabled: false, permissionMode: 'read_only' });
-    const enabled = prompt({ runCommandEnabled: true, permissionMode: 'read_only' });
+  it.each(['ask', 'plan'] as const)('enabled but %s mode says unavailable in this mode', (mode) => {
+    const text = prompt({ runCommandEnabled: true, mode, permissionMode: 'workspace_jail' });
 
-    expect(disabled).toContain('write_file and run_command will be refused');
-    expect(enabled).toContain('write_file and run_command will be refused');
+    expect(text).toMatch(/unavailable in Ask and Plan mode/i);
+    expect(text).toMatch(/read-only at the tool layer/i);
+    expect(text).not.toContain('run shell commands inside it');
+    expect(text).not.toContain("run the project's own checks");
   });
 
-  it('still injects the plan slice for /next', () => {
+  it('enabled but read-only permission says unavailable under this permission', () => {
+    const text = prompt({ runCommandEnabled: true, mode: 'build', permissionMode: 'read_only' });
+
+    expect(text).toMatch(/unavailable under the Read-Only SSD permission/i);
+    expect(text).toContain('write_file and run_command will be refused');
+    expect(text).not.toContain('run shell commands inside it');
+  });
+
+  it.each(['build', 'next'] as const)(
+    'enabled %s mode in the jail advertises the shell',
+    (mode) => {
+      const text = prompt({ runCommandEnabled: true, mode, permissionMode: 'workspace_jail' });
+
+      expect(text).toContain('run shell commands inside it');
+      expect(text).toContain("run the project's own checks");
+      expect(text).toContain('The shell can still read a .env');
+      expect(text).not.toContain('UNAVAILABLE');
+    },
+  );
+
+  it('still injects the plan slice for /next while the shell is unavailable', () => {
     const text = buildSystemPrompt({
       workspaceName: 'demo',
       defaultBranch: 'main',
       permissionMode: 'workspace_jail',
       mode: 'next',
       runCommandEnabled: false,
-      planSlice: { phase: 'Phase D', title: 'D2.1 Enforce restrictions' },
+      planSlice: { phase: 'Phase D', title: 'D3 Document approval' },
     });
 
-    expect(text).toContain('D2.1 Enforce restrictions');
+    expect(text).toContain('D3 Document approval');
     expect(text).toContain('Implement only this slice');
   });
 });
 
-describe('system prompt with shell enabled', () => {
-  it.each(MODES)('advertises shell execution in %s mode', (mode) => {
-    const text = prompt({ runCommandEnabled: true, mode });
+describe('system prompt — dependency safeguards in every environment', () => {
+  const ENVIRONMENTS = [
+    ['enabled', true],
+    ['disabled', false],
+  ] as const;
 
-    expect(text).toContain('run shell commands inside it');
-    expect(text).toContain("run the project's own checks");
-    expect(text).toContain('The shell can still read a .env');
-    expect(text).not.toContain('UNAVAILABLE');
+  it.each(ENVIRONMENTS)('%s: requires package-manager identification', (_label, enabled) => {
+    const text = prompt({ runCommandEnabled: enabled, mode: 'build' });
+
+    expect(text).toMatch(/identify the package manager and its pinned version/i);
+    expect(text).toMatch(/do not assume pnpm/i);
+    expect(text).toMatch(/npm, Yarn and Bun have their own mechanisms/i);
+  });
+
+  it.each(ENVIRONMENTS)(
+    '%s: requires existing approval configuration to be respected',
+    (_label, enabled) => {
+      const text = prompt({ runCommandEnabled: enabled, mode: 'build' });
+
+      expect(text).toMatch(/inspect the existing dependency approval configuration/i);
+      expect(text).toMatch(/respect the decisions already recorded/i);
+    },
+  );
+
+  it.each(ENVIRONMENTS)(
+    '%s: requires operator authorization before changing approvals',
+    (_label, enabled) => {
+      const text = prompt({ runCommandEnabled: enabled, mode: 'build' });
+
+      expect(text).toMatch(
+        /request explicit operator approval before changing any approval configuration/i,
+      );
+      expect(text).toMatch(/only for the package the operator approved/i);
+    },
+  );
+
+  it.each(ENVIRONMENTS)('%s: forbids self-approval and blanket approval', (_label, enabled) => {
+    const text = prompt({ runCommandEnabled: enabled, mode: 'build' });
+
+    expect(text).toMatch(/never self-approve a dependency build script/i);
+    expect(text).toMatch(/never recommend blanket approval/i);
+    expect(text).toMatch(/never approve a package because it is popular/i);
+  });
+
+  it.each(ENVIRONMENTS)('%s: distinguishes the three failure kinds', (_label, enabled) => {
+    const text = prompt({ runCommandEnabled: enabled, mode: 'build' });
+
+    expect(text).toMatch(/blocked lifecycle script/i);
+    expect(text).toMatch(/missing toolchain/i);
+    expect(text).toMatch(/ordinary install failure/i);
+  });
+});
+
+describe('system prompt — dependency mechanics when the shell is enabled', () => {
+  const text = prompt({ runCommandEnabled: true, mode: 'build' });
+
+  it('names the allowBuilds convention', () => {
+    expect(text).toContain('allowBuilds');
+    expect(text).toContain('pnpm-workspace.yaml');
+  });
+
+  it('says interactive approval fails without a terminal', () => {
+    expect(text).toMatch(/never run an interactive approval command/i);
+    expect(text).toContain('ERR_PNPM_APPROVE_BUILDS_NON_INTERACTIVE');
+    expect(text).toMatch(/--all.*approves every pending script/i);
+    expect(text).not.toMatch(/run `pnpm approve-builds --all`/i);
+  });
+
+  it('distinguishes targeted approval and its immediate rebuild', () => {
+    expect(text).toMatch(/targeted approval is different/i);
+    expect(text).toMatch(/rebuilds an approved package that was awaiting approval right away/i);
+  });
+
+  it('respects an existing permissions-based approval mechanism', () => {
+    expect(text).toContain('permissions');
+    expect(text).toContain('12.11.0');
+    expect(text).toMatch(/detect which mechanism the repository already uses/i);
+    expect(text).toMatch(/never add a second, competing approval configuration/i);
+  });
+
+  it('says ignoreScripts grants nothing and a placeholder is not approval', () => {
+    expect(text).toMatch(/ignoreScripts.*grants no approval/i);
+    expect(text).toMatch(/placeholder is not an approval/i);
+  });
+
+  it('asks for verification after an approval', () => {
+    expect(text).toMatch(/re-run the install and verify that the native module actually loads/i);
+  });
+});
+
+describe('system prompt — dependency mechanics when the shell is disabled', () => {
+  const text = prompt({ runCommandEnabled: false, mode: 'build' });
+
+  it('says installation and rebuilding cannot happen here', () => {
+    expect(text).toMatch(/installation and rebuilding cannot be performed here/i);
+  });
+
+  it('forbids changing approval configuration without authorization', () => {
+    expect(text).toMatch(
+      /do not modify dependency approval configuration unless the operator explicitly authorizes/i,
+    );
+  });
+
+  it('hands the exact operator action over', () => {
+    expect(text).toMatch(
+      /exact command to run in an environment where shell execution is enabled/i,
+    );
+  });
+
+  it('never claims a package was installed, rebuilt or verified', () => {
+    expect(text).toMatch(/never claim that a package was installed, rebuilt or verified/i);
+  });
+
+  it('still carries the shared safeguards', () => {
+    // The disabled branch must not drop the approval rules.
+    expect(text).toMatch(/never self-approve a dependency build script/i);
+    expect(text).toMatch(/never recommend blanket approval/i);
+    expect(text).toMatch(/do not assume pnpm/i);
   });
 });
 
 describe('runCommandToolDescription', () => {
-  it('describes the tool when the deployment allows it', () => {
-    expect(runCommandToolDescription(true)).toMatch(/^Run a shell command/);
+  it('describes the tool when it is available', () => {
+    expect(runCommandToolDescription(AVAILABLE)).toMatch(/^Run a shell command/);
   });
 
-  it('marks it unavailable when the deployment disables it', () => {
-    expect(runCommandToolDescription(false)).toMatch(/^Unavailable on this deployment/);
+  it('names the deployment policy when it is withheld there', () => {
+    expect(runCommandToolDescription(DISABLED_BY_DEPLOYMENT)).toMatch(
+      /disabled on this deployment/i,
+    );
+  });
+
+  it('names the mode when it is withheld there', () => {
+    expect(runCommandToolDescription(DISABLED_BY_MODE)).toMatch(/Ask and Plan mode/i);
+  });
+
+  it('names the permission when it is withheld there', () => {
+    expect(runCommandToolDescription(DISABLED_BY_PERMISSION)).toMatch(/Read-Only SSD/i);
+  });
+
+  it('always says not to call it when unavailable', () => {
+    for (const availability of [DISABLED_BY_DEPLOYMENT, DISABLED_BY_MODE, DISABLED_BY_PERMISSION]) {
+      expect(runCommandToolDescription(availability)).toMatch(/do not call this tool/i);
+    }
   });
 });

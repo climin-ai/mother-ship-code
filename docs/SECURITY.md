@@ -227,6 +227,13 @@ Consequences for the release:
   unchanged; only the availability of shell execution is governed by deployment
   policy.
 
+A consequence worth stating explicitly: on the deployed instance the agent cannot
+install packages or run dependency lifecycle scripts, so it cannot compile a native
+module or approve one. Dependency approval is an operator action recorded in
+`pnpm-workspace.yaml` (`docs/DEPENDENCIES.md`), never something the agent grants
+itself. This is a capability restriction, not isolation — the §3.7 exposure is
+unchanged for any environment that enables the shell.
+
 The demonstration restrictions remain in force regardless of the mechanism:
 
 1. Only trusted demonstration repositories.

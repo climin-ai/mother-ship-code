@@ -1029,7 +1029,8 @@ describe('D2.1 deployment shell policy', () => {
 
       const prompt = lastSystemPrompt();
       expect(prompt).toContain('UNAVAILABLE');
-      expect(prompt).toMatch(/cannot run tests, builds or any command/i);
+      expect(prompt).toMatch(/disabled on this deployment/i);
+      expect(prompt).toMatch(/name the exact command that remains outstanding/i);
     } finally {
       config.runCommandEnabled = original;
     }
