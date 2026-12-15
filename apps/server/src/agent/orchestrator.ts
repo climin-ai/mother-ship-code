@@ -18,6 +18,7 @@ import {
   writeFileArgsSchema,
   type PermissionMode,
   type PlanSlice,
+  type ReasoningEffort,
   type ToolName,
 } from '@mothership/shared';
 import { decryptSecret } from '../auth/crypto.js';
@@ -52,6 +53,8 @@ export interface RunAgentTurnInput {
   permissionMode: PermissionMode;
   uiMessages: UIMessage[];
   planSlice?: PlanSlice | null;
+  /** A4: the composer's Reasoning Effort, forwarded to the provider. */
+  reasoningEffort?: ReasoningEffort;
   writer: UIMessageStreamWriter<UIMessage>;
   abortSignal: AbortSignal;
 }
@@ -61,6 +64,21 @@ export interface RunAgentTurnInput {
  *
  * `toolMs` is clamped so a run that was entirely tool time cannot divide by zero.
  */
+/**
+ * A4: the value the provider receives.
+ *
+ * `default` means "say nothing" so the provider applies its own policy. `max` is
+ * not part of the OpenAI-compatible vocabulary, so it clamps to `high`; every
+ * other level passes through unchanged.
+ */
+export function toProviderReasoningEffort(
+  effort: ReasoningEffort | undefined,
+): 'minimal' | 'low' | 'medium' | 'high' | undefined {
+  if (!effort || effort === 'default') return undefined;
+  if (effort === 'max') return 'high';
+  return effort;
+}
+
 export function runThroughput(outputTokens: number, durationMs: number, toolMs: number): number {
   if (outputTokens <= 0) return 0;
 
@@ -225,6 +243,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   const toolTiming = { ms: 0 };
 
   const tools = buildToolSet({ ctx, runId, writer: input.writer, timing: toolTiming });
+  const reasoningOption = toProviderReasoningEffort(input.reasoningEffort);
   const modelMessages = await convertToModelMessages(input.uiMessages);
 
   /**
@@ -311,6 +330,10 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     tools,
     stopWhen: stepCountIs(25),
     abortSignal: input.abortSignal,
+    // A4: without this the selector in ModelProviderModal was cosmetic.
+    ...(reasoningOption
+      ? { providerOptions: { mothership: { reasoningEffort: reasoningOption } } }
+      : {}),
     onError: ({ error }) => {
       // An upstream failure never reaches `onFinish`, so the run would stay
       // `running` forever without this.

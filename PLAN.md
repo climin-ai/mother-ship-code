@@ -237,7 +237,7 @@
   * **Files:** `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/tools/index.ts` (if timing helpers move), `packages/shared/src/provider.schema.ts` (cost, optional)
   * **Verify:** re-run the mock-LLM scenario (3 steps × 1000/50): run row shows `input 3000`, `output 150`, `context_tokens` = last step's input + output, session `total_tokens` = `3150`. With a 2 s `sleep` tool step, tok/s must not drop by the tool's duration.
 
-- [ ] **A4 Actually send Reasoning Effort to the model** ([ran])
+- [x] **A4 Actually send Reasoning Effort to the model** ([ran])
   * **Problem:** the request body the server sent to the LLM contained only `model, messages, tools, tool_choice, stream, stream_options`. The Reasoning Effort selector in `ModelProviderModal` is cosmetic. `chat.routes.ts` never forwards `body.reasoning_effort` and `streamText` has no `providerOptions`.
   * **Build:** resolve `reasoning_effort = body.reasoning_effort ?? session.reasoning_effort`, pass it to `runAgentTurn`, and add `providerOptions: { <key>: { reasoningEffort } }` when the value is not `default`. **[confirm]** the key is `openaiCompatible` or the provider `name` (`'mothership'`) depending on the installed `@ai-sdk/openai-compatible`. Map `minimal` / `max` only where the provider supports them (see `docs/INTEGRATIONS.md`); otherwise clamp to `low` / `high`.
   * **Files:** `apps/server/src/routes/chat.routes.ts`, `apps/server/src/agent/orchestrator.ts`

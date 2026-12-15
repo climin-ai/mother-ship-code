@@ -4,7 +4,9 @@ import {
   ApiError,
   approvalRequestSchema,
   chatRequestSchema,
+  reasoningEffortSchema,
   type PermissionMode,
+  type ReasoningEffort,
 } from '@mothership/shared';
 import { requireAdmin } from '../auth/middleware.js';
 import {
@@ -75,6 +77,12 @@ export function createChatRoutes(): Hono {
     });
 
     const permissionMode: PermissionMode = body.permission_mode ?? session.permission_mode;
+    // A4: the composer's selection, falling back to the session's stored value.
+    // The stored column is a plain string, so it is validated rather than cast.
+    const reasoningEffort: ReasoningEffort =
+      body.reasoning_effort ??
+      reasoningEffortSchema.safeParse(session.reasoning_effort).data ??
+      'max';
 
     // Unprovisioned elevated modes are refused up front, not silently downgraded
     // (docs/AUTH_SECURITY.md §3).
@@ -134,6 +142,7 @@ export function createChatRoutes(): Hono {
           provider,
           modelId,
           permissionMode,
+          reasoningEffort,
           uiMessages,
           writer,
           abortSignal,

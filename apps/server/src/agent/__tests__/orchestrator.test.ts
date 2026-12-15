@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runThroughput } from '../orchestrator.js';
+import { runThroughput, toProviderReasoningEffort } from '../orchestrator.js';
 
 /**
  * A3: tok/s is the headline metric, so tool time must not dilute it. A run that
@@ -22,5 +22,27 @@ describe('runThroughput', () => {
   it('never divides by zero when the turn was all tool time', () => {
     expect(runThroughput(10, 1000, 1000)).toBeGreaterThan(0);
     expect(Number.isFinite(runThroughput(10, 1000, 5000))).toBe(true);
+  });
+});
+
+/**
+ * A4: the composer's Reasoning Effort must reach the provider, and only in the
+ * vocabulary the OpenAI-compatible API understands.
+ */
+describe('toProviderReasoningEffort', () => {
+  it('omits the option for default, so the provider applies its own policy', () => {
+    expect(toProviderReasoningEffort('default')).toBeUndefined();
+    expect(toProviderReasoningEffort(undefined)).toBeUndefined();
+  });
+
+  it('passes supported levels through unchanged', () => {
+    expect(toProviderReasoningEffort('minimal')).toBe('minimal');
+    expect(toProviderReasoningEffort('low')).toBe('low');
+    expect(toProviderReasoningEffort('medium')).toBe('medium');
+    expect(toProviderReasoningEffort('high')).toBe('high');
+  });
+
+  it('clamps max, which is not part of the compatible vocabulary', () => {
+    expect(toProviderReasoningEffort('max')).toBe('high');
   });
 });
