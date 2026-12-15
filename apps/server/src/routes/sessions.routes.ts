@@ -64,7 +64,9 @@ export function createSessionRoutes(): Hono {
 
     const input = parsed.data;
 
-    if (!findWorkspaceById(input.workspace_id)) {
+    const workspace = findWorkspaceById(input.workspace_id);
+
+    if (!workspace) {
       throw new ApiError('NOT_FOUND', 'Workspace not found', { field: 'workspace_id' });
     }
 
@@ -95,7 +97,9 @@ export function createSessionRoutes(): Hono {
       model_id: modelId,
       mode: input.mode ?? 'build',
       reasoning_effort: input.reasoning_effort ?? 'max',
-      permission_mode: input.permission_mode ?? 'workspace_jail',
+      // D1-R2: inherit the workspace's configured default rather than assuming
+      // the jail, so a read-only workspace cannot hand out a writable session.
+      permission_mode: input.permission_mode ?? workspace.default_permission_mode,
     });
 
     const created = findSessionById(id);

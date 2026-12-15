@@ -6,6 +6,7 @@
 * **Final Submission Deadline:** Monday, Dec 21, 2026 at 07:59 UTC (1:29 PM IST)
 * **Source of Truth:** `PRD.md`, `DESIGN.md`, `ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/API.md`
 * **Execution Rule:** Every phase builds **vertical slices** (schema → API → UI) so the application is runnable and testable end-to-end after every single phase.
+* **Release roadmap:** `docs/FIX_AND_FEATURES.md` (approved 15 Dec 2026, release scope **Option A**). Phases D–R below implement its Part I; its Part II is the deferred backlog. `/next` reads this file from a workspace root, so this file remains the executable roadmap.
 
 ---
 
@@ -128,11 +129,7 @@
   * **Depends on:** `3.3`
   * **Verify:** Run `docker compose up --build` locally, use the local Caddy HTTPS configuration with a trusted development certificate, open `https://localhost`, and run a full Clone → Chat → Diff flow inside the container.
 
-- [ ] **5.2 Live Linux VPS Deployment & Judge Demo Prep**
-  * **Build:** Deploy `mother-ship-code` to Linux VPS under `https://mothership.zvirox.in`, verify Caddy Let's Encrypt SSL, configure Fireworks Nexus + Climin AI presets, and preload 2 clean public demo repos with `PLAN.md`.
-  * **Files:** VPS `.env` (not committed), `docs/SETUP.md`, `docs/DEBUGGING.md` (deployment troubleshooting)
-  * **Depends on:** `5.1`
-  * **Verify:** Open `https://mothership.zvirox.in` in an incognito browser, sign in, run `/next` on a preloaded repo, and verify streaming speed and HTTPS stability. On a dedicated test repository with an authorized PAT, review the live diff and use `Commit & Open PR`. Verify the pushed commit matches the preview, the GitHub PR opens and `pull_requests` records it.
+- **5.2 Live Linux VPS Deployment & Judge Demo Prep** — merged into **R2** in Phase R. The requirement is unchanged; it is tracked there so it is never executed twice.
 
 **Phase 5 Definition of Done:**
 * Live HTTPS instance is running cleanly on a Linux VPS via `docker compose up -d`.
@@ -151,15 +148,157 @@
   * **Depends on:** `5.2`
   * **Verify:** Follow `README.md` from scratch on a clean directory to confirm every command is accurate.
 
-- [ ] **6.2 90-Second Demo Video & HackerSquad Submission**
-  * **Build:** Record a 90-second video showing Mothership Code on the live VPS: cloning a GitHub repo from the browser, running `/next` at ultra-fast Fireworks Nexus speed, inspecting the live diff, and opening a real GitHub PR. Submit on HackerSquad (Startup Track).
-  * **Files:** `docs/MARKETING.md` (submission copy & demo script)
-  * **Depends on:** `6.1`
-  * **Verify:** Submission confirmed on HackerSquad well before **Monday, Dec 21, 2026 at 07:59 UTC (1:29 PM IST)**.
+- **6.2 90-Second Demo Video & HackerSquad Submission** — merged into **R3** in Phase R. The requirement is unchanged; it is tracked there so it is never executed twice.
 
 **Phase 6 Definition of Done:**
 * Public GitHub repo (`https://github.com/climin-ai/mother-ship-code`) is clean, documented, and reproducible.
 * Live VPS demo URL, demo video, and HackerSquad Startup Track submission are complete before the deadline.
+
+---
+
+## Phase D: Critical fixes and release reliability (approved 15 Dec 2026)
+
+*Goal: make `/next` trustworthy, keep the release security posture honest, and close the shipping and telemetry gaps before the Dec 18 deploy.*
+
+- [x] **D1 Fix next-slice execution from the composer and Files drawer**
+  * Priority: Critical
+  * Build: The Files drawer sends `/next` as ordinary message text while the server injected a slice only for Next mode, so a Build-mode request reached the model without the actual `PLAN.md` task. Recognise an exact `/next` from the latest user message in Build or Next mode, resolve the slice server-side from the workspace plan, and refuse Ask and Plan with a clear message that a mode change is required. A missing or completed plan must not start a run.
+  * Files: `apps/server/src/routes/chat.routes.ts`, `apps/server/src/services/plan.service.ts`, `apps/server/src/__tests__/e2e.agent.test.ts`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/components/canvas/AgentWorkspace.tsx`
+  * **Verify:** `pnpm --filter @mothership/server test:e2e`
+
+- [ ] **D2 Verify release security boundaries and document residual risks**
+  * Priority: High
+  * Build: The shell shares the application's user and container, so environment filtering is not execution isolation. Re-verify protected paths, shell environment filtering, permission enforcement and cancellation, keep elevated modes unavailable, and document the residual limits.
+  * Files: `docs/SECURITY.md`, `docs/AUTH_SECURITY.md`, `VERIFICATION.md`
+  * **Verify:** `pnpm --filter @mothership/server test:e2e`
+
+- [ ] **D3 Document safe native dependency approval**
+  * Priority: Medium
+  * Build: The command runner has no interactive stdin, so pnpm's interactive build approval cannot work through it. Document the pnpm 12 `allowBuilds` convention, require operator approval for dependency build scripts, and explain failed native installs in the agent response.
+  * Files: `docs/TESTING.md`, `apps/server/src/agent/prompts.ts`, `pnpm-workspace.yaml`
+  * **Verify:** `pnpm --filter @mothership/server test`
+
+- [ ] **D5 Guarantee reviewed changes match the shipped commit**
+  * Priority: High
+  * Build: A failed PR request after a successful push can leave a remote branch with no PR, and unrelated staged files can enter the commit. Keep full `snapshot_id` validation, reject unrelated staged changes, retain branch and commit details when PR creation fails after a push, and reconcile existing PRs before retrying.
+  * Files: `apps/server/src/services/diff.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `docs/API.md`
+  * **Verify:** `pnpm --filter @mothership/server test:e2e`
+
+- [ ] **D6 Preserve completed-step usage and report configured limits**
+  * Priority: Medium
+  * Build: Keep completed-step token usage after cancellation or upstream failure without double counting, use the configured command timeout in agent instructions, and distinguish unavailable pricing from a real zero-dollar cost.
+  * Files: `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/prompts.ts`, `apps/web/src/components/canvas/AgentFeed.tsx`
+  * **Verify:** `pnpm --filter @mothership/server test:e2e`
+
+## Phase E: Light mode and appearance
+
+*Goal: Dark, Light and System appearance from the existing `DESIGN.md` tokens. No new palettes before submission.*
+
+- [ ] **E1 Finalize the existing Mothership light and dark themes**
+  * Priority: High
+  * Build: Dark stays the first-visit default, Light is explicit, System follows the operating system. Preserve cherry royal dark red, royal dark blue, the semantic status colours, Inter and JetBrains Mono, solid surfaces and the focus-ring rules. Additional presets stay deferred.
+  * Files: `apps/web/src/index.css`, `DESIGN.md`
+  * **Verify:** `pnpm --filter @mothership/web test`
+
+- [ ] **E2 Implement persistent appearance preferences**
+  * Priority: High
+  * Build: Store a validated preference in `localStorage`, tolerate unavailable or corrupted storage, apply the theme before first paint through a same-origin generated asset, keep the strict CSP, and listen for operating-system changes only in System mode.
+  * Files: `apps/web/index.html`, `apps/web/src/lib/theme.ts`, `apps/web/src/main.tsx`
+  * **Verify:** `pnpm --filter @mothership/web test`
+
+- [ ] **E3 Apply appearance tokens across every interface**
+  * Priority: High
+  * Build: Cover authentication, sidebar, composer, chat messages, markdown, code blocks, diff viewer, tool cards, drawers, dialogs, notifications and mobile layouts. Remove dark-only hardcoding that conflicts with the approved tokens.
+  * Files: `apps/web/src/components/`, `apps/web/src/pages/`
+  * **Verify:** `pnpm -r typecheck`
+
+- [ ] **E4 Add appearance controls to Settings**
+  * Priority: High
+  * Build: A Settings → Appearance group with Dark, Light and System. Changes apply immediately, survive reload, and are keyboard operable with AA contrast.
+  * Files: `apps/web/src/components/settings/`, `apps/web/src/components/layout/LeftSidebar.tsx`
+  * **Verify:** `pnpm --filter @mothership/web test`
+
+## Phase F: Chat attachments MVP
+
+*Goal: attach Markdown, text, code, CSV and screenshots, and have the agent read them. No seventh agent tool.*
+
+- [ ] **F0 Approve attachment specifications and dependencies**
+  * Priority: High
+  * Build: Update the named specifications before implementation: supported types, limits, storage layout, the attachment table, API surface, processing rules and the vision fallback. Dependency proposals (`sharp`, `file-type`) are evaluated here and require explicit approval before installation.
+  * Files: `PRD.md`, `ARCHITECTURE.md`, `DESIGN.md`, `docs/API.md`, `docs/DATABASE.md`, `docs/AUTH_SECURITY.md`, `docs/SECURITY.md`, `docs/DEPENDENCIES.md`
+  * **Verify:** `pnpm format:check`
+
+- [ ] **F1 Add session-scoped attachment storage**
+  * Priority: High
+  * Build: Store originals under `${DATA_DIR}/attachments/<session_id>/<attachment_id>/` outside the Git workspace, with an idempotent `attachments` migration, session and workspace ownership checks, and no absolute paths exposed to the model.
+  * Files: `apps/server/src/db/migrations.ts`, `apps/server/src/services/attachments.service.ts`, `docs/DATABASE.md`
+  * **Verify:** `pnpm --filter @mothership/server test`
+
+- [ ] **F2 Implement authenticated attachment endpoints**
+  * Priority: High
+  * Build: Upload, metadata, authorized raw content and delete, all admin-only with ownership validation and the documented size, count and session quotas. Reject oversized, unsupported, malformed and dangerous content.
+  * Files: `apps/server/src/routes/attachments.routes.ts`, `docs/API.md`
+  * **Verify:** `pnpm --filter @mothership/server test`
+
+- [ ] **F3 Normalize attachments before model access**
+  * Priority: High
+  * Build: Validate text encoding and reject binary disguised as text; enforce extraction and context limits with explicit truncation; validate image format, decode limits, downscale and strip metadata with processing timeouts.
+  * Files: `apps/server/src/services/attachments.service.ts`
+  * **Verify:** `pnpm --filter @mothership/server test`
+
+- [ ] **F4 Integrate attachments into the AI SDK message pipeline**
+  * Priority: High
+  * Build: Resolve authorized references, convert text to bounded context, resolve images to SDK file parts, check per-model vision capability (unknown models default to disabled), then convert and stream. Never accept external URLs or expose server paths. An uploaded `PLAN.md` must never trigger `/next`.
+  * Files: `apps/server/src/agent/orchestrator.ts`, `apps/server/src/routes/chat.routes.ts`, `packages/shared/src/chat.schema.ts`
+  * **Verify:** `pnpm --filter @mothership/server test:e2e`
+
+- [ ] **F5 Add file selection, drag-and-drop and screenshot paste**
+  * Priority: High
+  * Build: File picker, multiple files, drag-and-drop, clipboard image paste, upload progress, thumbnails, removal, retry, validation errors and mobile selection. Sending is blocked while an attachment is processing.
+  * Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/components/composer/`
+  * **Verify:** `pnpm --filter @mothership/web test`
+
+- [ ] **F6 Display persistent attachment cards in conversations**
+  * Priority: High
+  * Build: Filenames, sizes, types, authorized image previews, downloads, survival across reload, graceful handling of unavailable attachments, and an Attachments group in the Files drawer.
+  * Files: `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`
+  * **Verify:** `pnpm --filter @mothership/web test`
+
+- [ ] **F7 Implement attachment lifecycle management**
+  * Priority: High
+  * Build: Remove attachments with their session or workspace, clean abandoned uploads after the documented retention period, recover interrupted processing, enforce storage quotas, prevent cross-session references, keep contents out of logs, and explain what is sent to the provider.
+  * Files: `apps/server/src/services/attachments.service.ts`, `apps/server/src/db/queries.ts`
+  * **Verify:** `pnpm --filter @mothership/server test`
+
+## Phase D: Release image (scheduled after Phase F)
+
+- [ ] **D4 Build and smoke-test the release image**
+  * Priority: Critical
+  * Build: Rebuild against the final release revision after the appearance and attachment work and repeat the smoke checks: clean build, Compose startup, health, admin auth, persistent storage, non-root execution, cloning, command execution, attachment upload, both themes, HTTPS and CSP. Record the image size, commit SHA and results.
+  * Files: `VERIFICATION.md`, `Dockerfile`, `docker-compose.yml`
+  * **Verify:** `docker compose build`
+
+## Phase R: Release verification and submission
+
+- [ ] **R1 Complete release regression testing**
+  * Priority: Critical
+  * Build: Run the full release gate and record it in `VERIFICATION.md`: typecheck, lint, unit tests, the end-to-end suite and the production build, then the final image and live HTTPS deployment checks.
+  * Files: `VERIFICATION.md`
+  * **Verify:** `pnpm -r typecheck`
+
+- [ ] **R2 Complete the live VPS deployment and judge demo prep (was 5.2)**
+  * Priority: Critical
+  * Build: Deploy to the Linux VPS under `https://mothership.zvirox.in` with Caddy Let's Encrypt, configure the Fireworks Nexus and Climin presets, preload two clean public demo repositories with a `PLAN.md`, and write the deployment and troubleshooting docs.
+  * Files: VPS `.env` (not committed), `docs/SETUP.md`, `docs/DEBUGGING.md`
+  * **Verify:** `docker compose up -d`
+  * Manual acceptance: incognito sign-in, `/next` on a preloaded repository, streaming speed, HTTPS stability, live diff review, and a real `Commit & Open PR` whose pushed commit matches the preview and whose `pull_requests` row is recorded.
+
+- [ ] **R3 Record the demo and submit on HackerSquad (was 6.2)**
+  * Priority: Critical
+  * Build: Record the 90-second demo on the live VPS — clone, attach a plan and a screenshot, `/next`, live tools, diff review, a real pull request and an appearance switch — then submit on the HackerSquad Startup Track.
+  * Files: `docs/MARKETING.md`
+  * **Verify:** `pnpm test`
+  * Manual acceptance: video, live URL and submission confirmed before Mon, Dec 21, 2026 at 07:59 UTC (1:29 PM IST).
 
 ---
 
@@ -179,7 +318,8 @@
 
 ## Phase A: Demo-critical (before the Dec 18 deploy)
 
-- [x] **A1 Stop leaking server secrets into the agent shell** (S1, [ran], HIGH)
+- [x] **A1 Stop leaking server secrets into the agent shell**
+  * **Evidence:** S1, [ran], HIGH.
   * **Problem:** `run-command.ts:35` spawns `sh` with `env: { ...process.env }`. Through the real server, `env | grep -c '^MOTHERSHIP_'` returned `3` (encryption key, JWT secret, admin password). The shell runs as the server user and can read `mothership.db`, so it can decrypt every stored API key and PAT and forge an admin cookie. This breaks PRD §4 ("never expose the application database, credentials…").
   * **Also [read]:** Docker sets `NODE_ENV=production` and `PORT=3000`. Both leak into the shell. `NODE_ENV=production` makes `npm install` / `pnpm install` skip devDependencies in cloned repos, and `PORT=3000` collides with dev servers started by the agent.
   * **Build:**
@@ -197,7 +337,8 @@
   * **Files:** `apps/server/src/config.ts`, `apps/server/src/agent/tools/run-command.ts`, `apps/server/src/agent/tools/__tests__/tools.test.ts`
   * **Verify:** new test sets `process.env.MOTHERSHIP_ENCRYPTION_KEY = 'x'` and `NODE_ENV=production`, runs `env` through `executeRunCommand`, and asserts the output contains no `MOTHERSHIP_`, `NODE_ENV` or `PORT`. `pnpm --filter server test` passes. Re-run the mock-LLM `env | grep -c '^MOTHERSHIP_'` scenario: result `0`.
 
-- [x] **A2 Fix the PR shipping flow** (`diff.service.ts`, [ran against a local bare remote, GitHub API stubbed], HIGH for the demo)
+- [x] **A2 Fix the PR shipping flow**
+  * **Evidence:** `diff.service.ts`, [ran against a local bare remote, GitHub API stubbed], HIGH for the demo.
   * **Problem 1 (stacked PRs):** after PR #1 the checkout stays on `feat-one`. PR #2 was sent with `base: "feat-one"` (observed bases `["main","feat-one"]`) because `base` is `current.branch`.
   * **Problem 2 (failed push strands the repo):** with the remote unreachable, `checkout -b` and `commit` had already run. The repo stayed on the new branch with the change committed locally, the working tree looked clean (so the UI hid the PR button), and a retry returned "Nothing to ship".
   * **Build:**
@@ -227,7 +368,8 @@
   * **Files:** `apps/server/src/services/diff.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, new `apps/server/src/services/__tests__/diff.service.test.ts`
   * **Verify:** permanent test using a local bare repo as `origin` and `vi.stubGlobal('fetch')` (the audit harness did exactly this). Assert: (a) two consecutive ships send `base` = default branch both times; (b) after a ship the checkout is on the default branch; (c) with a dead `origin`, `ship` rejects and afterwards `HEAD` is the original branch, `git status --porcelain` still lists the file, and `getDiff` returns `snapshot_id !== null`; (d) a retry after fixing `origin` succeeds with the same branch name. Then, on a dedicated test repo with a real PAT, open two PRs in a row.
 
-- [x] **A3 Count all steps for tokens, tok/s and session totals** (`orchestrator.ts`, [ran], HIGH for the demo)
+- [x] **A3 Count all steps for tokens, tok/s and session totals**
+  * **Evidence:** `orchestrator.ts`, [ran], HIGH for the demo.
   * **Problem:** `onFinish` destructures `usage`, which in AI SDK v5 is the **last step only** (`ai@5.0.299`; the sum is `totalUsage`). A 3-step run at 1000 in / 50 out per step recorded `input 1000, output 50` (expected `3000 / 150`) and the session total was `1050`. tok/s is the headline metric for the Fireworks pitch and is under-reported. `cost_usd` is always `0`.
   * **Build:**
     1. Use `totalUsage` for `input_tokens`, `output_tokens`, `cache_read_tokens` and `addSessionUsage`. Keep the last step's `usage` for `context_tokens` (what is in the window now).
@@ -237,13 +379,15 @@
   * **Files:** `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/tools/index.ts` (if timing helpers move), `packages/shared/src/provider.schema.ts` (cost, optional)
   * **Verify:** re-run the mock-LLM scenario (3 steps × 1000/50): run row shows `input 3000`, `output 150`, `context_tokens` = last step's input + output, session `total_tokens` = `3150`. With a 2 s `sleep` tool step, tok/s must not drop by the tool's duration.
 
-- [x] **A4 Actually send Reasoning Effort to the model** ([ran])
+- [x] **A4 Actually send Reasoning Effort to the model**
+  * **Evidence:** [ran].
   * **Problem:** the request body the server sent to the LLM contained only `model, messages, tools, tool_choice, stream, stream_options`. The Reasoning Effort selector in `ModelProviderModal` is cosmetic. `chat.routes.ts` never forwards `body.reasoning_effort` and `streamText` has no `providerOptions`.
   * **Build:** resolve `reasoning_effort = body.reasoning_effort ?? session.reasoning_effort`, pass it to `runAgentTurn`, and add `providerOptions: { <key>: { reasoningEffort } }` when the value is not `default`. **[confirm]** the key is `openaiCompatible` or the provider `name` (`'mothership'`) depending on the installed `@ai-sdk/openai-compatible`. Map `minimal` / `max` only where the provider supports them (see `docs/INTEGRATIONS.md`); otherwise clamp to `low` / `high`.
   * **Files:** `apps/server/src/routes/chat.routes.ts`, `apps/server/src/agent/orchestrator.ts`
   * **Verify:** mock LLM asserts the incoming body contains `reasoning_effort: 'high'` when the session is set to `high`, and does not contain it for `default`.
 
-- [x] **A5 Stop must really stop** (`run-command.ts`, `orchestrator.ts`, [ran], MEDIUM)
+- [x] **A5 Stop must really stop**
+  * **Evidence:** `run-command.ts`, `orchestrator.ts`, [ran], MEDIUM.
   * **Problem:** (a) the timeout runs `child.kill('SIGKILL')` on `sh` only. With `sleep 31337; echo done` and a short timeout, the `sleep` was still running afterwards. (b) `executeRunCommand` has no abort parameter: aborting mid-`sleep 41` marked the run `aborted` but left `sleep 41` running and the `tool_calls` row at `running` forever. This fails FEATURES F4: "Stop cleanly aborts the active stream and server process".
   * **Build:**
     1. Spawn with `detached: true` and kill the group: `process.kill(-child.pid!, 'SIGKILL')` in both the timeout and the abort path.
@@ -253,7 +397,8 @@
   * **Files:** `apps/server/src/agent/tools/run-command.ts`, `apps/server/src/agent/tools/sandbox.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/src/db/queries.ts`
   * **Verify:** unit test: `sleep 31337; echo done` with a 400 ms timeout leaves no `sleep 31337` process (`pgrep` empty). Mock-LLM scenario: abort the client at 3 s during `sleep 41`; run is `aborted`, tool call is not `running`, `pgrep -f 'sleep 41'` is empty.
 
-- [x] **A6 Enforce Build / Plan / Ask / `/next` on the server** ([ran] for Ask, [read] for `/next`)
+- [x] **A6 Enforce Build / Plan / Ask / `/next` on the server**
+  * **Evidence:** [ran] for Ask, [read] for `/next`.
   * **Problem:** `body.mode` is never read. In `ask` mode the mock agent created `zz_ask_mode_test.txt`. The server-side `planSlice` path in `prompts.ts` is never called (`chat.routes.ts:131` omits it). `/next` only works because `VpsFilesDrawer.tsx` builds the prompt text on the client, and the button fills the composer instead of submitting a run (PLAN 3.2 says it submits).
   * **Build:**
     1. `const mode = body.mode ?? session.mode;` pass it to `runAgentTurn`.
@@ -263,7 +408,8 @@
   * **Files:** `apps/server/src/routes/chat.routes.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/prompts.ts`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/components/canvas/AgentWorkspace.tsx`
   * **Verify:** mock LLM in `ask` mode requests `write_file`: the tool result is `blocked` and no file exists. In a repo with `PLAN.md`, clicking the button submits a run whose system prompt (captured by the mock) contains the first unchecked task and its `Verify` command.
 
-- [x] **A7 Restore conversation history after reload or session switch** ([ran + read], HIGH)
+- [x] **A7 Restore conversation history after reload or session switch**
+  * **Evidence:** [ran + read], HIGH.
   * **Problem:** `AgentWorkspace` is `key={activeSession.id}` and calls `useChat({ transport })` with no `messages`, so a fresh mount is empty. Simulating a reloaded tab (sending only the new prompt) gave the model 2 messages (system + prompt). Assistant turns are saved with `parts_json = null` (final text only), so even a hydrated history would lose tool calls and tool results.
   * **Build:**
     1. Persist the full assistant `UIMessage` (all parts) in `messages.parts_json` using `result.toUIMessageStream({ originalMessages: input.uiMessages, onFinish: ({ messages }) => … })`. Keep `content` as the plain-text copy for search and export.
@@ -280,7 +426,8 @@
 
 ## Phase B: Container and VPS fitness (with PLAN 5.2)
 
-- [x] **B1 Give the runtime image a real toolchain** ([read], HIGH)
+- [x] **B1 Give the runtime image a real toolchain**
+  * **Evidence:** [read], HIGH.
   * **Problem:** the runtime stage is `node:22-bookworm-slim` + `git`, `ripgrep`, `tini`. There is no `python3`, `make`, `g++`, `curl`, `pnpm`, `cargo` or `go`, the root filesystem is read-only, and the user is non-root, so the agent cannot install anything outside the workspace. Plain-npm JS repos work; pnpm (including this repo), Python, Rust, Go and native-module builds do not. **Not built or run in the audit**, so confirm with the commands below.
   * **Build:**
     1. In the runtime stage (as root, before `USER`): `apt-get install -y build-essential python3 python3-pip python3-venv curl jq unzip`, then `corepack enable && corepack prepare pnpm@12.28.0 --activate`.
@@ -289,13 +436,15 @@
   * **Files:** `Dockerfile`, `docker-compose.yml`
   * **Verify:** `docker compose build` then `docker compose run --rm app sh -c 'python3 --version && make --version && g++ --version && pnpm --version && curl --version'`. End to end: clone a small pnpm repo and have the agent run its tests.
 
-- [x] **B2 Make the shell timeout operator-configurable** (**PRD change**: PRD §4 locks 60 s)
+- [x] **B2 Make the shell timeout operator-configurable**
+  * **Evidence:** **PRD change**: PRD §4 locks 60 s.
   * **Problem:** installs, builds and test suites often exceed 60 s. They are killed mid-way (and, before A5, leave orphans and half-installed `node_modules`).
   * **Build:** update `PRD.md` §4 and `docs/FEATURES.md` first. Then add env `RUN_COMMAND_TIMEOUT_SECONDS` (default `60`, max `600`) read in `config.ts` and used by `TOOL_LIMITS`. Keep the 20 KB output cap. Do not add a model-controlled timeout argument (the tool parameter table is locked).
   * **Files:** `PRD.md`, `docs/FEATURES.md`, `.env.example`, `apps/server/src/config.ts`, `packages/shared/src/tools.schema.ts`
   * **Verify:** with `RUN_COMMAND_TIMEOUT_SECONDS=120`, `sleep 90; echo ok` succeeds. Values above 600 fail config validation at boot.
 
-- [x] **B3 Close the cheap shell and read gaps** (S2/S3, [ran]/[read], MEDIUM; short-term only, see C2 for the real fix)
+- [x] **B3 Close the cheap shell and read gaps**
+  * **Evidence:** S2/S3, [ran]/[read], MEDIUM; short-term only, see C2 for the real fix.
   * **Problem:** `checkCommand` allows `rm -rf /app/data`, `rm -rf /workspaces/*` and `rm -rf --no-preserve-root /`. `read_file` can read any workspace `.env`, although `prompts.ts:33` tells the model it cannot. The shell read `/etc/passwd` and a sibling workspace's `.env`.
   * **Build:**
     1. Add denylist patterns for `--no-preserve-root` and for `rm`/`mv`/`chmod`/`chown` targeting `config.dataDir`, `config.workspacesDir` itself, or any path under `workspacesDir` that is not the active slug. Treat this as a backstop: `cd / && rm -rf app/data` still bypasses it.
@@ -304,7 +453,8 @@
   * **Files:** `apps/server/src/agent/tools/sandbox.ts`, `apps/server/src/agent/tools/read-file.ts`, `apps/server/src/agent/prompts.ts`, `apps/server/src/agent/tools/__tests__/sandbox.test.ts`
   * **Verify:** tests assert the three `rm` examples above are blocked, `rm -rf node_modules` in the workspace is still allowed, and `read_file .env` returns a blocked result.
 
-- [x] **B4 Approvals: fix the session id and add the missing tests** ([read], LOW)
+- [x] **B4 Approvals: fix the session id and add the missing tests**
+  * **Evidence:** [read], LOW.
   * **Problem:** `orchestrator.ts:89` sets `sessionId: ctx.workspaceRoot`. No test covers approval refusal, cancellation, stale decisions or replay, although FEATURES F4 requires them. `chat.routes.ts` rejects `extended_path` and `full_ssd` before streaming, so the approval path is unreachable today (acceptable per PRD, but then it should be tested at unit level).
   * **Build:** pass `input.session.id` into `buildToolSet`; add `approvals.test.ts` covering approve, reject, timeout-is-reject, wrong `runId`, and second use of the same `approval_id` (`CONFLICT`).
   * **Files:** `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/approvals.ts`, new `apps/server/src/agent/__tests__/approvals.test.ts`
@@ -319,39 +469,92 @@
 
 ---
 
-## Phase C: After the buildathon
+## Deferred backlog — after Buildathon submission
 
-- [ ] **C1 Detached, resumable runs** (**PRD change** + `docs/API.md`; new endpoints, possibly a new dependency, so ask first per AGENTS.md)
-  * **Problem:** [ran] the only abort source is the request signal, so closing or backgrounding the tab (common on a phone) aborts the run. A cloud-first agent should keep running and let you re-attach.
-  * **Build:** run the agent independent of the HTTP request; keep a per-run event buffer; add `GET /api/v1/chat/:sessionId/stream` that replays the buffer then continues live (client: `useChat({ id: session.id, resume: true })`); add explicit `POST /api/v1/runs/:id/abort` and make the Stop button call it. AI SDK v5 resumable streams use the `resumable-stream` package; a small in-memory buffer is enough for a single-process deployment.
-  * **Verify:** start a long run, close the tab, reopen: the run continued and the feed reattaches mid-stream. Stop still aborts.
+> **Non-executable on purpose.** These use tables, not checkboxes, so `/next` can never select them. Full requirements and acceptance criteria are in `docs/FIX_AND_FEATURES.md` Part II. Nothing here is started before submission is confirmed.
 
-- [ ] **C2 Isolate command execution from the app and database** (**ARCHITECTURE change**)
-  * **Problem:** [ran] the shell is only `cwd`-jailed and shares user, filesystem and container with the SQLite database and every workspace. A1 and B3 reduce the risk but cannot remove it.
-  * **Build:** options, in order of effort: (a) a second compose service `runner` with only `/workspaces/<slug>` mounted, no secrets and no `/app/data`, called over an internal HTTP exec endpoint (do not expose the Docker socket); (b) `bwrap`/`nsjail` inside the container, which may need relaxed seccomp or user-namespace settings that conflict with `cap_drop: ALL` (**[confirm]**). Also consider egress limits for the runner so a prompt-injected repo cannot send data out.
-  * **Verify:** from the agent shell, `cat /app/data/mothership.db`, `ls /workspaces/other-slug` and `env` all fail or show nothing.
+### Phase C — existing deferred work
 
-- [ ] **C3 Context management** ([read], MEDIUM)
-  * **Problem:** the whole history, including every tool result up to 50 KB, is resent at each step, and `stopWhen: stepCountIs(25)` ends long tasks mid-way.
-  * **Build:** use `prepareStep` to replace tool results older than the last N steps with a short `[pruned]` marker when estimated input exceeds ~75 % of `context_limit`; add summarisation as a second stage; make the step cap an env value (`MAX_AGENT_STEPS`).
-  * **Verify:** a scripted 40-step run stays under the model's `context_limit` and completes.
+Recommended order: **C2 → C1 → C3 → C5 → C4**. C2 is the prerequisite for integrated browser execution.
 
-- [ ] **C4 Better editing tools** (**PRD change**: PRD §4 locks six tools)
-  * **Problem:** [read] `write_file` rewrites whole files; there is no exact-string edit, glob, or todo tool. Whole-file rewrites cost tokens and risk dropping content on large files.
-  * **Build:** after updating `PRD.md`, `tools.schema.ts` and the tool table, add `edit_file { path, old_string, new_string, replace_all? }` (fail if `old_string` is not unique). Optional later: `glob`, `todo`.
-  * **Verify:** tests for unique match, no match, multiple matches, protected paths, and read-only mode.
+| ID | Feature | Acceptance requirement |
+| :--- | :--- | :--- |
+| C1 | Detached, resumable runs | A run survives a closed or backgrounded tab and re-attaches mid-stream; Stop still aborts. Needs a PRD + `docs/API.md` change first, and possibly the `resumable-stream` package. |
+| C2 | Isolated command execution | The agent shell cannot read `/app/data`, another workspace or the application's secrets. ARCHITECTURE change: a separate runner service or `bwrap`/`nsjail`, never the Docker socket. |
+| C3 | Context management | Bounded history: prune old tool results, then summarise; configurable step cap instead of a fixed 25. |
+| C4 | Improved editing tools | Exact-string edit (and optionally glob/todo) after a PRD §4 change, with unique-match, no-match, protected-path and read-only tests. |
+| C5 | Repository instructions and context chips | The repository's `AGENTS.md` (capped) reaches the system prompt; `@file` chips resolve through the read caps. |
 
-- [ ] **C5 Use repo instructions and context chips** ([read], LOW)
-  * **Problem:** `AGENTS.md` / `CLAUDE.md` in a cloned repo is not loaded into the system prompt, and `context_chips` (`@file`, `#skill`) are accepted by the API but ignored.
-  * **Build:** append the repo's `AGENTS.md` (capped, e.g. 8 KB) to the system prompt; resolve `@file` chips through the same caps as `read_file` and prepend them to the user turn.
-  * **Verify:** mock LLM request shows the `AGENTS.md` text and the chip file contents.
+### Phase E+ — additional shadcn presets
+
+Requires approved `PRD.md` and `DESIGN.md` palette amendments. Dark, Light and System for every preset; semantic status colours and focus rings preserved.
+
+| Preset | Direction |
+| :--- | :--- |
+| Mothership | Existing cherry and royal blue |
+| Zinc + Blue | Neutral professional |
+| Slate + Violet | Cool developer theme |
+| Stone + Orange | Warm neutral |
+| Neutral + Green | Minimal productivity |
+| Rose | Soft red |
+
+### Phase F+ — advanced attachments
+
+| ID | Feature | Processing |
+| :--- | :--- | :--- |
+| F8 | Folder attachments | Preserve relative paths; exclude protected paths, secrets, dependency and generated directories. |
+| F9 | PDF | Bounded text extraction and page previews. |
+| F10 | DOCX | Extract paragraphs and tables. |
+| F11 | XLSX | Worksheets into bounded structured data. |
+| F12 | Video | Metadata and sampled frames for vision models; audio transcription needs its own decision. |
+| F13 | Archives | Controlled extraction with strict size and path limits. |
+| F14 | Attachment editing | Explicit editable workspace copies or downloadable outputs. |
+
+### Phase G — integrated browser testing
+
+Prerequisites: C2 isolation, approved architecture and dependencies, verified image processing. Recommended: Playwright in an isolated browser execution environment, Chromium sandboxing preserved, fresh contexts, bounded resources, secrets kept out, managed processes terminated on cancellation.
+
+| ID | Task |
+| :--- | :--- |
+| G1 | Provision the isolated Playwright and Chromium runtime. |
+| G2 | Manage development-server startup, readiness and shutdown. |
+| G3 | Add browser checks, screenshots and DOM inspection. |
+| G4 | Integrate screenshots with vision-capable models. |
+| G5 | Teach the agent the browser verification workflow. |
+| G6 | Verify isolation, cleanup and resource enforcement. |
+
+### Phase H — dedicated Mothership CLI
+
+| ID | Task |
+| :--- | :--- |
+| H1 | TypeScript CLI package and secure authentication. |
+| H2 | Workspace, provider, session, plan and diff commands. |
+| H3 | Streaming chat and interactive approval handling. |
+| H4 | Packaging, installation and SSH usage. |
+| H5 | File attachments and resumable sessions. |
+
+A separate interactive terminal or direct `!command` feature needs its own security review.
+
+### Phase I — pricing and telemetry
+
+| ID | Task |
+| :--- | :--- |
+| I1 | Configurable provider and model pricing, including custom rates. |
+| I2 | Input, output and cached-token cost calculation. |
+| I3 | Display unavailable pricing honestly; preserve historical assumptions. |
+| I4 | Verify totals against known usage fixtures. |
 
 ---
 
-## Suggested order
+## Active execution order
 
-1. A1 → A2 → A3 → A4 (small, and each is visible in the demo).
-2. A5 → A6 → A7.
-3. B1, then deploy (PLAN 5.2) and run a real repo.
-4. B2–B5.
-5. Phase C after submission.
+The parser selects the first unchecked `- [ ] **…**` task in file order, so this file's order **is** the queue.
+
+1. **D1** → D2 → D3 → D5 → D6 — critical fixes and release reliability.
+2. **E1** → E2 → E3 → E4 — appearance.
+3. **F0** → F7 — attachments MVP.
+4. **D4** — release image, after the feature work.
+5. **R1** — regression gate, then **R2** (live deployment) and **R3** (demo and submission).
+6. The deferred backlog above stays out of the queue until submission is confirmed.
+
+Merge rule: R2 replaces the old 5.2 and R3 replaces the old 6.2. They are not duplicated.

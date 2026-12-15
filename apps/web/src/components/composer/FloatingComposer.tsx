@@ -38,6 +38,8 @@ interface FloatingComposerProps {
   onModeChange: (mode: SessionMode) => void;
   permissionMode: PermissionMode;
   onPermissionChange: (mode: PermissionMode) => void;
+  /** A permission save is in flight; overlapping changes are refused. */
+  permissionDisabled?: boolean;
   reasoningEffort: ReasoningEffort;
   providerLabel: string;
   modelLabel: string;
@@ -59,6 +61,7 @@ export function FloatingComposer({
   onModeChange,
   permissionMode,
   onPermissionChange,
+  permissionDisabled = false,
   reasoningEffort,
   providerLabel,
   modelLabel,
@@ -158,7 +161,7 @@ export function FloatingComposer({
           <PermissionSelector
             value={permissionMode}
             onChange={onPermissionChange}
-            disabled={streaming}
+            disabled={streaming || permissionDisabled}
           />
 
           <button

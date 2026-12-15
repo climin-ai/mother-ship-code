@@ -3,6 +3,9 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { PermissionMode, SessionMode } from '@mothership/shared';
 import { api } from '@/lib/api';
+import { readableRunError } from '@/lib/run-error';
+import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
+import { runSubmission } from '@/lib/submission';
 import { useInspectorStore } from '@/store/inspector-store';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
@@ -103,9 +106,57 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
 
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<SessionMode>(activeSession?.mode ?? 'build');
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>(
-    activeWorkspace?.default_permission_mode ?? 'workspace_jail',
+  /**
+   * D1-R2: start from the session's stored permission, not the workspace default,
+   * so reopening a read-only session cannot silently widen it.
+   */
+  const initialPermission = initialPermissionMode(activeSession, activeWorkspace);
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>(initialPermission);
+  const [permissionPending, setPermissionPending] = useState(false);
+
+  /**
+   * The last value the server confirmed. Requests use this, never the optimistic
+   * display value, so a message sent mid-update cannot run with an unconfirmed
+   * (and possibly wider) permission.
+   */
+  const confirmedPermissionRef = useRef<PermissionMode>(initialPermission);
+
+  /**
+   * An intentional operator change is persisted, and a failed save reverts to the
+   * confirmed value instead of leaving the UI on an unconfirmed selection.
+   */
+  const changePermissionMode = useCallback(
+    (next: PermissionMode) => {
+      const previous = confirmedPermissionRef.current;
+      if (next === previous) return;
+
+      setPermissionMode(next);
+      setPermissionPending(true);
+
+      const persist = (): Promise<PermissionMode> => {
+        if (!activeSession) return Promise.resolve(next);
+
+        return api.sessions
+          .update(activeSession.id, { permission_mode: next })
+          .then((updated) => updated.permission_mode);
+      };
+
+      void persistPermission(previous, persist).then(({ mode, saved }) => {
+        confirmedPermissionRef.current = mode;
+        setPermissionMode(mode);
+        setPermissionPending(false);
+
+        if (!saved) {
+          toast.error('Could not save the permission mode — reverted to the last confirmed value.');
+          return;
+        }
+
+        void refreshSessions();
+      });
+    },
+    [activeSession, refreshSessions],
   );
+
   const [error, setError] = useState<string | null>(null);
   const [runFailed, setRunFailed] = useState(false);
 
@@ -122,7 +173,7 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
     provider_id: selectedProvider?.id ?? null,
     model_id: selectedModelId,
     mode,
-    permission_mode: permissionMode,
+    permission_mode: confirmedPermissionRef.current,
     reasoning_effort: reasoningEffort,
   });
 
@@ -132,7 +183,7 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
     provider_id: selectedProvider?.id ?? null,
     model_id: selectedModelId,
     mode,
-    permission_mode: permissionMode,
+    permission_mode: confirmedPermissionRef.current,
     reasoning_effort: reasoningEffort,
   };
 
@@ -158,10 +209,9 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
     transport,
     messages: initialMessages,
     onError: (caught) => {
-      const message =
-        caught instanceof Error
-          ? `Run failed: ${caught.message}`
-          : 'Run failed. Check the provider key and retry.';
+      // A refused run (for example `/next` in Ask mode) carries the API error
+      // envelope; show the sentence, not the JSON.
+      const message = `Run failed: ${readableRunError(caught)}`;
 
       // The toast is the single announcement; a second role="alert" with the
       // same text would double-announce to a screen reader.
@@ -215,18 +265,34 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
 
   const submit = useCallback(
     (text: string) => {
-      if (!activeSession || !selectedProvider || !selectedModelId) {
-        setError('Pick a provider and model before sending a prompt.');
+      /**
+       * D1: the guard lives here so the composer, the Files drawer's Execute,
+       * a queued prompt and a quick-start action are all covered. A blocked
+       * submission is reported and dropped — never replayed once the pending
+       * update settles.
+       */
+      const attempt = runSubmission(
+        text,
+        {
+          hasSession: Boolean(activeSession),
+          hasProvider: Boolean(selectedProvider && selectedModelId),
+          permissionPending,
+        },
+        (prompt) => {
+          setError(null);
+          setRunFailed(false);
+          lastSubmittedRef.current = prompt;
+          setInput('');
+          void sendMessage({ text: prompt } satisfies { text: string });
+        },
+      );
+
+      if (!attempt.sent) {
+        setError(attempt.reason);
         return;
       }
-
-      setError(null);
-      setRunFailed(false);
-      lastSubmittedRef.current = text;
-      setInput('');
-      void sendMessage({ text } satisfies { text: string });
     },
-    [activeSession, selectedProvider, selectedModelId, sendMessage],
+    [activeSession, selectedProvider, selectedModelId, permissionPending, sendMessage],
   );
 
   /**
@@ -240,7 +306,7 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
     submit(prompt);
   }, [queuedPrompt, setQueuedPrompt, submit]);
 
-  const disabled = !activeSession || !selectedProvider || !selectedModelId;
+  const disabled = !activeSession || !selectedProvider || !selectedModelId || permissionPending;
 
   return (
     <>
@@ -268,7 +334,8 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
         mode={mode}
         onModeChange={setMode}
         permissionMode={permissionMode}
-        onPermissionChange={setPermissionMode}
+        onPermissionChange={changePermissionMode}
+        permissionDisabled={permissionPending}
         reasoningEffort={reasoningEffort}
         providerLabel={selectedProvider?.name ?? 'No provider'}
         modelLabel={selectedModelId?.split('/').pop() ?? '—'}

@@ -174,3 +174,323 @@ the composer to the stored default (`build`). Worth aligning if the mode is mean
 Fixtures created for this run (a scripted provider row, a `.env` and `.env.example` in the demo
 workspace, and a `sibling-victim` workspace) were removed afterwards; the two defects are the only
 lasting changes.
+
+---
+
+## 8. D1 — `/next` execution (15 Dec 2026)
+
+* **Task:** D1 — Fix next-slice execution from the composer and Files drawer.
+* **Baseline:** `3fe078c` (release roadmap `docs/FIX_AND_FEATURES.md`, Option A).
+
+### Root cause
+
+`chat.routes.ts` injected a plan slice only when the **session mode** was `next`. The Files
+drawer and the composer both send the text `/next`, but the composer defaults to Build, so a
+Build-mode request reached the model as the literal string `/next` with no task attached. Nothing
+resolved the command from the message itself, and nothing refused it in a read-only mode.
+
+### Implemented fix
+
+- `plan.service.ts` exports `isNextCommand(text)`: an anchored, exact `/next` match, so
+  "please explain /next" stays a question.
+- `chat.routes.ts` reads only the **latest user message**, so an earlier `/next` cannot re-trigger.
+  In Build or Next mode it resolves the slice server-side from the workspace `PLAN.md` and injects
+  it; the client cannot supply or override the task.
+- Ask and Plan mode answer `409 CONFLICT` before the model is called, stating that a mode change is
+  required. Missing `PLAN.md` and a fully completed plan also answer `409` with a clear message and
+  start no run.
+- The stored session mode and the effective workspace permission mode are untouched; `read_only`
+  still refuses writes while the slice runs.
+- `AgentWorkspace` now unwraps the API error envelope (`lib/run-error.ts`) so a refusal reads as a
+  sentence in the toast instead of raw JSON.
+
+### Files changed
+
+`PLAN.md`, `VERIFICATION.md`, `docs/FIX_AND_FEATURES.md` (new, approved reference),
+`apps/server/src/routes/chat.routes.ts`, `apps/server/src/services/plan.service.ts`,
+`apps/server/src/__tests__/e2e.agent.test.ts`, `apps/web/src/components/canvas/AgentWorkspace.tsx`,
+`apps/web/src/lib/run-error.ts` (new), `apps/web/src/lib/__tests__/run-error.test.ts` (new).
+
+### Regression tests added
+
+Twelve end-to-end cases in `e2e.agent.test.ts` (real route, real `UIMessage[]`, scripted provider;
+each asserts the **outbound model request**, not a mocked return value):
+
+| Case | Result |
+| :--- | :--- |
+| Build mode + exact `/next` | first task injected, second task absent |
+| Next mode + ordinary text | existing Next behaviour preserved |
+| Build mode + ordinary text | no injection |
+| Build mode + "please explain /next" | no injection |
+| Ask mode + `/next` | `409`, no model call |
+| Plan mode + `/next` | `409`, no model call |
+| `read_only` permission + `/next` | slice injected, `write_file` blocked, no file created |
+| Missing `PLAN.md` | `409` naming PLAN.md, no model call |
+| Completed `PLAN.md` | `409` "already complete", no model call |
+| Multiple unchecked tasks | only the first is selected |
+| Previous `/next` in history | no re-trigger |
+| Session reload after `/next` | stored mode still `build` |
+| Unprovisioned elevated mode | `403`, approvals not bypassed |
+
+Five unit tests for `readableRunError` in `apps/web/src/lib/__tests__/run-error.test.ts`.
+
+Both server guards were mutation-checked: forcing `wantsSlice = mode === 'next'` fails four cases,
+and removing the Ask/Plan refusal fails three.
+
+### Commands executed and results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | 139 server + 10 web passed |
+| `pnpm --filter @mothership/server test:e2e` | 17 passed |
+| `pnpm -r build` | clean |
+| Parser check (`parsePlan` on the integrated `PLAN.md`) | `next_slice` = D1 before completion, D2 after |
+| `git diff --check` | clean |
+
+### Remaining limitations
+
+- The browser flow was not re-driven this round; the end-to-end suite exercises the real route and
+  the real model request, which is where the defect lived.
+- `/next` in Ask or Plan is refused with a `409` rather than an assistant message, so the refusal is
+  a toast and not part of the stored thread.
+- A `PLAN.md` with no parseable tasks is reported as "no runnable tasks", the same message as a
+  missing file; `PlanSummary` cannot currently distinguish the two without a schema change.
+- The audit tasks A1–B5 keep trailing annotations in their headings, so the parser never counted
+  them (pre-existing; unchanged here). They remain completed and are not re-queued.
+
+---
+
+## 9. D1 review corrections (15 Dec 2026)
+
+Independent review of D1 raised five corrections. All five are implemented; the guards were
+mutation-checked so the tests are known to be load-bearing.
+
+### D1-R1 — historical `/next` re-execution
+
+`latestUserText()` scanned back to the most recent **user** message, so a payload ending with an
+assistant message still found an older `/next` and would run a task on a turn the user never spoke
+in. Replaced with `finalUserTurnText()`: the command belongs to the final message only, and only
+when that message is the user's. Text parts are joined and trimmed; an empty, whitespace-only or
+malformed turn is ordinary chat.
+
+| New test | Result |
+| :--- | :--- |
+| payload ends with an assistant response after `/next` | no injection |
+| `/next` split across parts, trailing whitespace only | injected |
+| `/next` followed by more text in the same message | no injection |
+| user turn with no parts / empty text / whitespace only | ordinary chat (3 cases) |
+
+Mutation: restoring the scan-back-to-user behaviour fails the assistant-response case.
+
+### D1-R2 — session permissions
+
+The composer initialised `permissionMode` from the **workspace default**, ignoring the session's
+stored value, so reopening a `read_only` session silently widened it to `workspace_jail`.
+`lib/session-defaults.ts` now resolves session → workspace → `workspace_jail`, and an intentional
+operator change is persisted with `PATCH /sessions/:id` so it survives reload and session switching.
+
+- 4 unit tests for the precedence (`session-defaults.test.ts`).
+- Browser: a session stored as `read_only` reopened showing **Read-Only SSD**, ran `/next`, and the
+  shell call was **BLOCKED**; the composer still showed Read-Only SSD afterwards.
+- Browser: switching that session to Workspace Jail survived a reload and was written to the
+  database (`permission_mode = workspace_jail`).
+
+### D1-R3 — PLAN.md filesystem access
+
+`readPlan()` joined `PLAN.md` onto the validated workspace root but never validated the **file**, so
+a symlink named `PLAN.md` could read anything, and a directory or FIFO would fail or block. The
+resolved file is now checked against the workspace boundary, must be a regular file, is capped at
+1 MB, and failures are structured `CONFLICT`/`SANDBOX_VIOLATION` errors instead of 500s.
+
+| New test (`plan-read.test.ts`) | Result |
+| :--- | :--- |
+| valid plan | parsed |
+| missing plan | `has_plan_md: false`, no throw |
+| symlink pointing outside the workspace | `SANDBOX_VIOLATION` |
+| symlink pointing inside the workspace | allowed |
+| `PLAN.md` is a directory | `CONFLICT` "not a regular file" |
+| plan larger than 1 MB | `CONFLICT` "larger than" |
+
+Mutation: removing the file-level boundary check fails the escaping-symlink case.
+
+### D1-R4 — browser verification
+
+Driven in the in-app browser against the local dev server with a scripted provider (no production
+credentials, no external model). Fixtures — a two-task `PLAN.md`, the provider row and the test
+sessions — were removed afterwards.
+
+| Check | Observed |
+| :--- | :--- |
+| Composer `/next` in Build mode | run completed with two tool cards; the model request carried `Task: T-ALPHA`, **not** `T-BETA`, plus "Implement only this slice" |
+| Files drawer → Execute /next Slice | drawer showed "Phase 1: Browser check / T-ALPHA / 0/2 slices complete"; one click produced one run whose request also carried `T-ALPHA` |
+| Ask mode + `/next` | toast: "Run failed: Ask mode is read-only, so /next will not run a task. Switch the composer to Build (or Run /next) and send /next again." — no provider call, no run |
+| Plan mode + `/next` | same message for Plan — no provider call, no run |
+| Read-only session reopened | composer showed **Read-Only SSD**; `/next` injected the slice and the shell call was **BLOCKED** |
+| Missing `PLAN.md` | "This repository has no PLAN.md with runnable tasks at its root…" — no run |
+| Completed `PLAN.md` | "Every task in PLAN.md is already complete (2/2)…" — no run |
+| First-task selection | `T-ALPHA` in every injected request; `T-BETA` never |
+| Duplicate execution | two submissions produced exactly two runs; refusals produced none |
+| Unintended permission change | read-only stayed read-only; an intentional switch persisted |
+| Console | zero errors, zero unexpected entries |
+
+### D1-R5 — historical roadmap progress
+
+The A1–A7 and B1–B5 headings carried trailing annotations, so the parser's `**…**$` rule skipped
+them. Each annotation moved to an `**Evidence:**` bullet under its heading; descriptions, evidence
+and checkbox states are unchanged. B5 was already in the required format and was already counted.
+
+**Parser result after normalisation:** `next_slice` = **D2**, **46 total**, **26 completed**,
+**20 pending**, Phase C and every deferred phase excluded.
+
+> One expected number differs from the review note: 47 total / 27 completed was predicted, and the
+> measured result is 46 / 26. The difference is B5, which had no trailing annotation and was
+> therefore already counted in the pre-correction baseline (35 total / 15 completed). 35 + 11 newly
+> parsed = 46; 15 + 11 = 26. Pending (20) matches exactly. The inventory was dumped task by task to
+> confirm nothing is missing: 13 build tasks + 12 audit tasks + 21 release tasks = 46.
+
+### Commands executed and results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **145 server + 14 web** |
+| `pnpm --filter @mothership/server test:e2e` | **23 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+### Remaining limitations
+
+- The browser run used a scripted provider, so it proves the plumbing, not model behaviour.
+- Ask/Plan refusals are toasts, not stored assistant messages.
+- `PlanSummary` still cannot distinguish a missing file from a plan with no parseable tasks; both
+  report "no runnable tasks".
+- The review's expected 47/27 counts assume B5 was previously uncounted; it was counted, so 46/26
+  is the accurate result.
+
+---
+
+## 10. D1 — final permission and plan-scope corrections (15 Dec 2026)
+
+Two issues remained after the first review round. Both are fixed, mutation-checked, and covered by
+new regression tests.
+
+### Permission inheritance, end to end
+
+`POST /sessions` hardcoded `permission_mode: input.permission_mode ?? 'workspace_jail'`, so a
+workspace configured as `read_only` handed out writable sessions. The route now falls back to
+`workspace.default_permission_mode`; an explicit request still wins and an existing session keeps
+the value it was saved with.
+
+On the client, `persistPermission()` applies a change only after the server confirms it. The
+composer displays the requested value immediately, but requests use the last **confirmed** value,
+sending is disabled while an update is unconfirmed, and a failed save reverts to the confirmed value
+with a toast — so the operator can never be left running with an unconfirmed, more permissive
+selection.
+
+| New test | Result |
+| :--- | :--- |
+| new session in a `read_only` workspace | `read_only` |
+| new session in a normal workspace | `workspace_jail` |
+| explicit `permission_mode` overrides the workspace default | `read_only` |
+| existing session read back after creation | keeps `read_only` |
+| `persistPermission` success | applies the server value |
+| `persistPermission` failure | reverts, `saved: false` (2 cases, including a widening attempt) |
+| session switching | each session resolves from its own stored value |
+
+Mutation: restoring the hardcoded jail default fails two session-default cases.
+
+### Repository-scoped PLAN.md validation
+
+`readPlan()` validated the **shared workspaces root** only, so a link from one checkout to a sibling
+checkout passed. The resolved plan file is now required to sit inside *this repository's* real root,
+and the sandbox's own protected-path rule is reused, so a `PLAN.md` that resolves to `.env` or
+`.git` is refused. The regular-file requirement, the 1 MB cap and the structured errors are
+unchanged.
+
+| New test | Result |
+| :--- | :--- |
+| symlink into a sibling repository (both under the workspaces root) | `SANDBOX_VIOLATION` "outside the repository root" |
+| symlink to `.env` in the same repository | `SANDBOX_VIOLATION` (protected path) |
+| valid plan, missing plan, directory, oversized | unchanged results |
+
+Mutation: skipping the relative-path check fails both the sibling-repository case and the
+outside-the-workspace case (the repository boundary now subsumes the shared-root check for the file).
+
+### Commands executed and results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **147 server + 18 web** |
+| `pnpm --filter @mothership/server test:e2e` | **27 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 46 total, 26 completed, 20 pending, `next_slice` = D2 |
+
+### Remaining limitations
+
+- The failed-save path is covered by a unit test on the helper; forcing a real `PATCH` failure in
+  the browser would need a fault injection the app does not have.
+- `readPlan()` still reports a plan with no parseable tasks the same way as a missing file.
+- Phase C2 (full command isolation) remains out of scope, as required.
+
+---
+
+## 11. D1 — pending-permission submission guard (15 Dec 2026)
+
+### The gap
+
+The pending-permission restriction lived on the composer's `disabled` flag, not in the shared
+`submit()`. The Files drawer's Execute /next, a queued prompt and a quick-start action all call
+`submit()` directly, so any of them could start a run while a permission save was still in flight.
+
+### The fix
+
+- `lib/submission.ts` holds the decision (`submitBlockReason`) and the attempt (`runSubmission`).
+  A blocked attempt **never calls the sender**, so nothing is executed later when the update
+  settles — the operator has to act again.
+- `submit()` is the single call site, so the composer, the drawer's Execute /next, queued prompts and
+  quick-start all inherit the guard.
+- The permission selector is disabled while a save is pending (`permissionDisabled`), which prevents
+  overlapping permission updates.
+- Inheritance, successful-save handling and failure rollback are unchanged.
+
+### Regression coverage
+
+| New test | Result |
+| :--- | :--- |
+| ready state | allowed |
+| pending Workspace Jail → Read-Only save | blocked, message names the pending change |
+| pending Read-Only → Workspace Jail save | blocked (the guard is direction-agnostic) |
+| missing session or provider | existing message preserved |
+| pending + missing provider | pending message wins |
+| `runSubmission` while pending | sender **not** called, `sent: false` |
+| `runSubmission` when ready | sender called exactly once |
+
+Mutation: ignoring the guard inside `runSubmission` fails the "never sends while pending" case.
+
+### Commands executed and results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **147 server + 25 web** |
+| `pnpm --filter @mothership/server test:e2e` | **27 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 46 total, 26 completed, 20 pending, `next_slice` = D2 |
+
+### Remaining limitations
+
+- The guard and the attempt are unit-tested; the wiring inside the component is typechecked and
+  reviewed, not covered by a DOM test (the app has no browser test stack).
+- Catching the pending window in a live browser is timing-dependent, so the selector-disable state
+  was not exercised end to end; it is a single `disabled` prop bound to the same flag as the guard.

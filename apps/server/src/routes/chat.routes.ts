@@ -6,6 +6,7 @@ import {
   chatRequestSchema,
   reasoningEffortSchema,
   type PermissionMode,
+  type PlanSlice,
   type ReasoningEffort,
 } from '@mothership/shared';
 import { requireAdmin } from '../auth/middleware.js';
@@ -19,9 +20,27 @@ import {
 } from '../db/queries.js';
 import { resolveApproval } from '../agent/approvals.js';
 import { runAgentTurn } from '../agent/orchestrator.js';
-import { readPlan } from '../services/plan.service.js';
+import { isNextCommand, readPlan } from '../services/plan.service.js';
 import { chatRateLimit } from '../middleware/rate-limit.js';
 import { resolveModelId } from '../services/session-model.js';
+
+/**
+ * The text of the final turn, and only when that turn is the user's.
+ *
+ * D1-R1: `/next` is a command for the message being sent *now*. If the payload
+ * ends with an assistant message, the user has not spoken in this turn, so an
+ * earlier `/next` must never re-run a task.
+ */
+function finalUserTurnText(messages: UIMessage[]): string {
+  const last = messages[messages.length - 1];
+  if (last?.role !== 'user') return '';
+
+  return (last.parts ?? [])
+    .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+    .map((part) => (typeof part.text === 'string' ? part.text : ''))
+    .join(' ')
+    .trim();
+}
 
 /**
  * Chat / agent execution (docs/API.md §3.5) and tool approvals (§3.6).
@@ -81,8 +100,53 @@ export function createChatRoutes(): Hono {
     // A6: the composer's mode, resolved server-side.
     const mode = body.mode ?? session.mode;
 
-    // A6: `/next` reads the slice here instead of trusting a client-built prompt.
-    const planSlice = mode === 'next' ? readPlan(workspace.local_path).next_slice : null;
+    const uiMessages = body.messages as unknown as UIMessage[];
+
+    /**
+     * D1: `/next` is a command, not prose. It counts only when the latest user
+     * message is exactly `/next` — the Files drawer and the composer send the
+     * same text, so both behave identically — and only in a write-capable mode.
+     */
+    const nextCommand = isNextCommand(finalUserTurnText(uiMessages));
+    const wantsSlice = mode === 'next' || nextCommand;
+
+    if (nextCommand && (mode === 'ask' || mode === 'plan')) {
+      // Ask and Plan are read-only at the tool layer. Refuse here, before the
+      // model is called, so `/next` can never become a permission escalation.
+      throw new ApiError(
+        'CONFLICT',
+        `${mode === 'ask' ? 'Ask' : 'Plan'} mode is read-only, so /next will not run a task. Switch the composer to Build (or Run /next) and send /next again.`,
+        { mode },
+      );
+    }
+
+    /**
+     * The slice is resolved from the repository here and is the only task the
+     * model is told to execute. A client cannot supply or override it.
+     */
+    let planSlice: PlanSlice | null = null;
+
+    if (wantsSlice) {
+      const plan = readPlan(workspace.local_path);
+
+      if (!plan.has_plan_md) {
+        throw new ApiError(
+          'CONFLICT',
+          'This repository has no PLAN.md with runnable tasks at its root, so there is no next task to run.',
+          { has_plan_md: false },
+        );
+      }
+
+      if (!plan.next_slice) {
+        throw new ApiError(
+          'CONFLICT',
+          `Every task in PLAN.md is already complete (${plan.completed_count}/${plan.total_count}), so there is no next task to run.`,
+          { completed_count: plan.completed_count, total_count: plan.total_count },
+        );
+      }
+
+      planSlice = plan.next_slice;
+    }
 
     // A4: the composer's selection, falling back to the session's stored value.
     // The stored column is a plain string, so it is validated rather than cast.
@@ -100,8 +164,6 @@ export function createChatRoutes(): Hono {
         { permission_mode: permissionMode },
       );
     }
-
-    const uiMessages = body.messages as unknown as UIMessage[];
 
     /**
      * The request signal does not fire when the browser cancels the response

@@ -169,6 +169,8 @@ let db: {
 let cookie = '';
 let workspaceId = '';
 let providerId = '';
+/** The cloned fixture repository, used to write PLAN.md for the D1 tests. */
+let workspacePath = '';
 
 /** A request with the session cookie and a matching Origin. */
 async function api(pathname: string, init: RequestInit = {}): Promise<Response> {
@@ -220,6 +222,38 @@ function chatBody(sessionId: string, text: string, extra: Record<string, unknown
   });
 }
 
+const PLAN_TWO_TASKS = [
+  '# PLAN',
+  '',
+  '## Phase 1: Demo',
+  '',
+  '- [ ] **T-ALPHA Fix the first thing**',
+  '  * **Verify:** `pnpm test`',
+  '',
+  '- [ ] **T-BETA Fix the second thing**',
+  '  * **Verify:** `pnpm test`',
+  '',
+].join('\n');
+
+async function writePlan(content: string): Promise<void> {
+  await fs.writeFile(path.join(workspacePath, 'PLAN.md'), content);
+}
+
+async function removePlan(): Promise<void> {
+  await fs.rm(path.join(workspacePath, 'PLAN.md'), { force: true });
+}
+
+/** The system prompt the model actually received on the last call. */
+function lastSystemPrompt(): string {
+  const body = requestBodies.at(-1) as
+    { messages?: Array<{ role: string; content: unknown }> } | undefined;
+
+  const system = body?.messages?.find((message) => message.role === 'system');
+  if (typeof system?.content === 'string') return system.content;
+
+  return JSON.stringify(system?.content ?? '');
+}
+
 function runRow(sessionId: string): Record<string, unknown> | undefined {
   return db
     .prepare('SELECT * FROM runs WHERE session_id = ? ORDER BY created_at DESC LIMIT 1')
@@ -267,6 +301,7 @@ beforeAll(async () => {
   const originSrc = path.join(tempRoot, 'origin-src');
   const originBare = path.join(tempRoot, 'origin.git');
   const localPath = path.join(process.env.WORKSPACES_DIR as string, SLUG);
+  workspacePath = localPath;
 
   await fs.mkdir(originSrc, { recursive: true });
   await fs.writeFile(path.join(originSrc, 'README.md'), '# e2e\n');
@@ -424,6 +459,7 @@ describe('e2e agent run', () => {
     expect(tools[0]?.status).toBe('blocked');
 
     const localPath = path.join(process.env.WORKSPACES_DIR as string, SLUG);
+    workspacePath = localPath;
     await expect(fs.stat(path.join(localPath, 'should-not-exist.txt'))).rejects.toThrow();
   });
 
@@ -482,5 +518,438 @@ describe('e2e agent run', () => {
       .prepare(`SELECT COUNT(*) AS n FROM tool_calls WHERE status = 'running'`)
       .get() as { n: number };
     expect(stuck.n).toBe(0);
+  });
+});
+
+/**
+ * D1: `/next` is a command, not prose. These tests drive the real route with real
+ * UIMessage payloads and inspect the outbound model request, so the slice is
+ * proven to reach the model rather than merely being resolved.
+ */
+describe('D1 /next command', () => {
+  afterAll(async () => {
+    await removePlan();
+  });
+
+  it('resolves and injects the first task for an exact /next in Build mode', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'Ran it.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+    const callsBefore = requestBodies.length;
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, '/next'),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+
+    const prompt = lastSystemPrompt();
+    expect(prompt).toContain('T-ALPHA');
+    expect(prompt).not.toContain('T-BETA');
+    expect(prompt).toContain('Implement only this slice');
+    expect(requestBodies.length).toBe(callsBefore + 1);
+  });
+
+  it('keeps explicit Next mode working with ordinary text', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'Ran it.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'next' });
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, 'continue with the plan'),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+    expect(lastSystemPrompt()).toContain('T-ALPHA');
+  });
+
+  it('treats ordinary text in Build mode as ordinary chat', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'Here is a summary.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, 'summarise the readme'),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+
+    const prompt = lastSystemPrompt();
+    expect(prompt).not.toContain('T-ALPHA');
+    expect(prompt).not.toContain('next unchecked slice');
+  });
+
+  it('does not treat a sentence mentioning /next as a command', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'It runs the next task.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, 'please explain /next'),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+    expect(lastSystemPrompt()).not.toContain('T-ALPHA');
+  });
+
+  it('refuses /next in Ask mode without calling the model', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    const sessionId = await createSession({ mode: 'ask' });
+    const callsBefore = requestBodies.length;
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, '/next'),
+    });
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe('CONFLICT');
+    expect(body.error.message).toMatch(/read-only/i);
+    expect(requestBodies.length).toBe(callsBefore);
+  });
+
+  it('refuses /next in Plan mode without calling the model', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    const sessionId = await createSession({ mode: 'plan' });
+    const callsBefore = requestBodies.length;
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, '/next'),
+    });
+
+    expect(response.status).toBe(409);
+    expect(requestBodies.length).toBe(callsBefore);
+  });
+
+  it('keeps a read_only workspace read-only while running the slice', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [
+      {
+        kind: 'tool',
+        name: 'write_file',
+        args: { path: 'd1-readonly.txt', content: 'x' },
+        prompt: 10,
+        completion: 3,
+      },
+      { kind: 'text', text: 'I cannot write here.', prompt: 20, completion: 3 },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, '/next', { permission_mode: 'read_only' }),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+
+    // The slice still reached the model, but the permission mode was not widened.
+    expect(lastSystemPrompt()).toContain('T-ALPHA');
+    const tools = toolRows(sessionId);
+    expect(tools[0]?.status).toBe('blocked');
+    await expect(fs.stat(path.join(workspacePath, 'd1-readonly.txt'))).rejects.toThrow();
+  });
+
+  it('answers clearly when PLAN.md is missing, without starting a run', async () => {
+    await removePlan();
+    const sessionId = await createSession({ mode: 'build' });
+    const callsBefore = requestBodies.length;
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, '/next'),
+    });
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error: { message: string } };
+    expect(body.error.message).toContain('PLAN.md');
+    expect(requestBodies.length).toBe(callsBefore);
+  });
+
+  it('answers clearly when every task is complete, without starting a run', async () => {
+    await writePlan(
+      [
+        '# PLAN',
+        '',
+        '## Phase 1: Done',
+        '',
+        '- [x] **T-DONE Already finished**',
+        '  * **Verify:** `pnpm test`',
+        '',
+      ].join('\n'),
+    );
+
+    const sessionId = await createSession({ mode: 'build' });
+    const callsBefore = requestBodies.length;
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, '/next'),
+    });
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error: { message: string } };
+    expect(body.error.message).toMatch(/already complete/i);
+    expect(requestBodies.length).toBe(callsBefore);
+  });
+
+  it('does not retrigger on a later turn that merely follows a /next', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'Nothing to run.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: sessionId,
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        messages: [
+          { id: randomUUID(), role: 'user', parts: [{ type: 'text', text: '/next' }] },
+          { id: randomUUID(), role: 'assistant', parts: [{ type: 'text', text: 'Ran T-ALPHA.' }] },
+          { id: randomUUID(), role: 'user', parts: [{ type: 'text', text: 'what changed?' }] },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+    expect(lastSystemPrompt()).not.toContain('T-ALPHA');
+  });
+
+  it('does not run when the payload ends with an assistant response', async () => {
+    // D1-R1: an earlier `/next` must not re-run a task on a turn the user did
+    // not speak in. The command belongs to the final turn only.
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'No task was run.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: sessionId,
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        messages: [
+          { id: randomUUID(), role: 'user', parts: [{ type: 'text', text: '/next' }] },
+          { id: randomUUID(), role: 'assistant', parts: [{ type: 'text', text: 'Ran T-ALPHA.' }] },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+    expect(lastSystemPrompt()).not.toContain('T-ALPHA');
+  });
+
+  it('accepts /next split across text parts with only whitespace after it', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'Ran it.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: sessionId,
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        messages: [
+          {
+            id: randomUUID(),
+            role: 'user',
+            parts: [
+              { type: 'text', text: '/next' },
+              { type: 'text', text: '   ' },
+            ],
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+    expect(lastSystemPrompt()).toContain('T-ALPHA');
+  });
+
+  it('ignores /next followed by more text in the same message', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'Sure.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: sessionId,
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        messages: [
+          {
+            id: randomUUID(),
+            role: 'user',
+            parts: [
+              { type: 'text', text: '/next' },
+              { type: 'text', text: 'please' },
+            ],
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+    expect(lastSystemPrompt()).not.toContain('T-ALPHA');
+  });
+
+  it.each([
+    ['no parts', []],
+    ['empty text', [{ type: 'text', text: '' }]],
+    ['whitespace only', [{ type: 'text', text: '   ' }]],
+  ])('treats a user turn with %s as ordinary chat', async (_label, parts) => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'Nothing to run.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: sessionId,
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        messages: [{ id: randomUUID(), role: 'user', parts }],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+    expect(lastSystemPrompt()).not.toContain('T-ALPHA');
+  });
+
+  it('preserves the stored session mode after a /next run', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    script = [{ kind: 'text', text: 'Ran it.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({ mode: 'build' });
+    await readStream(
+      await api('/api/v1/chat', { method: 'POST', body: chatBody(sessionId, '/next') }),
+    );
+
+    const detail = await api(`/api/v1/sessions/${sessionId}`);
+    const payload = (await detail.json()) as { session: { mode: string } };
+    expect(payload.session.mode).toBe('build');
+  });
+
+  it('still refuses unprovisioned elevated modes, so approvals are not bypassed', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+    const sessionId = await createSession({ mode: 'build' });
+    const callsBefore = requestBodies.length;
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, '/next', { permission_mode: 'extended_path' }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(requestBodies.length).toBe(callsBefore);
+  });
+});
+
+/**
+ * D1-R2: a new session inherits the workspace's configured default, and an
+ * existing session keeps whatever it was saved with. The route used to hardcode
+ * `workspace_jail`, which handed a writable session to a read-only workspace.
+ */
+describe('D1-R2 session permission defaults', () => {
+  async function createWorkspaceFixture(
+    slug: string,
+    mode: 'read_only' | 'workspace_jail',
+  ): Promise<string> {
+    const { insertWorkspace } = await import('../db/queries.js');
+    const id = randomUUID();
+    const localPath = path.join(process.env.WORKSPACES_DIR as string, slug);
+
+    await fs.mkdir(localPath, { recursive: true });
+
+    insertWorkspace({
+      id,
+      name: slug,
+      slug,
+      repo_url: 'https://github.com/e2e/demo',
+      default_branch: 'main',
+      local_path: localPath,
+      github_pat_encrypted: null,
+      default_permission_mode: mode,
+      has_plan_md: false,
+    });
+
+    return id;
+  }
+
+  async function createSessionIn(workspace: string, extra: Record<string, unknown> = {}) {
+    const response = await api('/api/v1/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ workspace_id: workspace, provider_id: providerId, ...extra }),
+    });
+
+    expect(response.status).toBe(201);
+    return (await response.json()) as { id: string; permission_mode: string };
+  }
+
+  it('inherits read_only from a read-only workspace', async () => {
+    const workspace = await createWorkspaceFixture('r2-readonly-ws', 'read_only');
+    const session = await createSessionIn(workspace);
+
+    expect(session.permission_mode).toBe('read_only');
+  });
+
+  it('inherits workspace_jail from a normal workspace', async () => {
+    const workspace = await createWorkspaceFixture('r2-jail-ws', 'workspace_jail');
+    const session = await createSessionIn(workspace);
+
+    expect(session.permission_mode).toBe('workspace_jail');
+  });
+
+  it('lets an explicit request override the workspace default', async () => {
+    const workspace = await createWorkspaceFixture('r2-explicit-ws', 'workspace_jail');
+    const session = await createSessionIn(workspace, { permission_mode: 'read_only' });
+
+    expect(session.permission_mode).toBe('read_only');
+  });
+
+  it('keeps the saved permission when the session is read back', async () => {
+    const workspace = await createWorkspaceFixture('r2-reload-ws', 'read_only');
+    const session = await createSessionIn(workspace);
+
+    const detail = await api(`/api/v1/sessions/${session.id}`);
+    expect(detail.status).toBe(200);
+
+    const payload = (await detail.json()) as { session: { permission_mode: string } };
+    expect(payload.session.permission_mode).toBe('read_only');
   });
 });
