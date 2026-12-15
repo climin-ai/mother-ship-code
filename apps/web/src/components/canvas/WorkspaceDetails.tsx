@@ -14,7 +14,7 @@ export function WorkspaceDetails() {
 
   if (!activeWorkspace) {
     return (
-      <div className="mx-auto w-full max-w-canvas px-4 py-10">
+      <div className="mx-auto w-full max-w-[896px] px-4 py-10">
         <div className="rounded-xl border border-line bg-surface p-6 text-center">
           <h1 className="text-page-title text-ink">No repositories yet</h1>
           <p className="mx-auto mt-2 max-w-sm text-body text-ink-secondary">
@@ -35,7 +35,7 @@ export function WorkspaceDetails() {
   return (
     <section
       aria-label="Workspace details"
-      className="mx-auto flex w-full max-w-canvas flex-col gap-3 px-4 py-6"
+      className="mx-auto flex w-full max-w-[896px] flex-col gap-3 px-4 py-6"
     >
       <div className="rounded-lg border border-line bg-surface p-4">
         <p className="label-micro">Repository</p>

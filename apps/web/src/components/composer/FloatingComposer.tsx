@@ -84,7 +84,7 @@ export function FloatingComposer({
   }
 
   return (
-    <div className="mx-auto w-full max-w-canvas px-4 pb-4">
+    <div className="mx-auto w-full max-w-[896px] px-4 pb-4">
       <form
         onSubmit={handleSubmit}
         className={cn(

@@ -1,97 +1,242 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+@import 'tw-animate-css';
 
 /**
- * DESIGN.md §2 — solid HEX only. No gradients, no transparency, no blur.
- * Dark is the default theme; `.dark` on <html> activates the dark values and
- * light mode is the base `:root` set.
+ * DESIGN.md §2 — shadcn preset `ui-sdk-luma` (b51GFh7y6).
+ *
+ * The neutral ramp, the single red accent and the radius scale are the preset's
+ * OKLCH values verbatim. The project keeps its own semantic aliases
+ * (`base`, `surface`, `ink`, `cherry`, …) so existing components did not need a
+ * class rename during the migration; both vocabularies resolve to the same
+ * variables.
+ *
+ * Dark is the default theme: `.dark` on <html> selects it.
  */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* shadcn vocabulary */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Project aliases used by the existing components */
+  --color-base: var(--background);
+  --color-surface: var(--card);
+  --color-elevated: var(--muted);
+  --color-line: var(--border);
+  --color-line-strong: var(--input);
+  --color-ink: var(--foreground);
+  --color-ink-secondary: var(--muted-foreground);
+  --color-ink-muted: var(--text-muted);
+  --color-cherry: var(--primary);
+  --color-cherry-hover: var(--sidebar-primary);
+  --color-cherry-surface: var(--primary-surface);
+  --color-cherry-text: var(--primary-text);
+  --color-royal: var(--secondary);
+  --color-royal-border: var(--border);
+  --color-royal-text: var(--muted-foreground);
+  --color-emerald-bg: var(--success-bg);
+  --color-emerald-border: var(--success-border);
+  --color-emerald-text: var(--success-text);
+  --color-amber-bg: var(--warning-bg);
+  --color-amber-border: var(--warning-border);
+  --color-amber-text: var(--warning-text);
+  --color-crimson-bg: var(--error-bg);
+  --color-crimson-border: var(--error-border);
+  --color-crimson-text: var(--error-text);
+  --color-focusring: var(--ring);
+  --color-backdrop: var(--backdrop);
+
+  /* Radius scale derived from --radius (DESIGN.md §4). The preset's generated
+     components use the full scale, including rounded-4xl for buttons. */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Type scale (DESIGN.md §3) */
+  --font-sans: 'Public Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --text-page-title: 1.25rem;
+  --text-page-title--line-height: 1.75rem;
+  --text-page-title--font-weight: 600;
+  --text-section-title: 0.9375rem;
+  --text-section-title--line-height: 1.375rem;
+  --text-section-title--font-weight: 600;
+  --text-body: 0.84375rem;
+  --text-body--line-height: 1.375rem;
+  --text-body--font-weight: 400;
+  --text-ui: 0.78125rem;
+  --text-ui--line-height: 1.125rem;
+  --text-ui--font-weight: 500;
+  --text-code: 0.71875rem;
+  --text-code--line-height: 1.125rem;
+  --text-code--font-weight: 400;
+  --text-micro: 0.65625rem;
+  --text-micro--line-height: 0.875rem;
+  --text-micro--font-weight: 500;
+
+  /* Floating layers only (DESIGN.md §4) */
+  --shadow-popover: var(--shadow-popover-value);
+  --shadow-drawer: var(--shadow-drawer-value);
+
+  --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
+  --animate-fade-in: fade-in 150ms ease-out;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── Light ─────────────────────────────────────────────────────────────────── */
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.148 0.004 228.8);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.148 0.004 228.8);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.148 0.004 228.8);
+  --primary: oklch(0.514 0.222 16.935);
+  --primary-foreground: oklch(0.969 0.015 12.422);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.963 0.002 197.1);
+  --muted-foreground: oklch(0.56 0.021 213.5);
+  --accent: oklch(0.963 0.002 197.1);
+  --accent-foreground: oklch(0.218 0.008 223.9);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.925 0.005 214.3);
+  --input: oklch(0.925 0.005 214.3);
+  --ring: oklch(0.723 0.014 214.4);
+  --radius: 0.625rem;
+
+  --sidebar: oklch(0.987 0.002 197.1);
+  --sidebar-foreground: oklch(0.148 0.004 228.8);
+  --sidebar-primary: oklch(0.586 0.253 17.585);
+  --sidebar-primary-foreground: oklch(0.969 0.015 12.422);
+  --sidebar-accent: oklch(0.963 0.002 197.1);
+  --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
+  --sidebar-border: oklch(0.925 0.005 214.3);
+  --sidebar-ring: oklch(0.723 0.014 214.4);
+
+  /* Derived: the preset has no "active chip" or "decorative" role */
+  --primary-surface: oklch(0.965 0.02 12);
+  --primary-text: oklch(0.455 0.188 13.697);
+  --text-muted: oklch(0.65 0.015 214);
+  --backdrop: oklch(1 0 0);
+
+  /* Semantic extensions: the preset defines destructive only */
+  --success-bg: #e6f6f0;
+  --success-border: #a7e3ce;
+  --success-text: #0f6e4e;
+  --warning-bg: #fef4e5;
+  --warning-border: #f7d49c;
+  --warning-text: #9a5b06;
+  --error-bg: #fdecec;
+  --error-border: #f5b7b7;
+  --error-text: #b42318;
+
+  --shadow-popover-value: 0 8px 24px oklch(0.148 0.004 228.8 / 12%);
+  --shadow-drawer-value: 0 16px 40px oklch(0.148 0.004 228.8 / 18%);
+
+  color-scheme: light;
+}
+
+/* ── Dark (default) ────────────────────────────────────────────────────────── */
+.dark {
+  --background: oklch(0.148 0.004 228.8);
+  --foreground: oklch(0.987 0.002 197.1);
+  --card: oklch(0.218 0.008 223.9);
+  --card-foreground: oklch(0.987 0.002 197.1);
+  --popover: oklch(0.218 0.008 223.9);
+  --popover-foreground: oklch(0.987 0.002 197.1);
+  --primary: oklch(0.455 0.188 13.697);
+  --primary-foreground: oklch(0.969 0.015 12.422);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.275 0.011 216.9);
+  --muted-foreground: oklch(0.723 0.014 214.4);
+  --accent: oklch(0.275 0.011 216.9);
+  --accent-foreground: oklch(0.987 0.002 197.1);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.56 0.021 213.5);
+
+  --sidebar: oklch(0.21 0.006 285.885);
+  --sidebar-foreground: oklch(0.987 0.002 197.1);
+  --sidebar-primary: oklch(0.645 0.246 16.439);
+  --sidebar-primary-foreground: oklch(0.969 0.015 12.422);
+  --sidebar-accent: oklch(0.275 0.011 216.9);
+  --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.56 0.021 213.5);
+
+  --primary-surface: oklch(0.235 0.045 14);
+  --primary-text: oklch(0.645 0.246 16.439);
+  --text-muted: oklch(0.56 0.021 213.5);
+  --backdrop: oklch(0 0 0);
+
+  --success-bg: #0f2920;
+  --success-border: #1d5441;
+  --success-text: #34d399;
+  --warning-bg: #2b1e0a;
+  --warning-border: #664615;
+  --warning-text: #f59e0b;
+  --error-bg: #2d0e14;
+  --error-border: #7f1d1d;
+  --error-text: #f87171;
+
+  --shadow-popover-value: 0 8px 24px oklch(0 0 0 / 60%);
+  --shadow-drawer-value: 0 16px 40px oklch(0 0 0 / 70%);
+
+  color-scheme: dark;
+}
+
 @layer base {
-  :root {
-    /* Light mode (DESIGN.md §2) */
-    --bg-base: #f8f9fa;
-    --bg-sidebar: #f1f3f5;
-    --bg-surface: #ffffff;
-    --bg-elevated: #e9ecef;
-    --border-default: #dee2e6;
-    --border-strong: #adb5bd;
-
-    --primary: #8e132d;
-    --primary-hover: #750f25;
-    --primary-surface: #f9e6ea;
-    --primary-text: #8e132d;
-
-    --secondary-bg: #e8effb;
-    --secondary-border: #b6ccf2;
-    --secondary-text: #1d407a;
-
-    --text-primary: #111318;
-    --text-secondary: #495057;
-    --text-muted: #6c757d;
-
-    --success-bg: #e6f6f0;
-    --success-border: #a7e3ce;
-    --success-text: #0f6e4e;
-
-    --warning-bg: #fef4e5;
-    --warning-border: #f7d49c;
-    --warning-text: #9a5b06;
-
-    --error-bg: #fdecec;
-    --error-border: #f5b7b7;
-    --error-text: #b42318;
-
-    --focus-ring: #1d407a;
-    --backdrop: #f8f9fa;
-    --shadow-popover: 0 8px 24px #ced4da;
-    --shadow-drawer: 0 16px 40px #adb5bd;
-
-    color-scheme: light;
-  }
-
-  .dark {
-    /* Dark mode (DESIGN.md §2, default) */
-    --bg-base: #0a0b0d;
-    --bg-sidebar: #111215;
-    --bg-surface: #16181d;
-    --bg-elevated: #1c1f26;
-    --border-default: #23262e;
-    --border-strong: #343844;
-
-    --primary: #8e132d;
-    --primary-hover: #a81837;
-    --primary-surface: #260e14;
-    --primary-text: #e85a76;
-
-    --secondary-bg: #15233d;
-    --secondary-border: #254173;
-    --secondary-text: #7ba7f0;
-
-    --text-primary: #e4e4e7;
-    --text-secondary: #a1a1aa;
-    --text-muted: #71717a;
-
-    --success-bg: #0f2920;
-    --success-border: #1d5441;
-    --success-text: #34d399;
-
-    --warning-bg: #2b1e0a;
-    --warning-border: #664615;
-    --warning-text: #f59e0b;
-
-    --error-bg: #2d0e14;
-    --error-border: #7f1d1d;
-    --error-text: #f87171;
-
-    --focus-ring: #7ba7f0;
-    --backdrop: #000000;
-    --shadow-popover: 0 8px 24px #000000;
-    --shadow-drawer: 0 16px 40px #000000;
-
-    color-scheme: dark;
-  }
-
   * {
     @apply border-line;
   }
@@ -109,7 +254,7 @@
 
   /* DESIGN.md §7 — always-visible focus ring, never removed. */
   :focus-visible {
-    outline: 2px solid var(--focus-ring);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
@@ -118,10 +263,9 @@
     color: var(--primary-text);
   }
 
-  /* Solid, matte scrollbars — no translucency. */
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--border-strong) transparent;
+    scrollbar-color: var(--input) transparent;
   }
 
   ::-webkit-scrollbar {
@@ -130,19 +274,23 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: var(--bg-base);
+    background: var(--background);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
+    background: var(--input);
     border-radius: 9999px;
-    border: 2px solid var(--bg-base);
+    border: 2px solid var(--background);
+  }
+
+  /* The preset enables pointer cursors for interactive controls. */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
   }
 }
 
 @layer utilities {
-  /* Structural label used by section headers and badges. */
-  /* Section labels: sentence case, no tracking. */
   .label-micro {
     @apply font-sans text-micro text-ink-secondary;
   }

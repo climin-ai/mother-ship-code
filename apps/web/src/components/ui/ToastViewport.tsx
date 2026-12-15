@@ -22,7 +22,7 @@ export function ToastViewport() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed bottom-5 right-5 z-50 flex w-[min(360px,calc(100vw-2.5rem))] flex-col gap-2"
+      className="pointer-events-none fixed bottom-5 end-5 z-50 flex w-[min(360px,calc(100vw-2.5rem))] flex-col gap-2"
     >
       {toasts.map((toast) => {
         const isAlert = toast.variant === 'error' || toast.variant === 'warning';
@@ -41,7 +41,7 @@ export function ToastViewport() {
               type="button"
               onClick={() => dismiss(toast.id)}
               aria-label="Dismiss notification"
-              className="-mr-1 shrink-0 rounded p-0.5 opacity-70 transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100"
+              className="-me-1 shrink-0 rounded p-0.5 opacity-70 transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100"
             >
               <X aria-hidden="true" className="h-3 w-3" />
             </button>

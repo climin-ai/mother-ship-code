@@ -29,7 +29,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
   const throughputActive = tokensPerSecond > 0;
 
   return (
-    <header className="flex h-topbar shrink-0 items-center gap-2 border-b border-line bg-sidebar px-2.5">
+    <header className="flex h-[44px] shrink-0 items-center gap-2 border-b border-line bg-sidebar px-2.5">
       <button
         type="button"
         onClick={toggleSidebar}
@@ -84,7 +84,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
                 onClick={() => closeWorkspace(workspace.id)}
                 aria-label={`Close ${workspace.name} tab`}
                 className={cn(
-                  'ml-0.5 self-center rounded p-1 transition-colors duration-150',
+                  'ms-0.5 self-center rounded p-1 transition-colors duration-150',
                   isActive
                     ? 'text-ink-secondary hover:bg-elevated hover:text-ink'
                     : 'text-ink-muted hover:bg-surface hover:text-ink',
@@ -99,7 +99,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
         <button
           type="button"
           onClick={(event) => openCloneModal(event.currentTarget)}
-          className="ml-1 flex shrink-0 items-center gap-1 self-center rounded-md border border-ink-secondary bg-surface px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated"
+          className="ms-1 flex shrink-0 items-center gap-1 self-center rounded-md border border-ink-secondary bg-surface px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated"
         >
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           <span>Clone Repo</span>

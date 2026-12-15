@@ -60,8 +60,8 @@ export function SlideOverDrawer({
     <aside
       aria-label={title}
       className={cn(
-        'absolute bottom-0 right-0 top-[44px] z-30 flex flex-col border-l border-line bg-sidebar shadow-drawer',
-        width === 'files' ? 'w-drawer-files' : 'w-drawer-context',
+        'absolute bottom-0 end-0 top-[44px] z-30 flex flex-col border-s border-line bg-sidebar shadow-drawer',
+        width === 'files' ? 'w-[340px]' : 'w-[360px]',
       )}
     >
       <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">

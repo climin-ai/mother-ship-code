@@ -84,7 +84,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           {(telemetry?.messages.length ?? 0) === 0 ? (
             <p className="mt-2 text-ui text-ink-secondary">No runs recorded in this session yet.</p>
           ) : (
-            <table className="mt-2 w-full border border-line bg-surface text-left">
+            <table className="mt-2 w-full border border-line bg-surface text-start">
               <thead>
                 <tr className="border-b border-line bg-sidebar">
                   <th scope="col" className="px-2 py-1 label-micro">

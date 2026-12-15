@@ -8,3 +8,6 @@ packages:
 allowBuilds:
   better-sqlite3: true
   esbuild: true
+  # @ui-sdk/core ships no install/postinstall script (only build/test), so this
+  # approves nothing executable — it only stops pnpm blocking the install.
+  '@ui-sdk/core': true

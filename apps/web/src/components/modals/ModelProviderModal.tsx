@@ -157,7 +157,7 @@ export function ModelProviderModal() {
             <div className="relative">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+                className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
               />
               <input
                 id={searchId}
@@ -166,7 +166,7 @@ export function ModelProviderModal() {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search providers or models…"
-                className="w-full rounded-md border border-ink-secondary bg-base py-2 pl-8 pr-3 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
+                className="w-full rounded-md border border-ink-secondary bg-base py-2 ps-8 pe-3 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
               />
             </div>
           </div>
@@ -187,7 +187,7 @@ export function ModelProviderModal() {
                     <p className="label-micro px-2 py-1.5">
                       {provider.name}
                       {provider.is_default ? (
-                        <span className="ml-1.5 rounded border border-cherry bg-cherry-surface px-1 py-0.5 text-cherry-text">
+                        <span className="ms-1.5 rounded border border-cherry bg-cherry-surface px-1 py-0.5 text-cherry-text">
                           default
                         </span>
                       ) : null}
@@ -207,7 +207,7 @@ export function ModelProviderModal() {
                             setDraftModelId(model.id);
                           }}
                           className={cn(
-                            'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-ui transition-colors duration-150',
+                            'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150',
                             isSelected
                               ? 'bg-cherry-surface text-cherry-text'
                               : 'text-ink-secondary hover:bg-elevated hover:text-ink',
@@ -230,7 +230,7 @@ export function ModelProviderModal() {
               )}
             </div>
 
-            <div className="w-[208px] shrink-0 border-l border-line px-3 py-3">
+            <div className="w-[208px] shrink-0 border-s border-line px-3 py-3">
               <p className="label-micro">Reasoning Effort</p>
               <div className="mt-1.5 flex flex-col gap-1">
                 {REASONING_EFFORTS.map((effort) => {
@@ -273,7 +273,7 @@ export function ModelProviderModal() {
                 {draftProvider.name} API key
                 <span
                   className={cn(
-                    'ml-2 rounded border px-1 py-0.5 font-mono text-micro',
+                    'ms-2 rounded border px-1 py-0.5 font-mono text-micro',
                     draftProvider.has_api_key
                       ? 'border-emerald-border bg-emerald-bg text-emerald-text'
                       : 'border-line bg-base text-ink-secondary',

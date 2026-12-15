@@ -69,7 +69,7 @@ export function WorkspaceSubHeader() {
   }
 
   return (
-    <div className="flex h-subheader shrink-0 items-center justify-between gap-2 border-b border-line bg-base px-3">
+    <div className="flex h-[44px] shrink-0 items-center justify-between gap-2 border-b border-line bg-base px-3">
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="truncate text-ui text-ink-secondary">
           {activeWorkspace ? activeWorkspace.name : 'No workspace'}
@@ -131,7 +131,7 @@ export function WorkspaceSubHeader() {
                 <button
                   type="button"
                   aria-label="Session actions"
-                  className="ml-0.5 rounded-md p-1 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink"
+                  className="ms-0.5 rounded-md p-1 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink"
                 >
                   <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>

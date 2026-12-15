@@ -113,7 +113,7 @@ export function DiffViewerCard() {
         type="button"
         onClick={() => setExpanded((current) => !current)}
         aria-expanded={expanded}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-elevated"
+        className="flex w-full items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-elevated"
       >
         <ChevronRight
           aria-hidden="true"

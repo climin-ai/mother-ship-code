@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import mkcert from 'vite-plugin-mkcert';
 
 /**
@@ -20,7 +21,7 @@ export default defineConfig(() => {
   const useHttps = process.env.DEV_HTTPS !== 'false';
 
   return {
-    plugins: useHttps ? [react(), mkcert()] : [react()],
+    plugins: useHttps ? [react(), tailwindcss(), mkcert()] : [react(), tailwindcss()],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

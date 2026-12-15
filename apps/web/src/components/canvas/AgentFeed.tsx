@@ -38,7 +38,7 @@ function isToolPart(part: { type: string }): boolean {
 export function AgentFeed({ messages, onQuickStart, disabled = false }: AgentFeedProps) {
   if (messages.length === 0) {
     return (
-      <div className="mx-auto w-full max-w-canvas px-4 py-10">
+      <div className="mx-auto w-full max-w-[896px] px-4 py-10">
         <div className="rounded-xl border border-line bg-surface p-6">
           <h1 className="text-page-title text-ink">No prompts yet</h1>
           <p className="mt-2 max-w-md text-body text-ink-secondary">
@@ -69,7 +69,7 @@ export function AgentFeed({ messages, onQuickStart, disabled = false }: AgentFee
     <div
       aria-live="polite"
       aria-label="Agent conversation"
-      className="mx-auto flex w-full max-w-canvas flex-col gap-4 px-4 py-6"
+      className="mx-auto flex w-full max-w-[896px] flex-col gap-4 px-4 py-6"
     >
       {messages.map((message) => {
         const isUser = message.role === 'user';

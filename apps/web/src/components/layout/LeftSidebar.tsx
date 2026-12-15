@@ -84,7 +84,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
   return (
     <aside
       aria-label="Projects and sessions"
-      className="flex w-sidebar shrink-0 flex-col border-r border-line bg-sidebar"
+      className="flex w-[240px] shrink-0 flex-col border-e border-line bg-sidebar"
     >
       <div className="flex flex-col gap-1 p-2">
         <button
@@ -98,7 +98,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
         <div className="relative">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+            className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
           />
           <input
             ref={searchRef}
@@ -107,7 +107,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             onChange={(event) => setSessionQuery(event.target.value)}
             placeholder="Search sessions…"
             aria-label="Search sessions"
-            className="w-full w-full rounded-md border border-ink-secondary bg-base py-1.5 py-1.5 pl-7 pr-2 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
+            className="w-full w-full rounded-md border border-ink-secondary bg-base py-1.5 py-1.5 ps-7 pe-2 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
           />
         </div>
 
@@ -172,7 +172,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                       <button
                         type="button"
                         onClick={() => selectWorkspace(workspace.id)}
-                        className="min-w-0 flex-1 truncate text-left"
+                        className="min-w-0 flex-1 truncate text-start"
                         title={workspace.repo_url}
                       >
                         {workspace.name}
@@ -188,7 +188,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                     </summary>
 
                     {sessionsLoading && workspaceSessions.length === 0 ? (
-                      <div className="ml-6 flex flex-col gap-1 py-1" aria-hidden="true">
+                      <div className="ms-6 flex flex-col gap-1 py-1" aria-hidden="true">
                         <div className="h-3 w-2/3 animate-pulse rounded bg-elevated" />
                         <div className="h-3 w-1/2 animate-pulse rounded bg-elevated" />
                       </div>
@@ -197,7 +197,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                         No sessions yet
                       </p>
                     ) : (
-                      <ul className="ml-3 flex flex-col gap-0.5 border-l border-line pl-2">
+                      <ul className="ms-3 flex flex-col gap-0.5 border-s border-line ps-2">
                         {workspaceSessions.map((session) => {
                           const isCurrent = session.id === activeSession?.id;
 
@@ -211,7 +211,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                   selectSession(session.id);
                                 }}
                                 className={cn(
-                                  'flex w-full flex-col rounded-md px-1.5 py-1 text-left transition-colors duration-150',
+                                  'flex w-full flex-col rounded-md px-1.5 py-1 text-start transition-colors duration-150',
                                   isCurrent
                                     ? 'bg-cherry-surface text-cherry-text'
                                     : 'text-ink-secondary hover:bg-surface hover:text-ink',
