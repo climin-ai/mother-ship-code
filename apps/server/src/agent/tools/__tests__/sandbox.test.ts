@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiError } from '@mothership/shared';
+import { config } from '../../../config.js';
 import {
   assertNotProtected,
   assertToolAllowed,
@@ -202,6 +203,68 @@ describe('checkCommand denylist', () => {
 
   it('rejects an empty command', () => {
     expect(checkCommand('   ').ok).toBe(false);
+  });
+});
+
+describe('checkCommand — shell targets (B3)', () => {
+  const ctxFor = (root: string): SandboxContext => ({
+    workspaceRoot: root,
+    mode: 'workspace_jail',
+  });
+
+  it('blocks a recursive delete of the data directory', () => {
+    // In the container this is `rm -rf /app/data`, which holds mothership.db.
+    const result = checkCommand(`rm -rf "${config.dataDir}"`, ctxFor(workspaceRoot));
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain('data directory');
+  });
+
+  it('blocks a recursive delete of every workspace', () => {
+    const result = checkCommand(`rm -rf "${config.workspacesDir}/*"`, ctxFor(workspaceRoot));
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain('workspaces root');
+  });
+
+  it('blocks a recursive delete of a sibling workspace', () => {
+    const active = path.join(config.workspacesDir, 'alpha');
+    const sibling = path.join(config.workspacesDir, 'beta');
+
+    expect(checkCommand(`rm -rf "${sibling}"`, ctxFor(active)).ok).toBe(false);
+  });
+
+  it('blocks --no-preserve-root, which defeats the root-delete guard', () => {
+    expect(checkCommand('rm -rf --no-preserve-root /', ctxFor(workspaceRoot)).ok).toBe(false);
+  });
+
+  it('still allows removing a build artefact inside the workspace', () => {
+    expect(checkCommand('rm -rf node_modules', ctxFor(workspaceRoot)).ok).toBe(true);
+    expect(checkCommand(`rm -rf ${workspaceRoot}/node_modules`, ctxFor(workspaceRoot)).ok).toBe(
+      true,
+    );
+  });
+
+  it('still allows moving and chmod inside the workspace', () => {
+    expect(checkCommand('mv src/a.ts src/b.ts', ctxFor(workspaceRoot)).ok).toBe(true);
+    expect(checkCommand('chmod 644 src/a.ts', ctxFor(workspaceRoot)).ok).toBe(true);
+  });
+});
+
+describe('assertNotProtected — env templates (B3)', () => {
+  it('refuses a real .env file', () => {
+    expect(() => assertNotProtected(workspaceRoot, path.join(workspaceRoot, '.env'))).toThrow(
+      ApiError,
+    );
+  });
+
+  it('allows .env.example and .env.sample', () => {
+    expect(() =>
+      assertNotProtected(workspaceRoot, path.join(workspaceRoot, '.env.example')),
+    ).not.toThrow();
+    expect(() =>
+      assertNotProtected(workspaceRoot, path.join(workspaceRoot, 'apps/web/.env.sample')),
+    ).not.toThrow();
   });
 });
 

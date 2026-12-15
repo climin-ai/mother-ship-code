@@ -30,6 +30,7 @@ beforeAll(async () => {
 
   await fs.writeFile(path.join(workspaceRoot, 'src', 'index.ts'), 'export const answer = 42;\n');
   await fs.writeFile(path.join(workspaceRoot, '.env'), 'SECRET=1\n');
+  await fs.writeFile(path.join(workspaceRoot, '.env.example'), 'SECRET=\n');
   await fs.writeFile(path.join(workspaceRoot, '.git', 'config'), '[core]\n');
   await fs.writeFile(path.join(workspaceRoot, 'node_modules', 'dep', 'index.js'), 'x\n');
 
@@ -213,6 +214,22 @@ function processCount(token: string): number {
   }
 }
 
+describe('read_file — protected paths (B3)', () => {
+  it('refuses to read .env, so the prompt rule is true', async () => {
+    const result = await runTool('read_file', ctx(), { path: '.env' });
+
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('Blocked read of protected path');
+  });
+
+  it('reads .env.example, which carries no credentials', async () => {
+    const result = await runTool('read_file', ctx(), { path: '.env.example' });
+
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('SECRET=');
+  });
+});
+
 describe('run_command', () => {
   it('runs a benign command and returns its output', async () => {
     const result = await runTool('run_command', ctx(), { command: 'echo hello' });
@@ -247,6 +264,18 @@ describe('run_command', () => {
     expect(Buffer.byteLength(result.output, 'utf8')).toBeLessThanOrEqual(
       TOOL_LIMITS.RUN_COMMAND_MAX_OUTPUT_BYTES + 64,
     );
+  });
+
+  it('is refused when it targets the data directory', async () => {
+    // B3: checkCommand now receives the sandbox context, so the guard knows which
+    // paths are off limits. Without the ctx argument this was allowed.
+    const result = await runTool('run_command', ctx(), {
+      command: `rm -rf "${config.dataDir}"`,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+    expect(result.output).toContain('data directory');
   });
 
   it('is refused in read_only mode', async () => {

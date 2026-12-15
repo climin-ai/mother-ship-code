@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import readline from 'node:readline';
-import { TOOL_LIMITS, readFileArgsSchema, type ToolResult } from '@mothership/shared';
+import {
+  TOOL_LIMITS,
+  isProtectedPathSegment,
+  readFileArgsSchema,
+  type ToolResult,
+} from '@mothership/shared';
 import { resolveSandboxPath, type SandboxContext } from './sandbox.js';
 
 /**
@@ -13,6 +18,15 @@ import { resolveSandboxPath, type SandboxContext } from './sandbox.js';
 export async function executeReadFile(ctx: SandboxContext, rawArgs: unknown): Promise<ToolResult> {
   const args = readFileArgsSchema.parse(rawArgs);
   const absolute = await resolveSandboxPath(ctx, args.path);
+
+  /**
+   * B3: the prompt told the model it could not read `.env`, and the tool happily
+   * returned it. The file is refused here so the claim is true; `.env.example`
+   * and `.env.sample` stay readable because they carry no credentials.
+   */
+  if (args.path.split('/').some((segment) => isProtectedPathSegment(segment))) {
+    return { ok: false, output: `Blocked read of protected path: ${args.path}` };
+  }
 
   const stats = await fs.promises.stat(absolute).catch(() => null);
 

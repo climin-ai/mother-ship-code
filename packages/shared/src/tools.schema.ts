@@ -48,6 +48,27 @@ export const IGNORED_PATH_SEGMENTS = ['.git', 'node_modules'] as const;
  */
 export const PROTECTED_PATH_SEGMENTS = ['.git', '.env'] as const;
 
+/**
+ * B3: templates hold no real credentials, so they stay readable and writable.
+ * Without this exemption the `.env.` prefix match made `.env.example`
+ * unreadable, unwritable, and invisible to the diff review — which broke the
+ * one file a repo is supposed to commit.
+ */
+export const ENV_TEMPLATE_NAMES = ['.env.example', '.env.sample'] as const;
+
+/**
+ * One decision for every caller: is this path segment off limits?
+ *
+ * `.env` and `.env.local` are protected; `.env.example` and `.env.sample` are not.
+ */
+export function isProtectedPathSegment(segment: string): boolean {
+  if ((ENV_TEMPLATE_NAMES as readonly string[]).includes(segment)) return false;
+
+  return PROTECTED_PATH_SEGMENTS.some(
+    (protectedName) => segment === protectedName || segment.startsWith(`${protectedName}.`),
+  );
+}
+
 export const listFilesArgsSchema = z
   .object({
     path: z.string().optional(),

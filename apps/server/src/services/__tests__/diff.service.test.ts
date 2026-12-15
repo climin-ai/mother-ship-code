@@ -98,6 +98,18 @@ describe('shipPullRequest', () => {
     expect(bodies[1]?.head).toBe('feat-two');
   });
 
+  it('reviews .env.example but hides .env (B3)', async () => {
+    await fs.writeFile(path.join(root, '.env.example'), 'API_KEY=\n');
+    await fs.writeFile(path.join(root, '.env'), 'API_KEY=real-secret\n');
+
+    const diff = await getDiff('ws-b3', root);
+    const paths = diff.files.map((file) => file.path);
+
+    // The template is a normal tracked file; the real file must never be reviewable.
+    expect(paths).toContain('.env.example');
+    expect(paths).not.toContain('.env');
+  });
+
   it('rolls back to the original branch when the push fails', async () => {
     await git(
       ['remote', 'set-url', 'origin', path.join(path.dirname(root), 'does-not-exist.git')],

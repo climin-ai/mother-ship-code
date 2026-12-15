@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ApiError, PROTECTED_PATH_SEGMENTS } from '@mothership/shared';
+import { ApiError, isProtectedPathSegment } from '@mothership/shared';
 import { assertInsideWorkspaces, runGit, runGitRaw } from './git.service.js';
 
 /**
@@ -57,13 +57,7 @@ export interface DiffPreview {
 }
 
 function isProtected(relativePath: string): boolean {
-  return relativePath
-    .split('/')
-    .some((segment) =>
-      PROTECTED_PATH_SEGMENTS.some(
-        (protectedName) => segment === protectedName || segment.startsWith(`${protectedName}.`),
-      ),
-    );
+  return relativePath.split('/').some((segment) => isProtectedPathSegment(segment));
 }
 
 /** Content hash of a reviewed file. Deleted files hash a fixed marker. */

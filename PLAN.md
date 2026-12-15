@@ -295,7 +295,7 @@
   * **Files:** `PRD.md`, `docs/FEATURES.md`, `.env.example`, `apps/server/src/config.ts`, `packages/shared/src/tools.schema.ts`
   * **Verify:** with `RUN_COMMAND_TIMEOUT_SECONDS=120`, `sleep 90; echo ok` succeeds. Values above 600 fail config validation at boot.
 
-- [ ] **B3 Close the cheap shell and read gaps** (S2/S3, [ran]/[read], MEDIUM; short-term only, see C2 for the real fix)
+- [x] **B3 Close the cheap shell and read gaps** (S2/S3, [ran]/[read], MEDIUM; short-term only, see C2 for the real fix)
   * **Problem:** `checkCommand` allows `rm -rf /app/data`, `rm -rf /workspaces/*` and `rm -rf --no-preserve-root /`. `read_file` can read any workspace `.env`, although `prompts.ts:33` tells the model it cannot. The shell read `/etc/passwd` and a sibling workspace's `.env`.
   * **Build:**
     1. Add denylist patterns for `--no-preserve-root` and for `rm`/`mv`/`chmod`/`chown` targeting `config.dataDir`, `config.workspacesDir` itself, or any path under `workspacesDir` that is not the active slug. Treat this as a backstop: `cd / && rm -rf app/data` still bypasses it.

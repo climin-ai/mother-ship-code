@@ -22,7 +22,7 @@ export async function executeRunCommand(
   const args = runCommandArgsSchema.parse(rawArgs);
   const timeoutMs = options.timeoutMs ?? config.runCommandTimeoutMs;
 
-  const check = checkCommand(args.command);
+  const check = checkCommand(args.command, ctx);
   if (!check.ok) {
     return {
       ok: false,

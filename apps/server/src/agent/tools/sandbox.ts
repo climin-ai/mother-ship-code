@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ApiError, PROTECTED_PATH_SEGMENTS, type PermissionMode } from '@mothership/shared';
+import { ApiError, isProtectedPathSegment, type PermissionMode } from '@mothership/shared';
+import { config } from '../../config.js';
 
 /**
  * Canonical path-jail, permission enforcement and command restrictions
@@ -170,11 +171,7 @@ export function assertNotProtected(workspaceRoot: string, absolutePath: string):
   const segments = relative.split(path.sep);
 
   for (const segment of segments) {
-    const isProtected = PROTECTED_PATH_SEGMENTS.some(
-      (protectedName) => segment === protectedName || segment.startsWith(`${protectedName}.`),
-    );
-
-    if (isProtected) {
+    if (isProtectedPathSegment(segment)) {
       throw violation('Protected path cannot be modified', {
         path: relative,
         segment,
@@ -208,11 +205,67 @@ const DESTRUCTIVE_COMMAND_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: str
   { pattern: /\b(>|>>)\s*\/dev\/(sd|nvme|hd)/i, reason: 'raw device write' },
   { pattern: /\bkill(all)?\s+-9\s+(-1|1)(\s|$)/i, reason: 'kill every process' },
   { pattern: /\bcrontab\b\s+-r/i, reason: 'removing scheduled jobs' },
+  {
+    pattern: /--no-preserve-root/i,
+    reason: 'root filesystem delete',
+  },
 ];
 
 /** Verbs and redirections that mutate the filesystem through a shell. */
 const MUTATING_SHELL_PATTERN =
   /(\brm\b|\bmv\b|\bcp\b|\btee\b|\bsed\s+-i|\btruncate\b|\bchmod\b|\bchown\b|\bln\b|\bmkdir\b|\btouch\b|\bdd\b|>>?|\bgit\s+(checkout|reset|clean|rm)\b)/i;
+
+/** Shell verbs whose arguments name a filesystem target. */
+const TARGETED_SHELL_VERBS = /\b(rm|mv|chmod|chown)\b/i;
+
+/**
+ * B3: the paths a shell write must never reach.
+ *
+ * The data directory holds `mothership.db`; the workspaces root holds every other
+ * tenant's checkout. This is a backstop — `cd / && rm -rf app/data` still slips
+ * past, which is why C2 exists — but the direct forms are closed here.
+ */
+function forbiddenTarget(target: string, ctx: SandboxContext): string | null {
+  // `dir/*` names the directory itself, so a trailing glob is not a separate path.
+  const resolved = path.resolve(ctx.workspaceRoot, target).replace(/\/\*+$/, '');
+  const dataDir = path.resolve(config.dataDir);
+  const workspacesDir = path.resolve(config.workspacesDir);
+  const workspaceRoot = path.resolve(ctx.workspaceRoot);
+
+  const within = (child: string, parent: string): boolean =>
+    child === parent || child.startsWith(parent + path.sep);
+
+  if (within(resolved, dataDir)) return 'the application data directory';
+  if (resolved === workspacesDir) return 'the workspaces root';
+  if (within(resolved, workspacesDir) && !within(resolved, workspaceRoot))
+    return 'another workspace';
+
+  return null;
+}
+
+/**
+ * The arguments of a mutating shell command, without flags, modes or operators.
+ *
+ * Quoted paths are kept whole: a data directory under a path with a space must
+ * still be recognised, and splitting on whitespace alone would miss it.
+ */
+function shellTargets(command: string): string[] {
+  const tokens: string[] = [];
+  const pattern = /"([^"]*)"|'([^']*)'|([^\s;&|]+)/g;
+
+  for (const match of command.matchAll(pattern)) {
+    const token = match[1] ?? match[2] ?? match[3] ?? '';
+
+    if (token.length === 0) continue;
+    if (token.startsWith('-')) continue;
+    if (/^[0-7]{3,4}$/.test(token)) continue;
+    if (/^(rm|mv|chmod|chown)$/i.test(token)) continue;
+
+    tokens.push(token);
+  }
+
+  return tokens;
+}
 
 export interface CommandCheck {
   ok: boolean;
@@ -220,7 +273,7 @@ export interface CommandCheck {
 }
 
 /** Reject destructive commands and shell writes to protected paths. */
-export function checkCommand(command: string): CommandCheck {
+export function checkCommand(command: string, ctx?: SandboxContext): CommandCheck {
   const trimmed = command.trim();
 
   if (trimmed.length === 0) {
@@ -230,6 +283,16 @@ export function checkCommand(command: string): CommandCheck {
   for (const { pattern, reason } of DESTRUCTIVE_COMMAND_PATTERNS) {
     if (pattern.test(trimmed)) {
       return { ok: false, reason: `Blocked destructive command: ${reason}` };
+    }
+  }
+
+  // B3: a mutating command must not name the data volume or another workspace.
+  if (ctx && TARGETED_SHELL_VERBS.test(trimmed)) {
+    for (const target of shellTargets(trimmed)) {
+      const forbidden = forbiddenTarget(target, ctx);
+      if (forbidden) {
+        return { ok: false, reason: `Blocked shell write to ${forbidden}: ${target}` };
+      }
     }
   }
 
