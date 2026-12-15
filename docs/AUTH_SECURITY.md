@@ -56,7 +56,7 @@
 ### VPS Filesystem / SSD Permission Modes (Enforced Server-Side in `sandbox.ts`)
 | Permission Mode | `list_files` / `read_file` / `search_code` / `git_diff` | `write_file` | `run_command` |
 | :--- | :--- | :--- | :--- |
-| **`workspace_jail`** *(Default)* | Inside `/workspaces/<slug>` only | Inside `/workspaces/<slug>` (blocks `.git`, `.env`) | Inside `/workspaces/<slug>`, 60s timeout, denylist active |
+| **`workspace_jail`** *(Default)* | Inside `/workspaces/<slug>` only | Inside `/workspaces/<slug>` (blocks `.git`, `.env`) | Inside `/workspaces/<slug>`, operator-set timeout (default 60s, max 600s), denylist active |
 | **`read_only`** *(Audit)* | Inside `/workspaces/<slug>` only | **Blocked** | Read-only commands only; mutating commands **Blocked** |
 | **`extended_path`** | Workspace plus one operator-configured mounted root | Requires explicit UI confirmation | Requires explicit UI confirmation |
 | **`full_ssd`** *(Warning)* | Host scope, per-call approval | Per-call approval | Per-call approval, non-root |
@@ -84,7 +84,7 @@ Require the one-time confirmation flow in `docs/API.md` §3.6 for each indicated
 * **Path validation:** Resolve canonical paths against the server-authorized roots for the current mode. For new files, validate the existing parent and final destination. Compare directory boundaries, reject traversal or symlink escapes and recheck after confirmation. Workspace Jail and Read-Only use only `${WORKSPACES_DIR}/<slug>`.
 * **Slugs and branches:** Require a workspace slug to match `^[a-z0-9_-]+$` as one directory segment. Independently validate branch names with Git's branch naming rules. Pass Git arguments as arrays to `execFile` or `spawn`.
 * **SQL Injection Prevention:** 100% parameterized `better-sqlite3` prepared statements in `apps/server/src/db/queries.ts` — user input is never concatenated into SQL strings.
-* **Output & Memory Caps:** Hard limits on `read_file` (500 lines / 50 KB), `search_code` (50 hits, 5s timeout), `run_command` (20 KB stdout/stderr, 60s timeout), and `git_diff` (50 KB) — prevents DoS and context-window overflow.
+* **Output & Memory Caps:** Hard limits on `read_file` (500 lines / 50 KB), `search_code` (50 hits, 5s timeout), `run_command` (20 KB stdout/stderr, operator-set timeout defaulting to 60s), and `git_diff` (50 KB) — prevents DoS and context-window overflow.
 
 ---
 

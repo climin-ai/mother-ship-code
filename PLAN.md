@@ -145,7 +145,7 @@
 
 *Goal: Finalize documentation, record a crisp 90-second demo video, and submit on HackerSquad ahead of the Monday deadline.*
 
-- [ ] **6.1 Final README & Quickstart Documentation**
+- [x] **6.1 Final README & Quickstart Documentation**
   * **Build:** Write root `README.md` with architecture overview, 1-command VPS `docker compose up -d` guide, Fireworks Nexus & Climin AI setup, and screenshots.
   * **Files:** `README.md`, `docs/SECURITY.md`
   * **Depends on:** `5.2`
