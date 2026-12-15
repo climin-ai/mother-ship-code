@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
  * Test environment for the server. Production configuration is deliberately
@@ -7,6 +7,8 @@ import { defineConfig } from 'vitest/config';
  */
 export default defineConfig({
   test: {
+    // B5: the end-to-end suite has its own config and is run by `test:e2e`.
+    exclude: [...configDefaults.exclude, '**/e2e.*.test.ts'],
     env: {
       NODE_ENV: 'test',
       MOTHERSHIP_ADMIN_PASSWORD: 'test-admin-password',

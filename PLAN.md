@@ -310,7 +310,7 @@
   * **Files:** `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/approvals.ts`, new `apps/server/src/agent/__tests__/approvals.test.ts`
   * **Verify:** `pnpm --filter server test` passes with the new file.
 
-- [ ] **B5 Commit the mock-LLM end-to-end script as a test**
+- [x] **B5 Commit the mock-LLM end-to-end script as a test**
   * **Build:** move the audit's mock OpenAI-compatible server and driver into `apps/server/src/__tests__/e2e.agent.test.ts` (or a `scripts/e2e.mjs` run by CI). It should use temp `DATA_DIR` / `WORKSPACES_DIR`, a local bare git repo instead of a GitHub clone, random secrets, and cover: login, provider, 3-step run, token totals, ask mode, abort, history. Document it in `docs/TESTING.md`.
   * **Verify:** one command (`pnpm --filter server test:e2e`) passes on a clean checkout without network access.
 
