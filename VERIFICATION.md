@@ -1850,3 +1850,168 @@ Screenshots (outside the repository): `/tmp/opencode/e1/v2-login-dark.png`,
   the boundary token, the generated inputs' resting affordance stays below `3:1`.
 * The royal border is a decorative badge edge (`1.89:1` light), not an
   interactive boundary.
+
+---
+
+## 28. E2 — persistent appearance preferences (15 Dec 2026)
+
+### What was built
+
+| Piece | File | Responsibility |
+| :--- | :--- | :--- |
+| Preference model | `apps/web/src/lib/theme.ts` | Storage key, accepted values, default, validation, resolution, DOM application, runtime and OS listener |
+| Pre-paint asset | `apps/web/src/lib/theme-bootstrap.ts` | Compiles `theme.ts` into a classic script and serves/emits it at `/theme.js` |
+| Vite wiring | `apps/web/vite.config.ts` | Registers the plugin (dev middleware + build emit) |
+| Markup | `apps/web/index.html` | Synchronous same-origin `<script src="/theme.js">` in `<head>` |
+| Runtime entry | `apps/web/src/main.tsx` | `initializeThemeRuntime()` before render |
+| Tests | `apps/web/src/lib/__tests__/theme.test.ts` | 26 assertions across the model, storage, listener and asset contract |
+
+### Preference model
+
+* One key: `mothership.appearance`, holding exactly `'dark' | 'light' | 'system'`.
+* **First visit is `'dark'`**, whatever the operating system prefers — the value
+  is the default for a missing entry, not a fallback from the OS.
+* Unavailable storage (`window.localStorage` throwing, `getItem`/`setItem`
+  throwing, no `window` at all) and corrupt values (`''`, `'auto'`, `'true'`,
+  JSON junk, whitespace, non-strings) all resolve to `'dark'` without throwing.
+* `resolveTheme(preference, prefersDark)` is pure: `system` follows the OS,
+  `dark`/`light` ignore it. `applyResolvedTheme` toggles the `dark` class and sets
+  `color-scheme` so native controls match before the stylesheet lands.
+* `setThemePreference` validates and **throws** on an unknown value rather than
+  silently accepting it; it persists, applies, and moves the listener.
+
+### Pre-paint asset architecture
+
+`DESIGN.md` §2.6 needs the stored preference applied **before first paint**. Two
+obvious routes fail:
+
+* `<script type="module">` is deferred, so it runs after the first paint — the
+  operator sees the dark default flash before their Light choice applies.
+* An inline `<script>` is refused by the CSP
+  (`default-src 'self'`, no `script-src 'unsafe-inline'`).
+
+So the asset is a **same-origin classic script** at `/theme.js`, loaded
+synchronously from `<head>`, and it is **compiled from `theme.ts` itself** — not a
+hand-written copy:
+
+1. `compileThemeBootstrap()` reads `src/lib/theme.ts`.
+2. `transformWithEsbuild(..., { loader: 'ts', format: 'iife' })` compiles it; the
+   IIFE output turns `export const` into local declarations, which is what makes
+   the result runnable without `type="module"`.
+3. A guarded `applyPreferredTheme()` call is appended *inside* the module scope
+   before transforming, so it can reach the same functions the runtime uses.
+4. The compiler asserts the output contains no `import`/`export`, so a module
+   statement can never leak into a classic script.
+
+Because the key, the accepted values, the default, the validation, the resolution
+and the application all live in `theme.ts`, there is exactly one definition of
+each rule. The generated file is a compilation of that source, not a second
+implementation.
+
+Delivery:
+
+| Context | Path |
+| :--- | :--- |
+| `vite dev` | `configureServer` middleware serves the compiled script at `/theme.js`, `Cache-Control: no-cache`, recompiling when `theme.ts` changes |
+| `vite preview` | served from `dist/theme.js` |
+| Production (Hono) | `dist/theme.js`; `static.ts` treats anything outside `/assets/` as revalidated (`Cache-Control: no-cache`), so a deploy cannot leave a stale bootstrap behind a long cache |
+
+`index.html` keeps `<html lang="en" class="dark">` and contains no inline script
+and no `prefers-color-scheme`, so the strict CSP and the existing HTML assertions
+in `theme-tokens.test.ts` are unchanged.
+
+### Runtime and the OS listener
+
+`initializeThemeRuntime()` re-reads the preference, applies it, and attaches
+`matchMedia('(prefers-color-scheme: dark)')` **only** while the preference is
+`system`. `setThemePreference` re-syncs that attachment, so choosing Dark or Light
+**removes** the listener rather than leaving it running behind a flag. It returns
+a cleanup that detaches, ready for E4.
+
+### Automated tests
+
+`apps/web/src/lib/__tests__/theme.test.ts` — 26 assertions:
+
+1. Accepts exactly `dark`/`light`/`system`; rejects `''`, `auto`, `true`, `dark `,
+   `DARK`, `{}`, `null`, numbers and `undefined`.
+2. Defaults to `dark` with nothing stored; reads each accepted value back.
+3. Persists under `mothership.appearance`.
+4. Corrupt values (`''`, `auto`, `true`, JSON junk, whitespace, `undefined`) fall
+   back to `dark` without throwing.
+5. `getItem` throwing, storage unavailable, and the whole browser surface throwing
+   all fall back to `dark`; a failed write returns `false` instead of throwing.
+6. `resolveTheme` is pure and OS-independent for explicit values; a missing media
+   query counts as "no dark preference".
+7. `applyResolvedTheme` toggles the class and `color-scheme` together; it is a
+   no-op without a document element.
+8. First visit renders dark with the OS preferring **light**.
+9. No listener is registered for explicit dark or light.
+10. Exactly one listener in system mode, which follows OS changes in both
+    directions.
+11. Attaches on switching to `system`, detaches on switching away, and a later OS
+    change has no effect.
+12. A preference change is persisted; an unknown preference throws; cleanup
+    detaches.
+13. Asset contract: `/theme.js` is a same-origin classic script in `<head>`, not a
+    module; no inline script; `class="dark"` and the absence of
+    `prefers-color-scheme` are preserved; the compiled output has no module
+    syntax, contains the real key and query strings, and ends with the entry call.
+
+### Browser verification
+
+Real Chromium against the **production build served by Hono** with the real CSP
+header (`WEB_DIST_DIR=apps/web/dist`, isolated `DATA_DIR`/`WORKSPACES_DIR`, port
+3300). The operator's stack on `:5173` was untouched.
+
+| Check | Result |
+| :--- | :--- |
+| CSP header on `/` | `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'` |
+| `/theme.js` delivery | `200`, `text/javascript; charset=utf-8`, `Cache-Control: no-cache`, `X-Content-Type-Options: nosniff` |
+| First visit, OS emulated to light, storage empty | `class="dark"`, `color-scheme: dark`, body `rgb(10, 11, 13)` — the OS preference did **not** win |
+| `'light'` stored, reload | `class` absent, `color-scheme: light`, body `rgb(255, 255, 255)`; the script is in `<head>` (document order verified), so it runs before the body paints |
+| `'system'`, OS light | light |
+| `'system'`, OS changed to dark + real `change` event | dark |
+| `'dark'` explicit, OS emulated to light + real `change` event | stayed **dark** — listener detached |
+| `'light'` explicit, OS emulated to dark + real `change` event | stayed **light** — listener detached |
+| Corrupt `'auto'`, `'true'`, `'{"theme":"light"}'`, `'   '` | every value recovered to dark, `color-scheme: dark` |
+| Console | 0 errors, 0 warnings, 0 CSP violations across the whole run |
+
+Note on the emulation: the browser tooling's `colorScheme` emulation changes
+`matchMedia(...).matches` but does not dispatch a `change` event to the page, so
+the live-OS cases were driven by dispatching a real `Event('change')` on the
+actual `MediaQueryList`. That exercises the same listener path the browser uses.
+
+Screenshots (outside the repository): `/tmp/opencode/e2/first-visit-dark.png`,
+`stored-light.png`, `light-after-reload.png`, `system-os-dark.png`,
+`explicit-dark-ignores-os.png`, `explicit-light-ignores-os.png`,
+`corrupt-recovers-dark.png`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/web test` | **158 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **317 server + 158 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean; `dist/theme.js` emitted (3758 bytes, classic IIFE) |
+| `git diff --check` | clean |
+| Parser | 47 total, 33 completed, 14 pending, `next_slice` = E3 |
+
+### Limitations
+
+* **No flash is proven structurally, not by frame capture.** The script is
+  synchronous in `<head>` (it blocks parsing and therefore painting) and the
+  document order is asserted, but this run did not capture a paint timeline.
+* The live-OS cases used a dispatched `change` event because the tooling's media
+  emulation does not dispatch one. Real OS switches were not exercised on this
+  machine.
+* `theme.ts` must stay import-free for the classic-script compile to hold; the
+  compiler fails loudly if module syntax survives, but a future `import` would
+  need the bootstrap to be bundled instead.
+* The generated asset is served with `no-cache` at the dist root. It is small and
+  revalidates, but it is not immutable like `/assets/*`.
+* E4 still owns the appearance selector; E3 still owns the component and
+  responsive work.

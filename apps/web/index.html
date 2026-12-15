@@ -6,6 +6,14 @@
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0A0B0D" />
     <meta name="referrer" content="no-referrer" />
+    <!--
+      E2: the appearance bootstrap. A same-origin *classic* script (not a module)
+      so it runs synchronously before first paint; the strict CSP stays
+      `default-src 'self'` because nothing is inlined. The asset is generated from
+      `src/lib/theme.ts` — see `src/lib/theme-bootstrap.ts`. With no stored
+      preference it leaves the `dark` class above untouched.
+    -->
+    <script src="/theme.js"></script>
     <meta
       name="description"
       content="Mothership Code — a self-hosted, browser-based AI coding agent that clones GitHub repos, edits code, runs commands and opens pull requests on your own VPS."

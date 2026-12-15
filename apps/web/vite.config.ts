@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import mkcert from 'vite-plugin-mkcert';
+import { themeBootstrapPlugin } from './src/lib/theme-bootstrap';
 
 /**
  * Local development serves the SPA over HTTPS on https://localhost:5173 because
@@ -21,7 +22,11 @@ export default defineConfig(() => {
   const useHttps = process.env.DEV_HTTPS !== 'false';
 
   return {
-    plugins: useHttps ? [react(), tailwindcss(), mkcert()] : [react(), tailwindcss()],
+    plugins: [
+      ...(useHttps ? [react(), tailwindcss(), mkcert()] : [react(), tailwindcss()]),
+      // E2: emits the pre-paint appearance asset at `/theme.js` and serves it in dev.
+      themeBootstrapPlugin(),
+    ],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

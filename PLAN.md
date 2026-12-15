@@ -207,7 +207,7 @@
   * Files: `apps/web/src/index.css`, `DESIGN.md`
   * **Verify:** `pnpm --filter @mothership/web test`
 
-- [ ] **E2 Implement persistent appearance preferences**
+- [x] **E2 Implement persistent appearance preferences**
   * Priority: High
   * Build: Store a validated preference in `localStorage`, tolerate unavailable or corrupted storage, apply the theme before first paint through a same-origin generated asset, keep the strict CSP, and listen for operating-system changes only in System mode.
   * Files: `apps/web/index.html`, `apps/web/src/lib/theme.ts`, `apps/web/src/main.tsx`

@@ -14,12 +14,18 @@ import '@fontsource/jetbrains-mono/600.css';
 import './index.css';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { initializeThemeRuntime } from './lib/theme';
 
 const container = document.getElementById('root');
 
 if (!container) {
   throw new Error('Root container #root is missing from index.html');
 }
+
+// E2: take over from the pre-paint bootstrap. The asset already applied the
+// stored preference before paint; this re-reads it and starts the OS listener,
+// which runs only while the preference is `system`.
+initializeThemeRuntime();
 
 createRoot(container).render(
   <StrictMode>
