@@ -62,7 +62,7 @@
   * **Depends on:** `1.2`
   * **Verify:** Run `pnpm --filter server test`; verify unit tests pass for the full `docs/FEATURES.md` Feature 4 safety matrix, including both sides of each limit, protected paths and permission decisions.
 
-- [ ] **2.3 Vertical Slice — Streaming Chat Orchestrator & Agent Canvas**
+- [x] **2.3 Vertical Slice — Streaming Chat Orchestrator & Agent Canvas**
   * **Build:** Validate `UIMessage[]` from `@ai-sdk/react` and await `convertToModelMessages()` before `streamText()` in `orchestrator.ts`. Wire `POST /api/v1/chat` using `createOpenAICompatible` (`includeUsage: true`) and `createUIMessageStreamResponse`, persisting `messages`, `runs`, and `tool_calls` to SQLite. Build `AgentFeed.tsx`, `ToolCallCard.tsx`, `FloatingComposer.tsx`, and `PermissionSelector.tsx` using `@ai-sdk/react` `useChat()`. Handle `POST /api/v1/runs/:id/approvals` and the confirmation prompt per `docs/API.md` §3.6.
   * **Files:** `apps/server/src/agent/prompts.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/src/routes/chat.routes.ts`, `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/canvas/ToolCallCard.tsx`, `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/components/composer/PermissionSelector.tsx`
   * **Depends on:** `2.1`, `2.2`

@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { config } from './config.js';
 import { initDatabase } from './db/client.js';
 import { runMigrations, seedDatabase } from './db/migrations.js';
+import { failInterruptedRuns } from './db/queries.js';
 
 /**
  * Boot sequence: validate env (config.ts) → open SQLite with WAL → apply
@@ -17,6 +18,12 @@ function bootstrap(): void {
   const db = initDatabase();
   runMigrations(db);
   seedDatabase(db);
+
+  // Any run still marked `running` here died with the previous process.
+  const interrupted = failInterruptedRuns();
+  if (interrupted > 0) {
+    console.warn(`  closed ${interrupted} interrupted run(s)`);
+  }
 
   const app = createApp();
 

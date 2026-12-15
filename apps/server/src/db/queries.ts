@@ -752,3 +752,19 @@ export function clearDefaultProviders(exceptId?: string): void {
     )
     .run({ except: exceptId ?? null });
 }
+
+/**
+ * A single-process server cannot have a live `running` run at boot, so any such
+ * row was interrupted by a crash or restart. Close them out instead of leaving
+ * telemetry permanently stuck in the running state.
+ */
+export function failInterruptedRuns(): number {
+  const result = getDb()
+    .prepare(
+      `UPDATE runs SET status = 'failed', error_code = 'INTERRUPTED', updated_at = ${NOW}
+       WHERE status = 'running'`,
+    )
+    .run();
+
+  return result.changes;
+}

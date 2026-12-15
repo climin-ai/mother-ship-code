@@ -86,7 +86,25 @@ export function createChatRoutes(): Hono {
     }
 
     const uiMessages = body.messages as unknown as UIMessage[];
-    const abortSignal = c.req.raw.signal;
+
+    /**
+     * The request signal does not fire when the browser cancels the response
+     * stream, so Stop would leave the server generating. This controller is the
+     * real abort source: it is aborted when the UI stream reports an abort.
+     */
+    /**
+     * Two abort sources feed one controller:
+     *  - the request signal, which does fire when the browser cancels the stream;
+     *  - the UI stream's `isAborted`, as a secondary signal.
+     * Passing the request signal straight to `streamText` was not enough — the
+     * run kept generating after the client disconnected.
+     */
+    const controller = new AbortController();
+    const abortSignal = controller.signal;
+
+    c.req.raw.signal.addEventListener('abort', () => {
+      if (!controller.signal.aborted) controller.abort();
+    });
 
     touchSession(session.id);
 
@@ -102,6 +120,13 @@ export function createChatRoutes(): Hono {
           writer,
           abortSignal,
         });
+      },
+      onFinish: ({ isAborted }) => {
+        // The client went away: stop the model and let the run record itself as
+        // aborted rather than completed.
+        if (isAborted && !controller.signal.aborted) {
+          controller.abort();
+        }
       },
       onError: (error) =>
         error instanceof Error ? `Upstream error: ${error.message}` : 'Upstream error',

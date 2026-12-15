@@ -164,6 +164,11 @@ export function SessionProvider({
     setExplicitModelId(null);
   }, [activeSession]);
 
+  // Switching sessions must not carry the previous thread's throughput pill.
+  useEffect(() => {
+    setTokensPerSecond(0);
+  }, [activeSessionId]);
+
   const selectedProvider = useMemo(
     () => providers.find((provider) => provider.id === selectedProviderId) ?? null,
     [providers, selectedProviderId],

@@ -20,6 +20,12 @@ export const providerSlugSchema = z.enum(PROVIDER_SLUGS);
 export const MODEL_CATALOGS: Record<ProviderSlug, ModelCatalogEntry[]> = {
   fireworks: [
     {
+      // Fireworks' auto-routing model. Context capacity is not published, so the
+      // Context Ring reports it as unavailable rather than guessing.
+      id: 'auto',
+      label: 'Nexus Auto',
+    },
+    {
       id: 'accounts/fireworks/models/deepseek-v3p1',
       label: 'DeepSeek V3.1',
       contextLimit: 163_840,

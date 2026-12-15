@@ -204,6 +204,77 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   const tools = buildToolSet({ ctx, runId, writer: input.writer });
   const modelMessages = await convertToModelMessages(input.uiMessages);
 
+  /**
+   * Exactly one finaliser runs per turn. `streamText`'s `onFinish` never fires
+   * when the stream is aborted, so an abort listener finalises the run instead —
+   * otherwise the row would stay `running` forever.
+   */
+  let finalised = false;
+
+  const finalise = (params: {
+    status: 'completed' | 'aborted' | 'failed';
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    text: string;
+  }): void => {
+    if (finalised) return;
+    finalised = true;
+
+    const durationMs = Date.now() - startedAt;
+
+    completeRun({
+      id: runId,
+      status: params.status,
+      input_tokens: params.inputTokens,
+      output_tokens: params.outputTokens,
+      cache_read_tokens: params.cacheReadTokens,
+      context_tokens: params.inputTokens + params.outputTokens,
+      tokens_per_sec:
+        durationMs > 0 && params.outputTokens > 0 ? params.outputTokens / (durationMs / 1000) : 0,
+      // Cost estimation needs a price table the specification does not define,
+      // so this reports 0 rather than inventing rates.
+      cost_usd: 0,
+      duration_ms: durationMs,
+      error_code:
+        params.status === 'aborted'
+          ? 'ABORTED'
+          : params.status === 'failed'
+            ? 'UPSTREAM_ERROR'
+            : null,
+    });
+
+    addSessionUsage(input.session.id, params.inputTokens + params.outputTokens, 0);
+
+    if (params.text.trim().length > 0) {
+      insertMessage({
+        id: randomUUID(),
+        session_id: input.session.id,
+        role: 'assistant',
+        content: params.text,
+        parts_json: null,
+      });
+    }
+
+    discardRunApprovals(runId);
+  };
+
+  input.abortSignal.addEventListener(
+    'abort',
+    () => {
+      // Partial token usage is not available once the stream is cut, so the run
+      // records its duration and the fact it was aborted.
+      finalise({
+        status: 'aborted',
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        text: '',
+      });
+    },
+    { once: true },
+  );
+
   const result = streamText({
     model: compatible(input.modelId),
     system: buildSystemPrompt({
@@ -216,41 +287,24 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     tools,
     stopWhen: stepCountIs(25),
     abortSignal: input.abortSignal,
+    onError: ({ error }) => {
+      // An upstream failure never reaches `onFinish`, so the run would stay
+      // `running` forever without this.
+      console.error('[agent] upstream error', error);
+      finalise({ status: 'failed', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, text: '' });
+    },
     onFinish: ({ text, usage, finishReason }) => {
-      const durationMs = Date.now() - startedAt;
-      const inputTokens = usage.inputTokens ?? 0;
-      const outputTokens = usage.outputTokens ?? 0;
-      const cacheReadTokens = usage.cachedInputTokens ?? 0;
-      const aborted = input.abortSignal.aborted;
-
-      completeRun({
-        id: runId,
-        status: aborted ? 'aborted' : 'completed',
-        input_tokens: inputTokens,
-        output_tokens: outputTokens,
-        cache_read_tokens: cacheReadTokens,
-        context_tokens: inputTokens + outputTokens,
-        tokens_per_sec: durationMs > 0 ? outputTokens / (durationMs / 1000) : 0,
-        // Cost estimation needs a price table that the specification does not
-        // define, so this reports 0 rather than inventing rates.
-        cost_usd: 0,
-        duration_ms: durationMs,
-        error_code: aborted ? 'ABORTED' : finishReason === 'error' ? 'UPSTREAM_ERROR' : null,
+      finalise({
+        status: input.abortSignal.aborted
+          ? 'aborted'
+          : finishReason === 'error'
+            ? 'failed'
+            : 'completed',
+        inputTokens: usage.inputTokens ?? 0,
+        outputTokens: usage.outputTokens ?? 0,
+        cacheReadTokens: usage.cachedInputTokens ?? 0,
+        text,
       });
-
-      addSessionUsage(input.session.id, inputTokens + outputTokens, 0);
-
-      if (text.trim().length > 0) {
-        insertMessage({
-          id: randomUUID(),
-          session_id: input.session.id,
-          role: 'assistant',
-          content: text,
-          parts_json: null,
-        });
-      }
-
-      discardRunApprovals(runId);
     },
   });
 
