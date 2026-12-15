@@ -57,7 +57,7 @@
 | Permission Mode | `list_files` / `read_file` / `search_code` / `git_diff` | `write_file` | `run_command` |
 | :--- | :--- | :--- | :--- |
 | **`workspace_jail`** *(Default)* | Inside `/workspaces/<slug>` only | Inside `/workspaces/<slug>` (blocks `.git`, `.env`) | Inside `/workspaces/<slug>`, operator-set timeout (default 60s, max 600s), denylist active |
-| **`read_only`** *(Audit)* | Inside `/workspaces/<slug>` only | **Blocked** | Read-only commands only; mutating commands **Blocked** |
+| **`read_only`** *(Audit)* | Inside `/workspaces/<slug>` only | **Blocked** | **Blocked entirely** — `run_command` is not one of the read-only tools, so no shell command runs, read-only or otherwise |
 | **`extended_path`** | Workspace plus one operator-configured mounted root | Requires explicit UI confirmation | Requires explicit UI confirmation |
 | **`full_ssd`** *(Warning)* | Host scope, per-call approval | Per-call approval | Per-call approval, non-root |
 

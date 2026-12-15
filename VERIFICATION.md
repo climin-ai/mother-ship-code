@@ -494,3 +494,103 @@ Mutation: ignoring the guard inside `runSubmission` fails the "never sends while
   reviewed, not covered by a DOM test (the app has no browser test stack).
 - Catching the pending window in a live browser is timing-dependent, so the selector-disable state
   was not exercised end to end; it is a single `disabled` prop bound to the same flag as the guard.
+
+---
+
+## 12. D2 — Release security boundaries (15 Dec 2026)
+
+* **Task:** D2 — Verify release security boundaries and document residual risks.
+* **Revision:** `1cce1d8` (D1 committed locally).
+* **Method:** automated cases that fail if a control regresses, live commands against the running
+  release container, and configuration inspection. Synthetic credentials only; no production key,
+  no external repository, no private data.
+
+### Verified controls
+
+| # | Control | How | Result |
+| :--- | :--- | :--- | :--- |
+| 1 | Protected filesystem paths | `sandbox.test.ts` (55 cases) | **PASS** — `.git`, `.env`, `.env.local` refused for read and write; `src/environment.ts` allowed; `.env.example`/`.env.sample` allowed |
+| 2 | Workspace boundary | `sandbox.test.ts`, `files.service.test.ts` (5), `plan-read.test.ts` (8) | **PASS** — traversal, absolute paths, sibling workspaces and escaping symlinks refused; the plan is scoped to its own repository |
+| 3 | Shell environment filtering | `shell-env.test.ts` (3), `tools.test.ts` "never leaks server secrets or config into the shell" | **PASS** — child env is `PATH`, `HOME`, `LANG`, `LC_ALL`, `TERM`, `TZ`, `CI`, caches and `GIT_TERMINAL_PROMPT`; no `MOTHERSHIP_*`, `NODE_ENV` or `PORT` |
+| 4 | Read-only enforcement | `sandbox.test.ts` matrix; e2e "keeps a read_only workspace read-only while running the slice" | **PASS** — `write_file` and mutating `run_command` refused, no file created, slice still runs |
+| 5 | Ask and Plan | e2e "refuses /next in Ask mode", "refuses /next in Plan mode", "refuses a write in ask mode" | **PASS** — `409` before the model is called; write refused |
+| 6 | Elevated modes and approvals | `DEFAULT_AVAILABLE_PERMISSION_MODES`; e2e "still refuses unprovisioned elevated modes"; `approvals.test.ts` (7) | **PASS** — only `workspace_jail` and `read_only` are available; `extended_path`/`full_ssd` answer `403 SANDBOX_VIOLATION`; approve, reject, timeout-as-reject, wrong run and replay all covered |
+| 7 | Timeouts and cancellation | `tools.test.ts` process-tree kill + abort; `config.test.ts` bounds; e2e abort case | **PASS** — the whole group is killed, the operator timeout is bounded to 1–600 s, an aborted run leaves nothing `running` |
+| 8 | Non-root execution | `docker compose exec app id` | **PASS** — `uid=10001(mothership) gid=10001(mothership)` |
+| 9 | Container hardening | `docker inspect` on the running container | **PASS** — `ReadonlyRootfs=true`, `CapDrop=[ALL]`, `SecurityOpt=[no-new-privileges:true]`, `Privileged=false`, `PortBindings={}`; only Caddy publishes 80/443 |
+| 10 | Residual isolation | §3.7 of `docs/SECURITY.md` plus the reproduction below | **LIMITATION** — see below |
+
+### Release-blocking finding: the agent can read the application's secrets
+
+A1 strips the secrets from `process.env`, which stops a child from **inheriting** them. It does not
+change the environment block the process was started with, and `/proc/<pid>/environ` still exposes it.
+
+```console
+$ docker compose exec app sh -c 'for p in /proc/[0-9]*; do grep -qa MOTHERSHIP_ENCRYPTION_KEY "$p/environ" 2>/dev/null && echo "LEAK: $p/environ"; done'
+LEAK: /proc/1/environ
+LEAK: /proc/7/environ
+
+$ docker compose exec app id
+uid=10001(mothership) gid=10001(mothership) groups=10001(mothership)
+```
+
+`/app/data/mothership.db` is readable by the same user (`-rw-r--r-- mothership mothership`), so a
+single `run_command` can read the key and the database, then decrypt every stored provider key and
+GitHub PAT. No container escape is required — only the shell the agent already has.
+
+**This triggers the approved release gate**: restrict or disable shell execution for the deployed
+demonstration until the risk is contained. The required restrictions and the options that remove the
+exposure are written up in `docs/SECURITY.md` §4.1. It is not fixed here: every real fix changes how
+the container runs (separate uid, separate service, or a root-owned secret file), which is a C2
+decision and explicitly out of scope for D2.
+
+### Unverified assumptions
+
+- The VPS will run this compose file unmodified. An operator override that adds a capability,
+  publishes the app port or mounts the Docker socket would invalidate items 8–9.
+- Caddy's Let's Encrypt issuance on the real domain is not tested locally; only the local CA path is.
+- Resistance to prompt injection is not testable. The tool layer limits the blast radius; it cannot
+  judge intent, and §3.7 is what that costs today.
+- Kernel-level container escapes are out of scope for every claim above.
+
+### Commands executed and results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **147 server + 25 web** |
+| `pnpm --filter @mothership/server test:e2e` | **27 passed** |
+| `pnpm -r build` | clean |
+| `docker compose exec app id` | uid 10001 (non-root) |
+| `docker inspect` (app) | hardened as item 9 |
+| `/proc` secret probe | **leaks the encryption key** (finding above) |
+
+### D2 outcome
+
+Verification and documentation are complete, so D2 is marked done. The **release gate is triggered**
+and must be resolved or explicitly accepted with the §4.1 restrictions before `R2` deploys.
+
+### D2 review corrections (15 Dec 2026)
+
+- **R1 — mitigation claims.** `docs/SECURITY.md` §3.1 now states what environment filtering actually
+  does (it prevents inheritance) and that it does not isolate the application's secrets from a
+  same-user process. §3.7 was rewritten as defensive evidence: it describes what was observed
+  (same uid, readable start-time environment, readable database), explicitly states what was **not**
+  observed (no credential was decrypted, exfiltrated or exposed; synthetic values only), and no
+  longer contains a reproduction recipe.
+- **R2 — read-only behaviour.** `docs/AUTH_SECURITY.md` §3 and `PRD.md` §2 both claimed read-only
+  shell commands were permitted. `run_command` is not in `READ_ONLY_TOOLS`, so it is blocked
+  entirely. Both documents now say so; no enforcement was changed.
+- **R3 — future mitigations.** `docs/SECURITY.md` §4.1 is now a table of candidate mitigations, each
+  with what it could address and why it is not a guarantee on its own. Phase C2 remains the
+  long-term solution.
+- **R4 — approved decision.** `docs/SECURITY.md` §4.2 records that the D2 gate was triggered and that
+  the project owner approved **Option 2 + Option 1**: shell execution disabled on the deployed
+  Buildathon instance until C2, controlled shell retained for explicitly enabled local development,
+  trusted repositories and disposable data still required, `D2.1` implemented before `R2`, and full
+  isolation deferred.
+
+D2 remains complete: its objective was verification and documentation, both of which are done. The
+gate it raised is now an approved deployment restriction with its own task.

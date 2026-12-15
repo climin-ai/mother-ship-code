@@ -166,7 +166,7 @@
   * Files: `apps/server/src/routes/chat.routes.ts`, `apps/server/src/services/plan.service.ts`, `apps/server/src/__tests__/e2e.agent.test.ts`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/components/canvas/AgentWorkspace.tsx`
   * **Verify:** `pnpm --filter @mothership/server test:e2e`
 
-- [ ] **D2 Verify release security boundaries and document residual risks**
+- [x] **D2 Verify release security boundaries and document residual risks**
   * Priority: High
   * Build: The shell shares the application's user and container, so environment filtering is not execution isolation. Re-verify protected paths, shell environment filtering, permission enforcement and cancellation, keep elevated modes unavailable, and document the residual limits.
   * Files: `docs/SECURITY.md`, `docs/AUTH_SECURITY.md`, `VERIFICATION.md`

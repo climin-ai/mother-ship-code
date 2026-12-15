@@ -46,6 +46,24 @@ repository you did not write.
 | **Review-bound shipping** | `services/diff.service.ts` | a stale or incomplete review cannot be pushed; only reviewed paths are staged, never `git add -A` |
 | **One-time approvals** | `agent/approvals.ts` | a decision is bound to run, session, mode, tool and arguments; a timeout is a rejection; a replay is a conflict |
 
+### 2.1 Verified at release (D2)
+
+Each row was re-checked against the current revision. "Test" means an automated case that fails if
+the control regresses; "live" means a command run against the running container.
+
+| # | Control | Evidence |
+| :--- | :--- | :--- |
+| 1 | Protected paths | `sandbox.test.ts` (55 cases) — `.git`, `.env`, `.env.local` refused for read and write; `src/environment.ts` allowed; `.env.example` / `.env.sample` allowed |
+| 2 | Workspace boundary | `sandbox.test.ts` traversal, absolute, sibling-workspace and symlink cases; `files.service.test.ts` (5) and `plan-read.test.ts` (8) for the symlink-aware jail |
+| 3 | Shell environment filtering | `shell-env.test.ts` (3) plus `tools.test.ts` "never leaks server secrets or config into the shell": no `MOTHERSHIP_*`, `NODE_ENV` or `PORT`; `PATH`/`HOME`/`LANG` kept |
+| 4 | Read-only enforcement | `sandbox.test.ts` read-only matrix; e2e "keeps a read_only workspace read-only while running the slice" — write refused, no file created |
+| 5 | Ask and Plan | e2e refuses `/next` in both modes before the model is called; ask-mode write blocked |
+| 6 | Elevated modes and approvals | `DEFAULT_AVAILABLE_PERMISSION_MODES` is `workspace_jail` + `read_only`; the route answers `403 SANDBOX_VIOLATION` for `extended_path`/`full_ssd`; `approvals.test.ts` (7) covers approve, reject, timeout, wrong run and replay |
+| 7 | Timeouts and cancellation | `tools.test.ts` kills the whole process tree on timeout and on abort; `config.test.ts` bounds the operator timeout to 1–600 s; e2e records an aborted run with nothing left `running` |
+| 8 | Non-root execution | `docker compose exec app id` → `uid=10001(mothership) gid=10001(mothership)` |
+| 9 | Container hardening | `docker inspect` → `ReadonlyRootfs=true`, `CapDrop=[ALL]`, `SecurityOpt=[no-new-privileges:true]`, `Privileged=false`, `PortBindings={}`; only Caddy publishes 80/443 |
+| 10 | Residual isolation | §3 below, including the `/proc` finding in §3.7 |
+
 ---
 
 ## 3. What does **not** hold — read this before you trust it with a secret
@@ -60,13 +78,17 @@ The path-jail governs the *file tools*; it does not chroot the shell. A shell
 command can `cd /` and read `/etc/passwd`, another workspace's `.env`, or the
 SQLite file itself.
 
-- **Mitigation, already applied:** the encryption key and JWT secret are not in the
-  child's environment, so `mothership.db` yields ciphertext, not keys.
-- **Mitigation, already applied:** writes to the data directory, the workspaces
-  root and sibling workspaces are refused by the denylist.
-- **Residual risk:** reads are still possible. **Run one deployment per tenant.**
-  A full isolation boundary (separate user, namespace or container per run) is
-  tracked as `PLAN.md` C2 and is not in v1.0.
+- **What environment filtering does:** a child process is started with an
+  allowlist, so the server's configuration is not *inherited* by the shell. That
+  is a real protection against the most common accident.
+- **What it does not do:** it does not isolate the application's secrets from a
+  process running as the same user. It is one control among several, not a
+  guarantee, and §3.7 describes the concrete way it is bypassed.
+- **Writes** to the data directory, the workspaces root and sibling workspaces
+  are refused by the denylist. Reads are still possible.
+- **Residual risk:** **run one deployment per tenant.** A full isolation boundary
+  (separate user, namespace or container per run) is tracked as `PLAN.md` C2 and
+  is not in v1.0.
 
 ### 3.2 The denylist is a backstop, not a boundary
 
@@ -106,6 +128,43 @@ operator has provisioned the mount or host access in the deployment configuratio
 The client cannot request them into existence. Leave them off unless you have a
 specific reason.
 
+### 3.7 The agent's user can reach the application's secret material
+
+This is the concrete form of §3.1, and it is the most serious limitation in the
+release. It is described here as defensive evidence, deliberately without a
+reproduction recipe.
+
+**Background.** A1 removes `MOTHERSHIP_ENCRYPTION_KEY`, `MOTHERSHIP_JWT_SECRET`
+and the admin password from the server's `process.env` after boot. That stops a
+child process from *inheriting* them. It does not rewrite the environment block
+the server was started with, and on Linux that block remains readable to the
+process's own user through the process filesystem.
+
+**Demonstrated during D2 verification (local release container, synthetic
+credentials):**
+
+- The agent's operating-system user is the same user that runs the server
+  (`uid=10001`), which is a deliberate part of the current design.
+- The server process's start-time environment was readable by that user, and it
+  still contained the encryption key and JWT secret.
+- The SQLite database file was readable by that user.
+
+**Not demonstrated, and not claimed:** no stored credential was decrypted, no
+credential was exfiltrated, and no production credential or third-party account
+was involved at any point. The D2 verification used synthetic values only.
+
+**Reasoned impact (not observed):** because the stored provider keys and GitHub
+PATs are encrypted with that key, an actor who could both read the key and read
+the database would be in a position to recover them. That is why the finding is
+treated as release-blocking rather than theoretical, even though the end-to-end
+recovery was not carried out.
+
+**Why it is not fixed here.** Every real fix changes how the container runs — a
+different user for the shell, a separate execution service, or a different secret
+delivery path. Those are isolation changes tracked as `PLAN.md` C2. The approved
+interim response is the deployment-level restriction in §4.2, implemented as
+`D2.1`.
+
 ---
 
 ## 4. Operator checklist
@@ -126,6 +185,57 @@ Run through this before exposing the instance:
 
 The full pre-launch list, including rate-limit and sandbox checks, is in
 [`AUTH_SECURITY.md`](AUTH_SECURITY.md) §7.
+
+---
+
+## 4.1 Candidate mitigations (each requires full isolation verification)
+
+None of these is a drop-in guarantee, and none is approved or implemented. Each
+would have to be verified as a complete boundary before it could be described as
+isolation; each is a C2-scale change.
+
+| Candidate | What it could address | Why it is not a guarantee on its own |
+| :--- | :--- | :--- |
+| Run the shell as a different operating-system user | The process filesystem is readable only by the owning user, so the server's start-time environment would not be exposed | Does not stop the shell from reading shared volumes or the network; needs verification that no group or world-readable path remains |
+| Execute commands in a separate service or namespace | Removes the application's filesystem and environment from the command's view entirely | Requires the workspace to be mounted, a transport to be secured, and egress to be bounded; a misconfigured mount reintroduces the exposure |
+| Deliver secrets through a root-owned, mode-0600 file read at boot | Keeps secrets out of the environment and out of the process filesystem for the app user | Protects only the delivery path; a same-user process that can read application memory or the database still matters |
+
+`PLAN.md` C2 remains the long-term solution: a verified isolation boundary, not a
+collection of partial measures. Until it exists, the release relies on the
+deployment restriction below.
+
+## 4.2 Approved Buildathon deployment decision
+
+The D2 release gate was **triggered** by §3.7. The project owner reviewed it and
+approved **Option 2 + Option 1**:
+
+1. **Shell execution is disabled on the deployed Buildathon instance** until
+   Phase C2 is implemented and verified. This is a server-enforced deployment
+   policy (`RUN_COMMAND_ENABLED`, implemented as `D2.1`), not a UI toggle.
+2. **Controlled shell execution is retained** for explicitly enabled, isolated
+   local development and testing.
+3. **Trusted repositories, disposable data and restricted credentials** remain
+   required for the demonstration.
+
+Consequences for the release:
+
+- `D2.1` must be implemented and verified **before** the deployment task `R2`.
+- `R2` cannot proceed until the deployment restrictions are verified on the live
+  instance.
+- Full command isolation stays deferred to Phase C2, after submission.
+- The six agent tools, the permission modes and the approval contract are
+  unchanged; only the availability of shell execution is governed by deployment
+  policy.
+
+The demonstration restrictions remain in force regardless of the mechanism:
+
+1. Only trusted demonstration repositories.
+2. Disposable demonstration data.
+3. No production credentials.
+4. Repository-scoped, short-lived GitHub credentials.
+5. Provider spending limits and credential rotation.
+6. No elevated filesystem access.
+7. Prefer read-only walkthroughs where practical.
 
 ---
 

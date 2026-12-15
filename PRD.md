@@ -88,7 +88,7 @@ Use `${WORKSPACES_DIR}/<slug>` as the canonical repository root. `WORKSPACES_DIR
 ### VPS Filesystem / SSD Permission Modes
 Selectable directly in the bottom composer:
 1. **Workspace Jail (Default / Recommended):** Read/write restricted strictly to `/workspaces/<slug>`.
-2. **Read-Only SSD (Audit Mode):** Disables `write_file` and mutating shell commands.
+2. **Read-Only SSD (Audit Mode):** Disables `write_file` and blocks `run_command` entirely, including commands that would only read.
 3. **Extended VPS Path:** Allows a configured mounted path with explicit confirmation on writes.
 4. **Full VPS SSD (Warning):** Approval-gated access across the host filesystem, subject to non-root permissions and the mandatory protections above. The default application volumes provide no host-wide access. Keep this mode unavailable unless the operator has explicitly provisioned host access and can enforce all protections. Container access alone does not qualify.
 
