@@ -1,6 +1,6 @@
 import { Download, Loader2 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { cn, formatCount, formatUsd } from '@/lib/utils';
+import { cn, formatCount, formatUsd, latestCompletedRun } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { SlideOverDrawer } from '@/components/drawers/SlideOverDrawer';
@@ -17,15 +17,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const { activeSession, selectedProvider } = useSessionStore();
 
   const session = telemetry?.session ?? null;
-  const latestRun = telemetry?.runs[0] as
-    | {
-        context_tokens?: number | null;
-        context_limit?: number | null;
-        tokens_per_sec?: number;
-        cache_read_tokens?: number;
-        model_id?: string;
-      }
-    | undefined;
+  const latestRun = latestCompletedRun(telemetry?.runs);
 
   const contextTokens = latestRun?.context_tokens ?? null;
   const contextLimit = latestRun?.context_limit ?? null;
@@ -90,7 +82,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
 
           {(telemetry?.messages.length ?? 0) === 0 ? (
-            <p className="mt-2 text-ui text-ink-muted">No runs recorded in this session yet.</p>
+            <p className="mt-2 text-ui text-ink-secondary">No runs recorded in this session yet.</p>
           ) : (
             <table className="mt-2 w-full border border-line bg-surface text-left">
               <thead>
@@ -129,7 +121,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           )}
 
           {telemetryLoading ? (
-            <p className="mt-2 flex items-center gap-1.5 text-code text-ink-muted">
+            <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
               <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
               Refreshing telemetry…
             </p>

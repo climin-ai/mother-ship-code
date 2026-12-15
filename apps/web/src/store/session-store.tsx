@@ -29,6 +29,8 @@ interface SessionStoreValue {
   selectedModelId: string | null;
   reasoningEffort: ReasoningEffort;
   providerModalOpen: boolean;
+  /** Element that opened the provider modal, so focus can return on close. */
+  providerModalTrigger: HTMLElement | null;
   /** Live throughput from the latest completed run, read back from SQLite. */
   tokensPerSecond: number;
   /** Prompt handed over by a drawer (the /next button) for the composer to send. */
@@ -36,6 +38,7 @@ interface SessionStoreValue {
   setQueuedPrompt: (prompt: string | null) => void;
   setSessionQuery: (query: string) => void;
   setProviderModalOpen: (open: boolean) => void;
+  openProviderModal: (trigger?: HTMLElement | null) => void;
   setReasoningEffort: (effort: ReasoningEffort) => void;
   setTokensPerSecond: (value: number) => void;
   selectModel: (providerId: string, modelId: string) => void;
@@ -74,6 +77,12 @@ export function SessionProvider({
   const [explicitModelId, setExplicitModelId] = useState<string | null>(null);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('max');
   const [providerModalOpen, setProviderModalOpen] = useState(false);
+  const [providerModalTrigger, setProviderModalTrigger] = useState<HTMLElement | null>(null);
+
+  const openProviderModal = useCallback((trigger?: HTMLElement | null) => {
+    setProviderModalTrigger(trigger ?? null);
+    setProviderModalOpen(true);
+  }, []);
   const [tokensPerSecond, setTokensPerSecond] = useState(0);
   const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
 
@@ -252,6 +261,8 @@ export function SessionProvider({
       selectedModelId,
       reasoningEffort,
       providerModalOpen,
+      providerModalTrigger,
+      openProviderModal,
       tokensPerSecond,
       queuedPrompt,
       setQueuedPrompt,
@@ -279,6 +290,8 @@ export function SessionProvider({
       selectedModelId,
       reasoningEffort,
       providerModalOpen,
+      providerModalTrigger,
+      openProviderModal,
       tokensPerSecond,
       queuedPrompt,
       selectModel,

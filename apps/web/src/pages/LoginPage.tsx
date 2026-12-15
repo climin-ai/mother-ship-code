@@ -149,7 +149,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
             )}
           </button>
 
-          <p className="mt-5 text-center text-micro font-medium uppercase tracking-[0.06em] text-ink-muted">
+          <p className="mt-5 text-center text-micro font-medium uppercase tracking-[0.06em] text-ink-secondary">
             Self-hosted VPS · HTTP-only JWT session
           </p>
         </form>

@@ -3,7 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, Cpu, FolderTree, Loader2, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { REASONING_EFFORT_LABELS } from '@mothership/shared';
-import { cn } from '@/lib/utils';
+import { cn, latestCompletedRun } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -24,7 +24,7 @@ export function WorkspaceSubHeader() {
     selectedProvider,
     selectedModelId,
     reasoningEffort,
-    setProviderModalOpen,
+    openProviderModal,
   } = useSessionStore();
 
   const [renaming, setRenaming] = useState(false);
@@ -189,7 +189,7 @@ export function WorkspaceSubHeader() {
 
         <button
           type="button"
-          onClick={() => setProviderModalOpen(true)}
+          onClick={(event) => openProviderModal(event.currentTarget)}
           className="flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:border-ink hover:bg-elevated hover:text-ink"
           title="Choose provider, model and reasoning effort"
         >
@@ -257,8 +257,7 @@ export function WorkspaceSubHeader() {
  * published (docs/FEATURES.md Feature 7).
  */
 function contextPercent(telemetry: { runs: Array<Record<string, unknown>> } | null): number | null {
-  const latest = telemetry?.runs[0] as
-    { context_tokens?: number | null; context_limit?: number | null } | undefined;
+  const latest = latestCompletedRun(telemetry?.runs);
 
   if (!latest || latest.context_tokens == null || latest.context_limit == null) return null;
   if (latest.context_limit <= 0) return null;

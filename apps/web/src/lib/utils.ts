@@ -91,3 +91,26 @@ export function formatRelativeTime(iso: string): string {
     year: 'numeric',
   });
 }
+
+/** A run row as the telemetry surfaces need it. */
+export interface RunTelemetry {
+  status?: string;
+  model_id?: string;
+  context_tokens?: number | null;
+  context_limit?: number | null;
+  tokens_per_sec?: number;
+}
+
+/**
+ * The latest run that actually finished. A failed or aborted run has no
+ * meaningful context usage, so it must not drive the ring.
+ */
+export function latestCompletedRun(runs: unknown): RunTelemetry | null {
+  if (!Array.isArray(runs)) return null;
+  for (const run of runs) {
+    if (run && typeof run === 'object' && (run as RunTelemetry).status === 'completed') {
+      return run as RunTelemetry;
+    }
+  }
+  return null;
+}

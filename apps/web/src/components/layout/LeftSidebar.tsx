@@ -144,7 +144,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             <div className="h-4 w-2/3 animate-pulse rounded bg-elevated" />
           </div>
         ) : visibleWorkspaces.length === 0 ? (
-          <p className="px-1 py-3 text-ui text-ink-muted">
+          <p className="px-1 py-3 text-ui text-ink-secondary">
             {workspaces.length === 0
               ? 'No repositories cloned yet.'
               : 'No sessions match that search.'}
@@ -195,7 +195,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                         <div className="h-3 w-1/2 animate-pulse rounded bg-elevated" />
                       </div>
                     ) : workspaceSessions.length === 0 ? (
-                      <p className="px-6 py-1.5 text-code font-mono text-ink-muted">
+                      <p className="px-6 py-1.5 text-code font-mono text-ink-secondary">
                         No sessions yet
                       </p>
                     ) : (
@@ -221,7 +221,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                 title={session.title}
                               >
                                 <span className="truncate text-ui">{session.title}</span>
-                                <span className="truncate font-mono text-code text-ink-muted">
+                                <span className="truncate font-mono text-code text-ink-secondary">
                                   {formatRelativeTime(session.last_activity_at)}
                                 </span>
                               </button>
@@ -239,7 +239,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
       </div>
 
       <div className="flex items-center justify-between gap-1 border-t border-line px-2 py-1.5">
-        <span className="truncate font-mono text-code text-ink-muted" title={mountPath}>
+        <span className="truncate font-mono text-code text-ink-secondary" title={mountPath}>
           {mountPath}
         </span>
 

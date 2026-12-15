@@ -3,6 +3,7 @@ import { Check, ChevronRight, GitPullRequest, Loader2 } from 'lucide-react';
 import { ApiClientError, api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
+import { useToast } from '@/store/toast-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
@@ -36,6 +37,7 @@ export function DiffViewerCard() {
   const { activeWorkspace } = useWorkspaceStore();
   const { activeSession } = useSessionStore();
   const { diff, diffLoading, refreshDiff } = useInspectorStore();
+  const { push: pushToast } = useToast();
 
   const [expanded, setExpanded] = useState(true);
   const [branch, setBranch] = useState('');
@@ -78,22 +80,24 @@ export function DiffViewerCard() {
       setShipped({ number: result.pr_number, url: result.pr_url });
       await refreshDiff();
     } catch (caught) {
+      let message = 'Could not reach the VPS. Check the server and retry.';
+
       if (caught instanceof ApiClientError) {
         if (caught.status === 409) {
-          setError(
-            'The working tree changed since this review. Refreshing the diff — review again.',
-          );
+          message =
+            'The working tree changed since this review. Refreshing the diff — review again.';
           await refreshDiff();
         } else if (caught.status === 403) {
-          setError('This workspace has no GitHub PAT. Add one before shipping.');
+          message = 'This workspace has no GitHub PAT. Add one before shipping.';
         } else if (caught.status === 502) {
-          setError('GitHub rejected the push. Check the PAT has repo write access.');
+          message = 'GitHub rejected the push. Check the PAT has repo write access.';
         } else {
-          setError(caught.message);
+          message = caught.message;
         }
-      } else {
-        setError('Could not reach the VPS. Check the server and retry.');
       }
+
+      setError(message);
+      pushToast('error', message);
     } finally {
       setShipping(false);
     }
@@ -153,7 +157,7 @@ export function DiffViewerCard() {
                   {file.path}
                 </span>
                 {file.collapsed ? (
-                  <span className="shrink-0 rounded border border-line bg-base px-1.5 py-0.5 font-mono text-micro text-ink-muted">
+                  <span className="shrink-0 rounded border border-line bg-base px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
                     lockfile collapsed
                   </span>
                 ) : null}
@@ -208,14 +212,10 @@ export function DiffViewerCard() {
               />
             </div>
 
-            {error ? (
-              <p role="alert" className="text-[11px] leading-4 text-crimson-text">
-                {error}
-              </p>
-            ) : null}
+            {error ? <p className="text-[11px] leading-4 text-crimson-text">{error}</p> : null}
 
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-code text-ink-muted">
+              <span className="font-mono text-code text-ink-secondary">
                 {diff?.branch ? `on ${diff.branch}` : ''}
               </span>
 

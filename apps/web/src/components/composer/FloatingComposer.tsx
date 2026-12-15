@@ -33,8 +33,11 @@ interface FloatingComposerProps {
   reasoningEffort: ReasoningEffort;
   providerLabel: string;
   modelLabel: string;
-  onOpenProviderModal: () => void;
+  onOpenProviderModal: (trigger: HTMLElement) => void;
+  /** Validation message, announced inline (no toast accompanies it). */
   error: string | null;
+  /** A run failed: border turns crimson, the toast carries the message. */
+  failed: boolean;
 }
 
 export function FloatingComposer({
@@ -53,6 +56,7 @@ export function FloatingComposer({
   modelLabel,
   onOpenProviderModal,
   error,
+  failed,
 }: FloatingComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -85,7 +89,9 @@ export function FloatingComposer({
         onSubmit={handleSubmit}
         className={cn(
           'rounded-xl border bg-surface transition-colors duration-150',
-          error ? 'border-crimson-border' : 'border-ink-secondary focus-within:border-focusring',
+          error || failed
+            ? 'border-crimson-border'
+            : 'border-ink-secondary focus-within:border-focusring',
         )}
       >
         <label htmlFor="composer-input" className="sr-only">
@@ -155,7 +161,7 @@ export function FloatingComposer({
 
           <button
             type="button"
-            onClick={onOpenProviderModal}
+            onClick={(event) => onOpenProviderModal(event.currentTarget)}
             className="flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-base px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:border-ink hover:text-ink"
             title="Choose provider, model and reasoning effort"
           >

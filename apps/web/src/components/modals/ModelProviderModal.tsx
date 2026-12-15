@@ -26,6 +26,7 @@ export function ModelProviderModal() {
     providers,
     providerModalOpen,
     setProviderModalOpen,
+    providerModalTrigger,
     selectedProvider,
     selectedModelId,
     reasoningEffort,
@@ -125,6 +126,13 @@ export function ModelProviderModal() {
         <Dialog.Overlay className="fixed inset-0 z-40 bg-backdrop" />
         <Dialog.Content
           aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            // Return focus to whichever control opened the picker (DESIGN.md §7).
+            if (providerModalTrigger) {
+              event.preventDefault();
+              providerModalTrigger.focus();
+            }
+          }}
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-drawer"
         >
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
@@ -170,7 +178,7 @@ export function ModelProviderModal() {
               className="min-h-0 flex-1 overflow-y-auto px-2 py-2"
             >
               {!hasResults ? (
-                <p className="px-2 py-6 text-center text-ui text-ink-muted">
+                <p className="px-2 py-6 text-center text-ui text-ink-secondary">
                   No providers or models match that search.
                 </p>
               ) : (
@@ -207,7 +215,7 @@ export function ModelProviderModal() {
                         >
                           <span className="min-w-0">
                             <span className="block truncate">{model.label}</span>
-                            <span className="block truncate font-mono text-code text-ink-muted">
+                            <span className="block truncate font-mono text-code text-ink-secondary">
                               {model.id}
                             </span>
                           </span>
@@ -268,7 +276,7 @@ export function ModelProviderModal() {
                     'ml-2 rounded border px-1 py-0.5 font-mono text-micro',
                     draftProvider.has_api_key
                       ? 'border-emerald-border bg-emerald-bg text-emerald-text'
-                      : 'border-line bg-base text-ink-muted',
+                      : 'border-line bg-base text-ink-secondary',
                   )}
                 >
                   {draftProvider.has_api_key ? 'configured' : 'not configured'}
@@ -301,7 +309,7 @@ export function ModelProviderModal() {
                 </button>
               </div>
 
-              <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+              <p className="mt-1.5 text-[11px] leading-4 text-ink-secondary">
                 Encrypted with AES-256-GCM before it touches SQLite. Never returned by any endpoint.
               </p>
             </div>

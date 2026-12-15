@@ -40,7 +40,7 @@ export function WorkspaceDetails() {
       <div className="rounded-lg border border-line bg-surface p-4">
         <p className="label-micro">Repository</p>
         <p className="mt-1 break-all font-mono text-code text-ink">{activeWorkspace.repo_url}</p>
-        <p className="mt-2 break-all font-mono text-code text-ink-muted">
+        <p className="mt-2 break-all font-mono text-code text-ink-secondary">
           {activeWorkspace.local_path}
         </p>
       </div>

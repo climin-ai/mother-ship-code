@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { InspectorProvider } from '@/store/inspector-store';
+import { ToastProvider } from '@/store/toast-store';
 import { SessionProvider, useSessionStore } from '@/store/session-store';
 import { WorkspaceProvider, useWorkspaceStore } from '@/store/workspace-store';
 import { TopWorkspaceBar } from '@/components/layout/TopWorkspaceBar';
@@ -11,6 +12,7 @@ import { AgentWorkspace } from '@/components/canvas/AgentWorkspace';
 import { WorkspaceDetails } from '@/components/canvas/WorkspaceDetails';
 import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
+import { ToastViewport } from '@/components/ui/ToastViewport';
 import { ContextDrawer } from '@/components/drawers/ContextDrawer';
 import { VpsFilesDrawer } from '@/components/drawers/VpsFilesDrawer';
 
@@ -84,6 +86,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
 
       <CloneRepoModal />
       <ModelProviderModal />
+      <ToastViewport />
     </div>
   );
 }
@@ -108,7 +111,9 @@ export function WorkspacePage({ onSignedOut }: WorkspacePageProps) {
     <WorkspaceProvider onUnauthorized={onSignedOut}>
       <SessionProvider onUnauthorized={onSignedOut}>
         <InspectorProvider onUnauthorized={onSignedOut}>
-          <WorkspaceShell onSignedOut={() => void handleSignOut()} />
+          <ToastProvider>
+            <WorkspaceShell onSignedOut={() => void handleSignOut()} />
+          </ToastProvider>
         </InspectorProvider>
       </SessionProvider>
     </WorkspaceProvider>

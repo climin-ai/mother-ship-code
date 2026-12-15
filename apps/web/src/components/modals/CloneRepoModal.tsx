@@ -151,7 +151,7 @@ export function CloneRepoModal() {
 
               <div>
                 <label htmlFor={patId} className="mb-1.5 block text-ui text-ink-secondary">
-                  GitHub PAT <span className="text-ink-muted">(optional)</span>
+                  GitHub PAT <span className="text-ink-secondary">(optional)</span>
                 </label>
                 <input
                   id={patId}
@@ -164,7 +164,7 @@ export function CloneRepoModal() {
                   aria-describedby={patHelpId}
                   className="w-full rounded-md border border-ink-secondary bg-base px-3 py-2 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary"
                 />
-                <p id={patHelpId} className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                <p id={patHelpId} className="mt-1.5 text-[11px] leading-4 text-ink-secondary">
                   Stored AES-256-GCM encrypted on the VPS. Required only for private repositories.
                 </p>
               </div>

@@ -4,6 +4,7 @@ import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { PermissionMode, SessionMode } from '@mothership/shared';
 import { api } from '@/lib/api';
 import { useInspectorStore } from '@/store/inspector-store';
+import { useToast } from '@/store/toast-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { AgentFeed } from '@/components/canvas/AgentFeed';
@@ -24,12 +25,13 @@ export function AgentWorkspace() {
     selectedProvider,
     selectedModelId,
     reasoningEffort,
-    setProviderModalOpen,
+    openProviderModal,
     setTokensPerSecond,
     queuedPrompt,
     setQueuedPrompt,
   } = useSessionStore();
   const { refreshDiff, refreshTelemetry } = useInspectorStore();
+  const { push: pushToast } = useToast();
 
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<SessionMode>(activeSession?.mode ?? 'build');
@@ -37,6 +39,7 @@ export function AgentWorkspace() {
     activeWorkspace?.default_permission_mode ?? 'workspace_jail',
   );
   const [error, setError] = useState<string | null>(null);
+  const [runFailed, setRunFailed] = useState(false);
 
   /** Kept so a failed run can hand the prompt back instead of swallowing it. */
   const lastSubmittedRef = useRef('');
@@ -86,11 +89,16 @@ export function AgentWorkspace() {
   const { messages, sendMessage, status, stop } = useChat({
     transport,
     onError: (caught) => {
-      setError(
+      const message =
         caught instanceof Error
           ? `Run failed: ${caught.message}`
-          : 'Run failed. Check the provider key and retry.',
-      );
+          : 'Run failed. Check the provider key and retry.';
+
+      // The toast is the single announcement; a second role="alert" with the
+      // same text would double-announce to a screen reader.
+      setError(null);
+      setRunFailed(true);
+      pushToast('error', message);
 
       // Never lose the user's prompt: restore it unless they already retyped.
       setInput((current) => (current.trim().length > 0 ? current : lastSubmittedRef.current));
@@ -136,6 +144,7 @@ export function AgentWorkspace() {
       }
 
       setError(null);
+      setRunFailed(false);
       lastSubmittedRef.current = text;
       setInput('');
       void sendMessage({ text } satisfies { text: string });
@@ -183,8 +192,9 @@ export function AgentWorkspace() {
         reasoningEffort={reasoningEffort}
         providerLabel={selectedProvider?.name ?? 'No provider'}
         modelLabel={selectedModelId?.split('/').pop() ?? '—'}
-        onOpenProviderModal={() => setProviderModalOpen(true)}
+        onOpenProviderModal={(trigger) => openProviderModal(trigger)}
         error={error}
+        failed={runFailed}
       />
     </>
   );

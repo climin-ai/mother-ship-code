@@ -78,7 +78,7 @@ export function VpsFilesDrawer({
           <div className="h-3 w-1/2 animate-pulse rounded bg-elevated" />
         </div>
       ) : changed.length === 0 ? (
-        <p className="mt-2 text-ui text-ink-muted">No files changed on the VPS.</p>
+        <p className="mt-2 text-ui text-ink-secondary">No files changed on the VPS.</p>
       ) : (
         <ul className="mt-2 flex flex-col gap-0.5">
           {changed.map((file) => (
@@ -99,7 +99,7 @@ export function VpsFilesDrawer({
       )}
 
       {diff && diff.files_changed > 0 ? (
-        <p className="mt-2 font-mono text-code text-ink-muted">
+        <p className="mt-2 font-mono text-code text-ink-secondary">
           +{diff.additions} / -{diff.deletions} across {diff.files_changed} file(s)
         </p>
       ) : null}
@@ -140,7 +140,7 @@ export function VpsFilesDrawer({
       </div>
 
       {filesLoading ? (
-        <p className="mt-2 flex items-center gap-1.5 text-code text-ink-muted">
+        <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
           <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
           Reading VPS SSD…
         </p>

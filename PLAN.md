@@ -107,7 +107,7 @@
 
 *Goal: Official Buildathon rest day. Only light, optional bug triage if needed.*
 
-- [ ] **4.1 Optional Edge-Case Triage & Accessibility Pass**
+- [x] **4.1 Optional Edge-Case Triage & Accessibility Pass**
   * **Build:** Verify keyboard navigation (`Escape` closes modals/drawers, `Enter` submits composer, `Ctrl+K` focuses search), large diff truncation, and clean error toasts (`role="alert"`) on rate-limit or upstream `502` errors.
   * **Files:** `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `apps/server/src/agent/tools/git-diff.ts`
   * **Depends on:** `3.1`, `3.2`, `3.3`
