@@ -144,7 +144,7 @@ Powers the autonomous coding loop using `@ai-sdk/openai-compatible` and 6 strict
 
 ### Step-by-Step Build Order
 1. Implement `apps/server/src/agent/tools/sandbox.ts` (canonical `realpath` path-jail, 4-tier permission enforcement, destructive command denylist).
-2. Implement the 6 tools (`list-files.ts`, `read-file.ts`, `write-file.ts`, `search-code.ts`, `run-command.ts`, `git-diff.ts`) with caps (500 lines / 50 KB read, 50 search hits / 5s, 20 KB / 60s shell, 50 KB diff) + unit tests.
+2. Implement the 6 tools (`list-files.ts`, `read-file.ts`, `write-file.ts`, `search-code.ts`, `run-command.ts`, `git-diff.ts`) with caps (500 lines / 50 KB read, 50 search hits / 5s, 20 KB / 60s shell (operator-raisable to 600s), 50 KB diff) + unit tests.
 3. In `apps/server/src/agent/orchestrator.ts`, validate the incoming `UIMessage[]` and typed parts, await `convertToModelMessages()` and pass the converted array to `streamText()`. Preserve the original parts for replay. Wire `prompts.ts`, `chat.routes.ts`, `createOpenAICompatible({ includeUsage: true })`, telemetry and SQLite persistence.
 4. Build `FloatingComposer.tsx`, `PermissionSelector.tsx`, `ToolCallCard.tsx`, and `AgentFeed.tsx` wired to `@ai-sdk/react` `useChat()`. Disable unavailable modes and show the exact operation and target before requesting approval. Reject unconfirmed actions.
 
@@ -159,7 +159,7 @@ Powers the autonomous coding loop using `@ai-sdk/openai-compatible` and 6 strict
 - [ ] Validate all six tool signatures against `PRD.md` §4, including optional arguments, types and unknown-field rejection.
 - [ ] Exercise traversal, symlink escapes, sibling workspaces, protected database files and denial of `.git/` and `.env` changes through file and shell tools.
 - [ ] Verify `list_files` ignores `.git/` and `node_modules/`. Enforce the first of 500 lines or 50 KB for `read_file`.
-- [ ] Verify `search_code` stops at 50 matches or 5 seconds. Verify non-root `run_command`, the destructive command denylist, a combined 20 KB stdout/stderr limit and a 60-second timeout.
+- [ ] Verify `search_code` stops at 50 matches or 5 seconds. Verify non-root `run_command`, the destructive command denylist, a combined 20 KB stdout/stderr limit and the 60-second default timeout.
 - [ ] Verify read-only `git_diff` stops at 50 KB. Test exact limits, overflow and explicit truncation notices on all bounded outputs.
 - [ ] Test `read_only` mutation refusal and unavailable elevated modes. Confirm Extended Path writes and shell calls and every Full SSD operation require a matching single-use approval. Test refusal, cancellation, stale decisions and replay.
 - [ ] Sending a prompt streams text and live tool-call cards in real time and updates the top `tok/s` pill.

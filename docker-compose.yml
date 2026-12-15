@@ -24,6 +24,8 @@ services:
       MOTHERSHIP_ADMIN_PASSWORD: ${MOTHERSHIP_ADMIN_PASSWORD:?MOTHERSHIP_ADMIN_PASSWORD is required}
       MOTHERSHIP_ENCRYPTION_KEY: ${MOTHERSHIP_ENCRYPTION_KEY:?MOTHERSHIP_ENCRYPTION_KEY is required}
       MOTHERSHIP_JWT_SECRET: ${MOTHERSHIP_JWT_SECRET:?MOTHERSHIP_JWT_SECRET is required}
+      # B2: operator setting only. Defaults to 60 so an untouched host is unchanged.
+      RUN_COMMAND_TIMEOUT_SECONDS: ${RUN_COMMAND_TIMEOUT_SECONDS:-60}
     volumes:
       - mothership_data:/app/data
       - mothership_workspaces:/workspaces

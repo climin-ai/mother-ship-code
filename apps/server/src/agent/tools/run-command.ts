@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { TOOL_LIMITS, runCommandArgsSchema, type ToolResult } from '@mothership/shared';
+import { config } from '../../config.js';
 import { shellEnv } from '../../shell-env.js';
 import { checkCommand, resolveSandboxPath, type SandboxContext } from './sandbox.js';
 
@@ -7,8 +8,10 @@ import { checkCommand, resolveSandboxPath, type SandboxContext } from './sandbox
  * Tool 5 — `run_command`.
  *
  * Runs through `sh -c` because the model sends a command string, but the call is
- * fenced by the denylist, a 60s hard timeout and a 20 KB combined output cap
- * (PRD.md §4). The process runs as the same non-root user as the server.
+ * fenced by the denylist, a hard timeout and a 20 KB combined output cap
+ * (PRD.md §4). The timeout defaults to 60 s and the operator may raise it to
+ * 600 s with RUN_COMMAND_TIMEOUT_SECONDS; the model cannot change it. The process
+ * runs as the same non-root user as the server.
  */
 export async function executeRunCommand(
   ctx: SandboxContext,
@@ -17,7 +20,7 @@ export async function executeRunCommand(
   options: { timeoutMs?: number } = {},
 ): Promise<ToolResult> {
   const args = runCommandArgsSchema.parse(rawArgs);
-  const timeoutMs = options.timeoutMs ?? TOOL_LIMITS.RUN_COMMAND_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? config.runCommandTimeoutMs;
 
   const check = checkCommand(args.command);
   if (!check.ok) {

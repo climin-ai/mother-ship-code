@@ -27,8 +27,10 @@ export const TOOL_LIMITS = {
   /** search_code: ripgrep must finish fast and return few hits. */
   SEARCH_CODE_TIMEOUT_MS: 5_000,
   SEARCH_CODE_MAX_MATCHES: 50,
-  /** run_command: a shell call can never block a VPS for a minute. */
+  /** run_command: default shell timeout; the operator may raise it. */
   RUN_COMMAND_TIMEOUT_MS: 60_000,
+  /** The hard ceiling for RUN_COMMAND_TIMEOUT_SECONDS (PRD.md §4). */
+  RUN_COMMAND_MAX_TIMEOUT_MS: 600_000,
   RUN_COMMAND_MAX_OUTPUT_BYTES: 20 * 1024,
   /** git_diff: the LLM only ever sees a small diff. */
   GIT_DIFF_MAX_BYTES: 50 * 1024,

@@ -78,7 +78,7 @@ The agent is strictly limited to **6 core tools** with shared Zod validation and
 | `read_file` | `{ path: string, startLine?: number, endLine?: number }` | Blocks path traversal (`..`); caps output at 500 lines / 50 KB to protect context window. |
 | `write_file` | `{ path: string, content: string }` | Blocks writes outside `/workspaces/<slug>` and blocks overwrites to `.git/` or `.env` files. |
 | `search_code` | `{ query: string, path?: string }` | Executes `ripgrep` (`rg`) with a 5-second timeout and 50-match cap. |
-| `run_command` | `{ command: string, cwd?: string }` | Runs as non-root user inside `/workspaces/<slug>`, 60s hard timeout, 20 KB stdout/stderr cap, and denylist for destructive commands (`rm -rf /`, `sudo`, `chmod 777`, fork bombs). |
+| `run_command` | `{ command: string, cwd?: string }` | Runs as non-root user inside `/workspaces/<slug>`, operator-configurable hard timeout (`RUN_COMMAND_TIMEOUT_SECONDS`, default 60s, maximum 600s), 20 KB stdout/stderr cap, and denylist for destructive commands (`rm -rf /`, `sudo`, `chmod 777`, fork bombs). |
 | `git_diff` | `{ staged?: boolean }` | Read-only. Limit the LLM's unified diff output to 50 KB and report truncation. |
 
 Use `${WORKSPACES_DIR}/<slug>` as the canonical repository root. `WORKSPACES_DIR` defaults to `/workspaces`. A slug is one sanitized directory name. Route IDs identify database records. The tool table describes Workspace Jail by default. The modes below change which roots may be used. All modes retain protected paths, command restrictions, non-root execution and hard limits. Output limits use 1 KB = 1,024 bytes. Stop at the first applicable limit and report truncation.

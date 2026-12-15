@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_LIMITS } from '@mothership/shared';
 import { runTool } from '../index.js';
 import { execFileSync } from 'node:child_process';
+import { config } from '../../../config.js';
 import { executeRunCommand } from '../run-command.js';
 import type { SandboxContext } from '../sandbox.js';
 
@@ -306,6 +307,22 @@ describe('run_command', () => {
     expect(result.ok).toBe(false);
     expect(result.output).toContain('Aborted by operator');
     expect(processCount(token)).toBe(0);
+  });
+
+  it('uses the operator-configured timeout by default', async () => {
+    // B2: without the wiring, raising RUN_COMMAND_TIMEOUT_SECONDS changed nothing
+    // because the tool read the fixed TOOL_LIMITS constant.
+    const original = config.runCommandTimeoutMs;
+    config.runCommandTimeoutMs = 300;
+
+    try {
+      const result = await executeRunCommand(ctx(), { command: 'sleep 2' });
+
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('timed out');
+    } finally {
+      config.runCommandTimeoutMs = original;
+    }
   });
 
   it('kills a command that exceeds the timeout', async () => {

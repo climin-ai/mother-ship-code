@@ -289,7 +289,7 @@
   * **Files:** `Dockerfile`, `docker-compose.yml`
   * **Verify:** `docker compose build` then `docker compose run --rm app sh -c 'python3 --version && make --version && g++ --version && pnpm --version && curl --version'`. End to end: clone a small pnpm repo and have the agent run its tests.
 
-- [ ] **B2 Make the shell timeout operator-configurable** (**PRD change**: PRD §4 locks 60 s)
+- [x] **B2 Make the shell timeout operator-configurable** (**PRD change**: PRD §4 locks 60 s)
   * **Problem:** installs, builds and test suites often exceed 60 s. They are killed mid-way (and, before A5, leave orphans and half-installed `node_modules`).
   * **Build:** update `PRD.md` §4 and `docs/FEATURES.md` first. Then add env `RUN_COMMAND_TIMEOUT_SECONDS` (default `60`, max `600`) read in `config.ts` and used by `TOOL_LIMITS`. Keep the 20 KB output cap. Do not add a model-controlled timeout argument (the tool parameter table is locked).
   * **Files:** `PRD.md`, `docs/FEATURES.md`, `.env.example`, `apps/server/src/config.ts`, `packages/shared/src/tools.schema.ts`

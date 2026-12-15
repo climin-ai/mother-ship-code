@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { TOOL_LIMITS } from '@mothership/shared';
 import { z } from 'zod';
 
 /**
@@ -35,6 +36,17 @@ const schema = z.object({
   WEB_DIST_DIR: z.string().trim().optional(),
   DEFAULT_PROVIDER_URL: z.string().trim().url().default('https://api.fireworks.ai/inference/v1'),
   DEFAULT_MODEL: z.string().trim().min(1).default('accounts/fireworks/models/deepseek-v3p1'),
+  /**
+   * B2: installs, builds and test suites routinely exceed a minute, and the old
+   * fixed 60 s killed them mid-way. The operator may raise it; the model cannot,
+   * because the tool parameter table is locked (PRD.md §4).
+   */
+  RUN_COMMAND_TIMEOUT_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(TOOL_LIMITS.RUN_COMMAND_MAX_TIMEOUT_MS / 1000)
+    .default(TOOL_LIMITS.RUN_COMMAND_TIMEOUT_MS / 1000),
 });
 
 export interface AppConfig {
@@ -55,22 +67,24 @@ export interface AppConfig {
   databasePath: string;
   defaultProviderUrl: string;
   defaultModel: string;
+  /** Hard timeout for each run_command call, in milliseconds (PRD.md §4). */
+  runCommandTimeoutMs: number;
 }
 
 export const SESSION_COOKIE_NAME = 'mothership_session';
 
-function loadConfig(): AppConfig {
-  const parsed = schema.safeParse(process.env);
+/**
+ * Validate an environment and build the config. Exported so the bounds can be
+ * tested without spawning a process — `loadConfig` is the boot path that exits.
+ */
+export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
+  const parsed = schema.safeParse(source);
 
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
       .join('\n');
-    console.error(
-      `\nMothership Code cannot start — invalid environment.\n${issues}\n\n` +
-        'Copy .env.example to .env and fill in the required values.\n',
-    );
-    process.exit(1);
+    throw new Error(`Invalid environment.\n${issues}`);
   }
 
   const env = parsed.data;
@@ -92,7 +106,20 @@ function loadConfig(): AppConfig {
     databasePath: path.join(dataDir, 'mothership.db'),
     defaultProviderUrl: env.DEFAULT_PROVIDER_URL,
     defaultModel: env.DEFAULT_MODEL,
+    runCommandTimeoutMs: env.RUN_COMMAND_TIMEOUT_SECONDS * 1000,
   };
+}
+
+function loadConfig(): AppConfig {
+  try {
+    return parseConfig(process.env);
+  } catch (error) {
+    console.error(
+      `\nMothership Code cannot start — ${error instanceof Error ? error.message : String(error)}\n\n` +
+        'Copy .env.example to .env and fill in the required values.\n',
+    );
+    process.exit(1);
+  }
 }
 
 export const config: AppConfig = loadConfig();
