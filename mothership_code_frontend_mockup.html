@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mothership Code — Self-Hosted VPS AI Coding Agent</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            base: '#0a0b0d',
+            sidebar: '#111215',
+            surface: '#16181d',
+            elevated: '#1c1f26',
+            borderline: '#23262e',
+            cherry: {
+              DEFAULT: '#8e132d',
+              hover: '#a81837',
+              tint: 'rgba(142, 19, 45, 0.16)',
+              text: '#e85a76',
+            },
+            royalBlue: {
+              bg: '#15233d',
+              border: '#254173',
+              text: '#7ba7f0',
+            },
+            emeraldMuted: {
+              bg: '#0f2920',
+              border: '#1d5441',
+              text: '#34d399',
+            },
+            amberMuted: {
+              bg: '#2b1e0a',
+              border: '#664615',
+              text: '#f59e0b',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      background-color: #0a0b0d;
+      color: #e4e4e7;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #23262e; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #343844; }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .animate-dot { animation: pulseDot 2s ease-in-out infinite; }
+
+    .diff-add { background: rgba(15, 41, 32, 0.7); color: #d1fae5; }
+    .diff-del { background: rgba(142, 19, 45, 0.28); color: #ffe4e6; }
+    .diff-hunk { background: rgba(21, 35, 61, 0.55); color: #7ba7f0; }
+
+    /* Focus ring in cherry royal dark red */
+    .composer-box:focus-within {
+      border-color: #8e132d;
+      box-shadow: 0 0 0 1px rgba(142, 19, 45, 0.55);
+    }
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col bg-base text-zinc-200 selection:bg-cherry/30 selection:text-cherry-text">
+
+  <!-- ===================================================================== -->
+  <!-- 1. TOP HORIZONTAL WORKSPACE TAB BAR                                   -->
+  <!-- ===================================================================== -->
+  <header class="h-[44px] shrink-0 bg-sidebar border-b border-borderline flex items-center justify-between px-2.5 gap-2 select-none z-30">
+    <!-- Left: Sidebar Toggle + Brand + VPS Indicator -->
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="toggleSidebarBtn" type="button" title="Toggle Sidebar" class="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-surface transition-colors">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/>
+        </svg>
+      </button>
+
+      <div class="flex items-center gap-2 pr-1">
+        <div class="w-6 h-6 rounded-md bg-cherry/20 border border-cherry/70 flex items-center justify-center shrink-0">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L21 7V17L12 22L3 17V7L12 2Z" stroke="#e85a76" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M12 7L16.5 9.6V14.8L12 17.4L7.5 14.8V9.6L12 7Z" fill="#8e132d" stroke="#e85a76" stroke-width="1.2"/>
+          </svg>
+        </div>
+        <span class="font-semibold text-[12.5px] tracking-wide text-zinc-100 whitespace-nowrap">Mothership Code</span>
+      </div>
+
+      <div class="hidden xl:flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-surface border border-borderline text-[10.5px] font-mono text-zinc-400">
+        <span class="w-1.5 h-1.5 rounded-full bg-emeraldMuted-text animate-dot"></span>
+        <span>vps-eu-1 · 12.4 GB / 40 GB SSD</span>
+      </div>
+    </div>
+
+    <!-- Center: Horizontal Workspace Tabs -->
+    <div class="flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar h-full px-1 min-w-0">
+      <div id="workspaceTabsContainer" class="flex items-center gap-1 h-full">
+        <!-- Populated dynamically by JS -->
+      </div>
+
+      <button id="openCloneModalBtn" type="button" class="shrink-0 ml-1 px-2.5 py-1 rounded-md text-[11.5px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-surface border border-transparent hover:border-borderline transition-colors flex items-center gap-1 whitespace-nowrap">
+        <span class="text-cherry-text font-bold">+</span>
+        <span>Clone Repo</span>
+      </button>
+    </div>
+
+    <!-- Right: Compact Live Speed Pill -->
+    <div class="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emeraldMuted-bg/70 border border-emeraldMuted-border text-[10.5px] font-mono text-emeraldMuted-text shrink-0">
+      <span class="w-1.5 h-1.5 rounded-full bg-emeraldMuted-text"></span>
+      <span id="topSpeedPill">340.8 tok/s</span>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN BODY: LEFT SIDEBAR + FULL-WIDTH AGENT WORKSPACE                  -->
+  <!-- ===================================================================== -->
+  <div class="flex-1 flex min-h-0 overflow-hidden relative">
+
+    <!-- ------------------------------------------------------------------- -->
+    <!-- 2. LEFT SIDEBAR (Collapsible, ~240px)                               -->
+    <!-- ------------------------------------------------------------------- -->
+    <aside id="leftSidebar" class="w-[240px] shrink-0 bg-sidebar border-r border-borderline flex flex-col min-h-0 transition-all duration-200 z-20">
+      <!-- Quick Actions -->
+      <div class="p-2.5 space-y-1 border-b border-borderline">
+        <button id="navHomeBtn" type="button" class="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs text-zinc-300 hover:text-zinc-100 hover:bg-surface transition-colors">
+          <svg class="w-3.5 h-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>Home</span>
+        </button>
+
+        <!-- Search Sessions Live Filter -->
+        <div class="relative">
+          <svg class="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="sessionSearchInput" type="text" placeholder="Search sessions..." class="w-full pl-8 pr-2.5 py-1.5 rounded-md bg-surface/80 border border-borderline focus:border-cherry focus:outline-none text-xs text-zinc-200 placeholder-zinc-500" />
+        </div>
+
+        <button id="navPlanBtn" type="button" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs text-zinc-300 hover:text-zinc-100 hover:bg-surface transition-colors">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-3.5 h-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Automations / PLAN.md</span>
+          </span>
+          <span class="px-1.5 py-0.5 rounded text-[9.5px] font-mono bg-royalBlue-bg border border-royalBlue-border text-royalBlue-text">/next</span>
+        </button>
+
+        <button id="newSessionBtn" type="button" class="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs font-medium text-zinc-200 hover:text-white hover:bg-cherry border border-borderline hover:border-cherry transition-colors">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>New session</span>
+        </button>
+      </div>
+
+      <!-- Projects & Sessions List -->
+      <div class="flex-1 overflow-y-auto p-2 space-y-1">
+        <div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center justify-between">
+          <span>VPS Projects</span>
+          <span class="font-mono text-[9.5px]">9 repos</span>
+        </div>
+        <div id="projectsList" class="space-y-0.5">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Sidebar Footer -->
+      <div class="p-2.5 border-t border-borderline flex items-center justify-between text-[10.5px] text-zinc-500 font-mono">
+        <span>/workspaces</span>
+        <span class="text-emeraldMuted-text">Docker OK</span>
+      </div>
+    </aside>
+
+    <!-- ------------------------------------------------------------------- -->
+    <!-- 3. MAIN FULL-WIDTH AGENT WORKSPACE AREA                             -->
+    <!-- ------------------------------------------------------------------- -->
+    <main class="flex-1 flex flex-col min-w-0 min-h-0 bg-base relative">
+
+      <!-- Workspace Sub-Header -->
+      <div class="h-[44px] shrink-0 px-4 border-b border-borderline bg-base/95 flex items-center justify-between gap-2 z-20">
+        <!-- Left: Breadcrumb + Session Actions Menu -->
+        <div class="flex items-center gap-2 min-w-0 relative">
+          <span id="breadcrumbIcon" class="w-5 h-5 rounded-md bg-cherry/20 border border-cherry/60 text-cherry-text text-[10px] font-mono font-bold flex items-center justify-center shrink-0">S</span>
+          <div class="flex items-center gap-1.5 text-xs min-w-0">
+            <span id="breadcrumbProject" class="text-zinc-400 truncate">screen-studio-pro</span>
+            <span class="text-zinc-600">/</span>
+            <span id="breadcrumbSession" class="text-zinc-100 font-medium truncate">ssp · beta.11 release</span>
+          </div>
+
+          <button id="sessionMenuBtn" type="button" class="p-1 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-surface transition-colors">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+          </button>
+
+          <!-- Session ... Dropdown -->
+          <div id="sessionMenuPopover" class="hidden absolute left-0 top-9 w-44 rounded-lg bg-surface border border-borderline shadow-2xl py-1 z-40 text-xs">
+            <button type="button" data-session-action="rename" class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-elevated">Rename</button>
+            <button type="button" data-session-action="regen" class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-elevated">Regenerate title</button>
+            <button type="button" data-session-action="export" class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-elevated">Export session...</button>
+            <div class="my-1 border-t border-borderline"></div>
+            <button type="button" data-session-action="delete" class="w-full text-left px-3 py-1.5 text-cherry-text hover:bg-cherry/15">Delete...</button>
+          </div>
+        </div>
+
+        <!-- Right: Context Ring + Extensions + VPS Files/Diff Drawer Toggle -->
+        <div class="flex items-center gap-1.5 shrink-0 relative">
+          <!-- Circular Context Usage Ring -->
+          <button id="toggleContextDrawerBtn" type="button" class="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-surface border border-transparent hover:border-borderline transition-colors text-xs font-mono text-zinc-300" title="Context & Telemetry Inspector">
+            <svg class="w-4 h-4 -rotate-90" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="#23262e" stroke-width="2.5"></circle>
+              <circle id="contextRingArc" cx="12" cy="12" r="9" fill="none" stroke="#8e132d" stroke-width="2.5" stroke-dasharray="56.5" stroke-dashoffset="25.4" stroke-linecap="round"></circle>
+            </svg>
+            <span id="contextRingText">579k</span>
+          </button>
+
+          <!-- Extensions Dropdown Button -->
+          <div class="relative">
+            <button id="extensionsBtn" type="button" class="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-surface border border-transparent hover:border-borderline transition-colors" title="Extensions (MCP, Plugins, Skills)">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            </button>
+
+            <!-- Extensions Popover -->
+            <div id="extensionsPopover" class="hidden absolute right-0 top-9 w-60 rounded-lg bg-surface border border-borderline shadow-2xl p-2 z-40 text-xs space-y-1">
+              <div class="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">Extensions</div>
+              <div class="flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-elevated">
+                <span class="text-zinc-200">MCP Servers</span>
+                <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-royalBlue-bg border border-royalBlue-border text-royalBlue-text">8</span>
+              </div>
+              <div class="flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-elevated">
+                <span class="text-zinc-200">Plugins</span>
+                <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-elevated border border-borderline text-zinc-300">2</span>
+              </div>
+              <div class="pt-1 border-t border-borderline">
+                <div class="px-2 py-1 text-[10.5px] text-zinc-500 flex items-center justify-between">
+                  <span>Active Skills</span>
+                  <span class="font-mono text-zinc-400">31 total</span>
+                </div>
+                <button type="button" data-toggle-skill="#rust-clippy" class="skill-toggle-btn w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-elevated text-left">
+                  <span class="font-mono text-[11.5px] text-zinc-200">#rust-clippy</span>
+                  <span class="text-[10px] font-mono text-emeraldMuted-text">ON</span>
+                </button>
+                <button type="button" data-toggle-skill="#plan-next" class="skill-toggle-btn w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-elevated text-left">
+                  <span class="font-mono text-[11.5px] text-zinc-200">#plan-next</span>
+                  <span class="text-[10px] font-mono text-emeraldMuted-text">ON</span>
+                </button>
+                <button type="button" data-toggle-skill="#vps-security" class="skill-toggle-btn w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-elevated text-left">
+                  <span class="font-mono text-[11.5px] text-zinc-200">#vps-security</span>
+                  <span class="text-[10px] font-mono text-zinc-500">OFF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- VPS Files / Diff Drawer Toggle -->
+          <button id="toggleFilesDrawerBtn" type="button" class="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-surface border border-transparent hover:border-borderline transition-colors" title="VPS Files & Diff Drawer">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Agent Execution Feed (Full-Width Centered Column) -->
+      <div id="agentFeedScroll" class="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+        <div id="agentFeedContent" class="max-w-4xl mx-auto space-y-5 pb-8">
+          <!-- Populated dynamically per workspace/session -->
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- 4. BOTTOM FLOATING CHAT & CONTROL COMPOSER                        -->
+      <!-- ================================================================= -->
+      <div class="shrink-0 px-4 sm:px-8 pb-4 pt-2 bg-gradient-to-t from-base via-base to-transparent z-20">
+        <div class="max-w-4xl mx-auto relative">
+
+          <!-- Floating Composer Card -->
+          <div class="composer-box rounded-xl bg-surface border border-borderline transition-all">
+            <!-- Context Chips Bar -->
+            <div id="contextChipsBar" class="px-3 pt-2.5 flex items-center gap-1.5 flex-wrap">
+              <!-- Populated by JS -->
+            </div>
+
+            <!-- Textarea -->
+            <div class="px-3 pt-2 pb-1">
+              <textarea id="composerInput" rows="2" placeholder="Ask anything, / for commands, @ for context, ! for shell..." class="w-full bg-transparent text-[13.5px] text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none leading-relaxed"></textarea>
+            </div>
+
+            <!-- Bottom Toolbar inside Composer -->
+            <div class="px-2.5 pb-2.5 pt-1 flex items-center justify-between gap-2 flex-wrap">
+              <!-- Left Controls: +, Mode, Model/Provider, VPS Permission -->
+              <div class="flex items-center gap-1.5 flex-wrap relative">
+
+                <!-- + Quick Action Menu Button -->
+                <div class="relative">
+                  <button id="plusMenuBtn" type="button" class="w-7 h-7 rounded-md bg-elevated hover:bg-zinc-800 border border-borderline text-zinc-300 hover:text-zinc-100 flex items-center justify-center transition-colors text-sm font-medium" title="Add context, command, or skill">
+                    +
+                  </button>
+
+                  <!-- + Popover -->
+                  <div id="plusMenuPopover" class="hidden absolute left-0 bottom-9 w-56 rounded-lg bg-surface border border-borderline shadow-2xl py-1.5 z-40 text-xs">
+                    <button type="button" data-plus-action="file" class="w-full flex items-center justify-between px-3 py-1.5 text-zinc-200 hover:bg-elevated">
+                      <span>Images and files</span><span class="font-mono text-[10px] text-zinc-500">Ctrl+U</span>
+                    </button>
+                    <button type="button" data-plus-action="cmd" class="w-full flex items-center justify-between px-3 py-1.5 text-zinc-200 hover:bg-elevated">
+                      <span>Commands</span><span class="font-mono text-[10px] text-zinc-500">/</span>
+                    </button>
+                    <button type="button" data-plus-action="ctx" class="w-full flex items-center justify-between px-3 py-1.5 text-zinc-200 hover:bg-elevated">
+                      <span>Context Files</span><span class="font-mono text-[10px] text-zinc-500">@</span>
+                    </button>
+                    <button type="button" data-plus-action="skill" class="w-full flex items-center justify-between px-3 py-1.5 text-zinc-200 hover:bg-elevated">
+                      <span>Agent Skills</span><span class="font-mono text-[10px] text-zinc-500">#</span>
+                    </button>
+                    <button type="button" data-plus-action="shell" class="w-full flex items-center justify-between px-3 py-1.5 text-zinc-200 hover:bg-elevated">
+                      <span>Shell command</span><span class="font-mono text-[10px] text-zinc-500">!</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Mode Dropdown -->
+                <div class="relative">
+                  <button id="modeDropdownBtn" type="button" class="px-2.5 py-1 rounded-md hover:bg-elevated text-xs font-medium text-zinc-300 hover:text-zinc-100 flex items-center gap-1 transition-colors">
+                    <span id="activeModeLabel">Build</span>
+                    <svg class="w-3 h-3 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div id="modePopover" class="hidden absolute left-0 bottom-9 w-36 rounded-lg bg-surface border border-borderline shadow-2xl py-1 z-40 text-xs">
+                    <button type="button" data-mode="Build" class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-elevated">Build</button>
+                    <button type="button" data-mode="Plan" class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-elevated">Plan</button>
+                    <button type="button" data-mode="Run /next" class="w-full text-left px-3 py-1.5 text-royalBlue-text hover:bg-elevated">Run /next</button>
+                    <button type="button" data-mode="Ask" class="w-full text-left px-3 py-1.5 text-zinc-200 hover:bg-elevated">Ask</button>
+                  </div>
+                </div>
+
+                <!-- Provider & Model Selector Button -->
+                <button id="openModelModalBtn" type="button" class="px-2.5 py-1 rounded-md hover:bg-elevated text-xs text-zinc-200 flex items-center gap-1.5 transition-colors">
+                  <span id="activeModelLabel" class="font-medium">DeepSeek V4.1 Flash</span>
+                  <span id="activeProviderBadge" class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cherry/20 border border-cherry/60 text-cherry-text">Fireworks Nexus</span>
+                  <span id="activeEffortLabel" class="text-[11px] text-zinc-400 font-mono">· Max</span>
+                  <svg class="w-3 h-3 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+
+                <!-- VPS Filesystem / SSD Permission Selector Pill -->
+                <div class="relative">
+                  <button id="permissionBtn" type="button" class="px-2.5 py-1 rounded-md bg-royalBlue-bg border border-royalBlue-border text-royalBlue-text text-[11px] font-mono flex items-center gap-1.5 transition-colors">
+                    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span id="activePermLabel">Workspace Jail</span>
+                    <svg class="w-3 h-3 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+
+                  <!-- VPS Permission Popover -->
+                  <div id="permissionPopover" class="hidden absolute left-0 bottom-9 w-72 rounded-lg bg-surface border border-borderline shadow-2xl p-1.5 z-40 space-y-1">
+                    <div class="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">VPS Filesystem / SSD Permission</div>
+
+                    <button type="button" data-perm="jail" class="perm-opt w-full text-left p-2 rounded-md hover:bg-elevated border border-royalBlue-border/60 bg-royalBlue-bg/40">
+                      <div class="flex items-center justify-between text-xs font-medium text-royalBlue-text">
+                        <span>1. Workspace Jail</span><span class="text-[9.5px] font-mono">Recommended</span>
+                      </div>
+                      <div class="text-[11px] text-zinc-400 mt-0.5">Read/write only inside <code class="font-mono">/workspaces/&lt;repo&gt;</code></div>
+                    </button>
+
+                    <button type="button" data-perm="readonly" class="perm-opt w-full text-left p-2 rounded-md hover:bg-elevated border border-transparent">
+                      <div class="flex items-center justify-between text-xs font-medium text-emeraldMuted-text">
+                        <span>2. Read-Only SSD</span><span class="text-[9.5px] font-mono">Audit Mode</span>
+                      </div>
+                      <div class="text-[11px] text-zinc-400 mt-0.5">No file writes or destructive shell commands</div>
+                    </button>
+
+                    <button type="button" data-perm="extended" class="perm-opt w-full text-left p-2 rounded-md hover:bg-elevated border border-transparent">
+                      <div class="flex items-center justify-between text-xs font-medium text-amberMuted-text">
+                        <span>3. Extended VPS Path</span><span class="text-[9.5px] font-mono">Confirm</span>
+                      </div>
+                      <div class="text-[11px] text-zinc-400 mt-0.5">Custom mounted path + shell write confirmation</div>
+                    </button>
+
+                    <button type="button" data-perm="full" class="perm-opt w-full text-left p-2 rounded-md hover:bg-elevated border border-transparent">
+                      <div class="flex items-center justify-between text-xs font-medium text-cherry-text">
+                        <span>4. Full VPS SSD</span><span class="text-[9.5px] font-mono">Warning</span>
+                      </div>
+                      <div class="text-[11px] text-zinc-400 mt-0.5">Unrestricted host filesystem &amp; root shell access</div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Submit / Stop Button -->
+              <button id="submitPromptBtn" type="button" class="w-8 h-8 rounded-lg bg-cherry hover:bg-cherry-hover text-white flex items-center justify-center transition-colors shrink-0" title="Send prompt (Enter)">
+                <svg id="submitIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- SLIDE-OVER DRAWER 1: CONTEXT & TELEMETRY INSPECTOR                -->
+      <!-- ================================================================= -->
+      <aside id="contextDrawer" class="hidden absolute right-0 top-[44px] bottom-0 w-full sm:w-[360px] bg-sidebar border-l border-borderline z-30 flex flex-col shadow-2xl">
+        <div class="px-4 py-3 border-b border-borderline flex items-center justify-between">
+          <div class="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+            <span class="w-2 h-2 rounded-full bg-cherry"></span>
+            <span>Context &amp; Telemetry</span>
+          </div>
+          <button id="closeContextDrawerBtn" type="button" class="text-zinc-400 hover:text-zinc-100 text-lg leading-none">&times;</button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+          <div class="grid grid-cols-2 gap-3">
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline">
+              <div class="text-zinc-500 text-[10.5px]">Session</div>
+              <div id="inspSession" class="font-mono text-zinc-100 mt-0.5 truncate">ssp</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline">
+              <div class="text-zinc-500 text-[10.5px]">Messages</div>
+              <div id="inspMessages" class="font-mono text-zinc-100 mt-0.5">40</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline">
+              <div class="text-zinc-500 text-[10.5px]">Provider</div>
+              <div id="inspProvider" class="font-mono text-cherry-text mt-0.5 truncate">Fireworks Nexus</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline">
+              <div class="text-zinc-500 text-[10.5px]">Model</div>
+              <div id="inspModel" class="font-mono text-zinc-100 mt-0.5 truncate">DeepSeek V4.1 Flash</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline">
+              <div class="text-zinc-500 text-[10.5px]">Context Limit</div>
+              <div class="font-mono text-zinc-100 mt-0.5">1,048,576</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline">
+              <div class="text-zinc-500 text-[10.5px]">Total Tokens</div>
+              <div id="inspTokens" class="font-mono text-zinc-100 mt-0.5">578,785</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline">
+              <div class="text-zinc-500 text-[10.5px]">Usage</div>
+              <div id="inspUsage" class="font-mono text-royalBlue-text mt-0.5">55%</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline">
+              <div class="text-zinc-500 text-[10.5px]">Cache (read/write)</div>
+              <div class="font-mono text-zinc-100 mt-0.5">577,780 / 0</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-surface border border-borderline col-span-2 flex items-center justify-between">
+              <div>
+                <div class="text-zinc-500 text-[10.5px]">Total Session Cost</div>
+                <div id="inspCost" class="font-mono text-emeraldMuted-text font-semibold mt-0.5">$0.042</div>
+              </div>
+              <button id="exportSessionBtn" type="button" class="px-2.5 py-1.5 rounded-md bg-elevated hover:bg-zinc-800 border border-borderline text-[11px] text-zinc-200">
+                Export JSON
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">Raw Message Log</div>
+            <div class="space-y-1 font-mono text-[10.5px]">
+              <div class="p-2 rounded bg-surface border border-borderline flex justify-between text-zinc-400">
+                <span class="truncate">idle · msg_265b7feed001</span><span>10:41 AM</span>
+              </div>
+              <div class="p-2 rounded bg-surface border border-borderline flex justify-between text-zinc-300">
+                <span class="truncate">user · msg_265b8ba4b001</span><span>10:42 AM</span>
+              </div>
+              <div class="p-2 rounded bg-surface border border-borderline flex justify-between text-zinc-400">
+                <span class="truncate">assistant · msg_265b8bad0001</span><span>10:42 AM</span>
+              </div>
+              <div class="p-2 rounded bg-surface border border-borderline flex justify-between text-zinc-400">
+                <span class="truncate">tool · shell_exec_90038001</span><span>10:43 AM</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ================================================================= -->
+      <!-- SLIDE-OVER DRAWER 2: VPS FILES & PLAN.md                          -->
+      <!-- ================================================================= -->
+      <aside id="filesDrawer" class="hidden absolute right-0 top-[44px] bottom-0 w-full sm:w-[340px] bg-sidebar border-l border-borderline z-30 flex flex-col shadow-2xl">
+        <div class="px-4 py-3 border-b border-borderline flex items-center justify-between">
+          <div class="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+            <span>VPS Files &amp; PLAN.md</span>
+          </div>
+          <button id="closeFilesDrawerBtn" type="button" class="text-zinc-400 hover:text-zinc-100 text-lg leading-none">&times;</button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-3 space-y-4 text-xs">
+          <div class="space-y-1">
+            <div class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500 px-1">Changed on VPS</div>
+            <div class="p-2 rounded-md bg-surface border border-borderline font-mono text-[11px] flex items-center justify-between">
+              <span class="truncate text-zinc-200">src-tauri/src/capture/audio.rs</span>
+              <span class="text-emeraldMuted-text shrink-0">+21 <span class="text-cherry-text">-8</span></span>
+            </div>
+            <div class="p-2 rounded-md bg-surface border border-borderline font-mono text-[11px] flex items-center justify-between">
+              <span class="truncate text-zinc-300">PLAN.md</span>
+              <span class="text-amberMuted-text shrink-0">M</span>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">PLAN.md Queue</span>
+              <span class="text-[10px] font-mono text-royalBlue-text">Slice 2.1</span>
+            </div>
+            <div class="p-2.5 rounded-lg bg-royalBlue-bg/40 border border-royalBlue-border space-y-1.5">
+              <div class="font-medium text-zinc-100">Next: Sandbox Path-Jail &amp; Timeout</div>
+              <div class="text-[11px] text-zinc-400">Enforce canonical path resolution and 60s AbortController timeout.</div>
+              <button id="drawerRunNextBtn" type="button" class="mt-1 w-full py-1.5 rounded-md bg-cherry hover:bg-cherry-hover text-white text-[11px] font-semibold transition-colors">
+                Execute /next Slice
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: SEARCHABLE MODEL & PROVIDER SELECTOR                         -->
+  <!-- ===================================================================== -->
+  <div id="modelModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl rounded-xl bg-surface border border-borderline shadow-2xl overflow-hidden flex flex-col max-h-[82vh]">
+      <!-- Search Header -->
+      <div class="px-4 py-3 border-b border-borderline flex items-center gap-2.5">
+        <svg class="w-4 h-4 text-zinc-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="modelSearchInput" type="text" placeholder="Search models or providers (Fireworks, Climin, OpenAI)..." class="flex-1 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none" />
+        <button id="closeModelModalBtn" type="button" class="text-zinc-400 hover:text-zinc-100 text-lg leading-none px-1">&times;</button>
+      </div>
+
+      <!-- Body: Models List + Reasoning Effort Column -->
+      <div class="flex-1 flex flex-col sm:flex-row min-h-0 overflow-hidden">
+        <!-- Models grouped by provider -->
+        <div id="modelListContainer" class="flex-1 overflow-y-auto p-3 space-y-3 border-b sm:border-b-0 sm:border-r border-borderline">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Inline Reasoning Effort Selector -->
+        <div class="w-full sm:w-52 shrink-0 p-3 bg-sidebar/70 flex flex-col justify-between gap-3">
+          <div class="space-y-1">
+            <div class="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">Reasoning Effort</div>
+            <div id="effortList" class="space-y-0.5 text-xs">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <div class="p-2.5 rounded-lg bg-surface border border-borderline text-[11px] text-zinc-400 space-y-1 font-mono">
+            <div class="text-zinc-200 font-sans font-medium">Capabilities</div>
+            <div>1M context window</div>
+            <div>Text, Code, Shell, Tools</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: CLONE GITHUB REPO ONTO VPS                                   -->
+  <!-- ===================================================================== -->
+  <div id="cloneModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-xl bg-surface border border-borderline shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-borderline flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-zinc-100">Clone GitHub Repo to VPS</h2>
+        <button id="closeCloneModalBtn" type="button" class="text-zinc-400 hover:text-zinc-100 text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-4 space-y-3">
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">GitHub Repository URL</label>
+          <input id="cloneUrlInput" type="text" placeholder="https://github.com/owner/repo" value="https://github.com/zvirox/new-agent-service" class="w-full px-3 py-2 rounded-md bg-base border border-borderline focus:border-cherry focus:outline-none font-mono text-xs text-zinc-100" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">GitHub PAT (Optional — encrypted on VPS)</label>
+          <input id="clonePatInput" type="password" placeholder="ghp_••••••••••••••••" class="w-full px-3 py-2 rounded-md bg-base border border-borderline focus:border-cherry focus:outline-none font-mono text-xs text-zinc-100" />
+        </div>
+      </div>
+      <div class="px-4 py-3 bg-sidebar border-t border-borderline flex justify-end gap-2">
+        <button id="cancelCloneBtn" type="button" class="px-3 py-1.5 rounded-md bg-elevated hover:bg-zinc-800 border border-borderline text-xs text-zinc-300">Cancel</button>
+        <button id="confirmCloneBtn" type="button" class="px-3.5 py-1.5 rounded-md bg-cherry hover:bg-cherry-hover text-xs font-semibold text-white">Clone to /workspaces</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TOAST NOTIFICATION                                                    -->
+  <!-- ===================================================================== -->
+  <div id="toastEl" class="hidden fixed bottom-5 right-5 z-50 px-3.5 py-2 rounded-lg bg-surface border border-cherry text-xs text-zinc-100 shadow-2xl"></div>
+
+  <!-- ===================================================================== -->
+  <!-- INTERACTIVE JAVASCRIPT                                                -->
+  <!-- ===================================================================== -->
+  <script>
+    (function () {
+      // ---------------------------------------------------------------------
+      // STATE
+      // ---------------------------------------------------------------------
+      let workspaces = [
+        {
+          id: 'screen-studio-pro',
+          name: 'screen-studio-pro',
+          short: 'ssp',
+          session: 'beta.11 release',
+          tokensK: 579,
+          messages: 40,
+          speed: '340.8 tok/s',
+          changedFile: 'src-tauri/src/capture/audio.rs',
+          additions: 21,
+          deletions: 8,
+        },
+        {
+          id: 'climin-ai-gateway',
+          name: 'climin-ai-gateway',
+          short: 'climin AI',
+          session: 'router-latency-audit',
+          tokensK: 214,
+          messages: 18,
+          speed: '1,284 tok/s',
+          changedFile: 'src/router/fallback.ts',
+          additions: 44,
+          deletions: 12,
+        },
+        {
+          id: 'mothership-code',
+          name: 'mothership-code',
+          short: 'mothership-code',
+          session: 'vps-sandbox-audit',
+          tokensK: 312,
+          messages: 24,
+          speed: '1,192 tok/s',
+          changedFile: 'apps/server/src/tools/sandbox.ts',
+          additions: 38,
+          deletions: 9,
+        },
+        {
+          id: 'easy-edits-pro',
+          name: 'easy-edits-pro',
+          short: 'eep',
+          session: 'next-plan-slice',
+          tokensK: 148,
+          messages: 11,
+          speed: '980.4 tok/s',
+          changedFile: 'src/timeline/export.ts',
+          additions: 16,
+          deletions: 4,
+        },
+      ];
+
+      const projects = [
+        { id: 'ssc', label: 'ssc', badge: 'S', color: 'bg-zinc-800 text-zinc-300', sessions: ['init-setup'] },
+        { id: 'easy-edits-pro', label: 'eep', badge: 'E', color: 'bg-royalBlue-bg text-royalBlue-text', sessions: ['next-plan-slice', 'ffmpeg-worker'] },
+        { id: 'alp', label: 'alp', badge: 'A', color: 'bg-emeraldMuted-bg text-emeraldMuted-text', sessions: ['auth-middleware'] },
+        { id: 'screen-studio-pro', label: 'ssp', badge: 'S', color: 'bg-cherry/25 text-cherry-text', sessions: ['beta.11 release', 'fix-audio-capture'] },
+        { id: 'nwp', label: 'nwp', badge: 'N', color: 'bg-zinc-800 text-zinc-300', sessions: ['ui-polish'] },
+        { id: 'atp', label: 'atp', badge: 'A', color: 'bg-zinc-800 text-zinc-300', sessions: ['parser-bench'] },
+        { id: 'climin-ai-gateway', label: 'climin AI', badge: 'C', color: 'bg-royalBlue-bg text-royalBlue-text', sessions: ['router-latency-audit', 'billing-webhooks'] },
+        { id: 'mothership-code', label: 'mothership-code', badge: 'M', color: 'bg-cherry/25 text-cherry-text', sessions: ['vps-sandbox-audit', 'next-plan-slice'] },
+        { id: 'zvirox', label: 'zvirox', badge: 'Z', color: 'bg-amberMuted-bg text-amberMuted-text', sessions: ['landing-v2'] },
+      ];
+
+      const modelsCatalog = [
+        {
+          provider: 'Fireworks Nexus',
+          items: [
+            { name: 'DeepSeek V4.1 Flash', ctx: '1M', tag: 'Ultra-fast' },
+            { name: 'Qwen3 Coder 480B', ctx: '256k', tag: 'Open' },
+            { name: 'Kimi K3.1 Pro', ctx: '512k', tag: 'Reasoning' },
+          ],
+        },
+        {
+          provider: 'Climin AI Gateway',
+          items: [
+            { name: 'Climin Auto-Fast', ctx: '1M', tag: 'Routed' },
+            { name: 'Muse Ember 1.1 Free', ctx: '1M', tag: 'Free' },
+          ],
+        },
+        {
+          provider: 'Custom OpenAI API',
+          items: [
+            { name: 'GPT-5 Codex', ctx: '400k', tag: 'BYOK' },
+            { name: 'Local vLLM Endpoint', ctx: '128k', tag: 'Self-Host' },
+          ],
+        },
+      ];
+
+      const efforts = ['Default', 'Minimal', 'Low', 'Medium', 'High', 'Max'];
+
+      let activeWorkspaceId = 'screen-studio-pro';
+      let expandedProjectId = 'screen-studio-pro';
+      let selectedModel = { name: 'DeepSeek V4.1 Flash', provider: 'Fireworks Nexus' };
+      let selectedEffort = 'Max';
+      let contextChips = ['@audio.rs', '#rust-clippy', '/next'];
+      let isStreaming = false;
+      let streamTimers = [];
+
+      // ---------------------------------------------------------------------
+      // HELPERS
+      // ---------------------------------------------------------------------
+      function escapeHtml(str) {
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toastEl');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(el._t);
+        el._t = setTimeout(() => el.classList.add('hidden'), 2400);
+      }
+
+      function getActiveWorkspace() {
+        return workspaces.find((w) => w.id === activeWorkspaceId) || workspaces[0];
+      }
+
+      // ---------------------------------------------------------------------
+      // 1. RENDER HORIZONTAL WORKSPACE TABS
+      // ---------------------------------------------------------------------
+      function renderWorkspaceTabs() {
+        const container = document.getElementById('workspaceTabsContainer');
+        container.innerHTML = workspaces
+          .map((ws) => {
+            const active = ws.id === activeWorkspaceId;
+            return `
+              <div data-ws-tab="${ws.id}" class="group relative h-full flex items-center gap-2 px-3 cursor-pointer text-xs transition-colors whitespace-nowrap ${
+                active ? 'text-zinc-100 bg-base/70 font-medium' : 'text-zinc-400 hover:text-zinc-200 hover:bg-surface/60'
+              }">
+                <span class="w-1.5 h-1.5 rounded-full ${active ? 'bg-cherry-text' : 'bg-zinc-600'}"></span>
+                <span>${escapeHtml(ws.name)}</span>
+                <button type="button" data-close-ws="${ws.id}" class="ml-1 opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-zinc-100 text-xs leading-none">&times;</button>
+                ${active ? '<span class="absolute bottom-0 left-0 right-0 h-[2px] bg-cherry"></span>' : ''}
+              </div>
+            `;
+          })
+          .join('');
+
+        container.querySelectorAll('[data-ws-tab]').forEach((tab) => {
+          tab.addEventListener('click', (e) => {
+            if (e.target.dataset.closeWs) return;
+            activeWorkspaceId = tab.dataset.wsTab;
+            expandedProjectId = activeWorkspaceId;
+            syncAllViews();
+          });
+        });
+
+        container.querySelectorAll('[data-close-ws]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (workspaces.length <= 1) return showToast('At least one workspace tab must stay open.');
+            const id = btn.dataset.closeWs;
+            workspaces = workspaces.filter((w) => w.id !== id);
+            if (activeWorkspaceId === id) activeWorkspaceId = workspaces[0].id;
+            syncAllViews();
+          });
+        });
+      }
+
+      // ---------------------------------------------------------------------
+      // 2. RENDER LEFT SIDEBAR PROJECTS & SESSIONS
+      // ---------------------------------------------------------------------
+      function renderProjects(filterText = '') {
+        const list = document.getElementById('projectsList');
+        const q = filterText.trim().toLowerCase();
+
+        list.innerHTML = projects
+          .filter((p) => !q || p.label.toLowerCase().includes(q) || p.sessions.some((s) => s.toLowerCase().includes(q)))
+          .map((p) => {
+            const isExpanded = expandedProjectId === p.id || q.length > 0;
+            const isActiveProj = activeWorkspaceId === p.id;
+            const sessionsHtml = isExpanded
+              ? `<div class="ml-6 mt-0.5 mb-1.5 space-y-0.5 border-l border-borderline pl-2">
+                  ${p.sessions
+                    .map((s) => {
+                      const activeWs = getActiveWorkspace();
+                      const isCurrent = isActiveProj && activeWs.session === s;
+                      return `
+                        <button type="button" data-select-session="${p.id}::${s}" class="w-full text-left px-2 py-1 rounded text-[11.5px] truncate transition-colors ${
+                          isCurrent ? 'bg-cherry/20 text-cherry-text font-medium' : 'text-zinc-400 hover:text-zinc-200 hover:bg-surface'
+                        }">${escapeHtml(s)}</button>
+                      `;
+                    })
+                    .join('')}
+                </div>`
+              : '';
+
+            return `
+              <div>
+                <button type="button" data-proj-id="${p.id}" class="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-xs transition-colors ${
+                  isActiveProj ? 'bg-surface text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200 hover:bg-surface/60'
+                }">
+                  <span class="flex items-center gap-2 min-w-0">
+                    <span class="w-5 h-5 rounded text-[10px] font-mono font-bold flex items-center justify-center shrink-0 ${p.color}">${p.badge}</span>
+                    <span class="truncate">${escapeHtml(p.label)}</span>
+                  </span>
+                  <span class="text-[10px] font-mono text-zinc-600">${p.sessions.length}</span>
+                </button>
+                ${sessionsHtml}
+              </div>
+            `;
+          })
+          .join('');
+
+        list.querySelectorAll('[data-proj-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.projId;
+            expandedProjectId = expandedProjectId === id ? null : id;
+            const existing = workspaces.find((w) => w.id === id);
+            if (existing) {
+              activeWorkspaceId = id;
+              syncAllViews();
+            } else {
+              renderProjects(document.getElementById('sessionSearchInput').value);
+            }
+          });
+        });
+
+        list.querySelectorAll('[data-select-session]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const [projId, sess] = btn.dataset.selectSession.split('::');
+            let ws = workspaces.find((w) => w.id === projId);
+            if (!ws) {
+              ws = {
+                id: projId,
+                name: projId,
+                short: projId,
+                session: sess,
+                tokensK: 112,
+                messages: 9,
+                speed: '1,120 tok/s',
+                changedFile: 'src/index.ts',
+                additions: 14,
+                deletions: 3,
+              };
+              workspaces.push(ws);
+            } else {
+              ws.session = sess;
+            }
+            activeWorkspaceId = projId;
+            expandedProjectId = projId;
+            syncAllViews();
+          });
+        });
+      }
+
+      // ---------------------------------------------------------------------
+      // 3. RENDER MAIN AGENT EXECUTION FEED
+      // ---------------------------------------------------------------------
+      function renderAgentFeed() {
+        const ws = getActiveWorkspace();
+        const feed = document.getElementById('agentFeedContent');
+
+        feed.innerHTML = `
+          <!-- Inline Read & Search Trace Pills -->
+          <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-borderline text-zinc-300">
+              <span class="text-royalBlue-text font-semibold">Read File</span>
+              <span class="text-zinc-400">/workspaces/${escapeHtml(ws.short)}/${escapeHtml(ws.changedFile)}</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-borderline text-zinc-300">
+              <span class="text-royalBlue-text font-semibold">Search Code</span>
+              <span class="text-zinc-400">"capture::denoise|timeout" · 3 hits</span>
+            </span>
+          </div>
+
+          <!-- Shell Execution Block -->
+          <details open class="rounded-lg bg-surface border border-borderline overflow-hidden">
+            <summary class="px-3.5 py-2 cursor-pointer select-none flex items-center justify-between gap-2 text-xs font-mono list-none hover:bg-elevated/60">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="px-1.5 py-0.5 rounded text-[10px] bg-royalBlue-bg border border-royalBlue-border text-royalBlue-text">Shell</span>
+                <span class="text-zinc-300 truncate">gh release view v0.1.0-beta.11 -R zvirox/${escapeHtml(ws.name)} --json tagName,name,isDraft</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded text-[10px] bg-emeraldMuted-bg border border-emeraldMuted-border text-emeraldMuted-text shrink-0">exit 0</span>
+            </summary>
+            <pre class="px-3.5 py-2.5 bg-base border-t border-borderline font-mono text-[11.5px] text-zinc-400 overflow-x-auto leading-relaxed"><code>{"isDraft":false,"name":"v0.1.0-beta.11","tagName":"v0.1.0-beta.11"}
+$ cargo test --workspace && pnpm --filter web typecheck
+✓ 257 default / 132 no-default tests passed in 1.4s</code></pre>
+          </details>
+
+          <!-- Edit File Activity Block -->
+          <div class="rounded-lg bg-surface border border-borderline px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-mono">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="px-1.5 py-0.5 rounded text-[10px] bg-amberMuted-bg border border-amberMuted-border text-amberMuted-text">Edit File</span>
+              <span class="text-zinc-200 truncate">${escapeHtml(ws.changedFile)}</span>
+            </div>
+            <span class="text-[11px] shrink-0"><span class="text-emeraldMuted-text">+${ws.additions}</span> <span class="text-cherry-text">-${ws.deletions}</span></span>
+          </div>
+
+          <!-- Structured Agent Response Summary -->
+          <div class="space-y-3 text-[13.5px] text-zinc-300 leading-relaxed">
+            <div class="flex items-center gap-2 font-semibold text-zinc-100">
+              <span class="inline-flex items-center justify-center w-4 h-4 rounded bg-emeraldMuted-bg border border-emeraldMuted-border text-emeraldMuted-text text-[10px]">✓</span>
+              <span>${escapeHtml(ws.session)} verified on VPS</span>
+            </div>
+
+            <p>
+              <strong>Target:</strong> <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-surface border border-borderline text-zinc-200">${escapeHtml(ws.changedFile)}</code> updated inside <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-surface border border-borderline text-zinc-200">/workspaces/${escapeHtml(ws.short)}</code>. All lint, clippy, and unit test gates passed with zero warnings.
+            </p>
+
+            <p>
+              <strong>Verification:</strong> fmt <span class="text-emeraldMuted-text">✓</span> · clippy <code class="font-mono text-xs px-1 py-0.5 rounded bg-surface border border-borderline text-zinc-200">-D warnings</code> <span class="text-emeraldMuted-text">✓</span> · tests <span class="text-emeraldMuted-text">✓</span> · sandbox path-jail <span class="text-emeraldMuted-text">✓</span>.
+            </p>
+
+            <div class="flex items-center gap-2 text-[11.5px] font-mono text-zinc-500 pt-1">
+              <span>Build · ${escapeHtml(selectedModel.provider)} · ${escapeHtml(selectedModel.name)} · ${escapeHtml(ws.speed)}</span>
+            </div>
+          </div>
+
+          <!-- Collapsible Changed Files Bar + Inline Unified Git Diff -->
+          <details class="rounded-lg bg-surface border border-borderline overflow-hidden">
+            <summary class="px-3.5 py-2.5 cursor-pointer select-none flex items-center justify-between gap-2 text-xs list-none hover:bg-elevated/60">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-zinc-300 font-medium">1 Changed file</span>
+                <span class="font-mono text-[11.5px] text-zinc-400 truncate">${escapeHtml(ws.changedFile)}</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 font-mono text-[11px]">
+                <span class="text-emeraldMuted-text">+${ws.additions}</span>
+                <span class="text-cherry-text">-${ws.deletions}</span>
+                <span class="text-zinc-500">↕</span>
+              </div>
+            </summary>
+
+            <div class="border-t border-borderline bg-base font-mono text-[11.5px] leading-5 overflow-x-auto">
+              <div class="diff-hunk px-3 py-1">@@ -18,7 +18,12 @@ pub fn init_capture_pipeline(cfg: &Config) -&gt; Result&lt;()&gt; {</div>
+              <div class="px-3 text-zinc-400">  let guard = WorkspaceJail::new("/workspaces")?;</div>
+              <div class="diff-del px-3">- let denoise = capture::denoise::enable_default();</div>
+              <div class="diff-add px-3">+ #[cfg(feature = "denoise")]</div>
+              <div class="diff-add px-3">+ let denoise = capture::denoise::enable_safe(&amp;guard)?;</div>
+              <div class="diff-add px-3">+ tracing::info!("capture pipeline armed with 60s watchdog");</div>
+              <div class="px-3 text-zinc-400">  Ok(())</div>
+            </div>
+
+            <div class="px-3.5 py-2.5 bg-sidebar border-t border-borderline flex items-center justify-between gap-2">
+              <span class="text-[11px] font-mono text-zinc-500">Branch: feat/${escapeHtml(ws.short)}-vps</span>
+              <button type="button" class="commit-pr-btn px-3 py-1.5 rounded-md bg-cherry hover:bg-cherry-hover text-white text-xs font-semibold transition-colors">
+                Commit &amp; Open PR
+              </button>
+            </div>
+          </details>
+        `;
+
+        feed.querySelectorAll('.commit-pr-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            btn.textContent = 'PR #42 Opened ✓';
+            btn.classList.remove('bg-cherry', 'hover:bg-cherry-hover');
+            btn.classList.add('bg-emeraldMuted-bg', 'border', 'border-emeraldMuted-border', 'text-emeraldMuted-text');
+            showToast(`Committed and opened PR #42 on ${ws.name}`);
+          });
+        });
+      }
+
+      // ---------------------------------------------------------------------
+      // 4. CONTEXT CHIPS BAR
+      // ---------------------------------------------------------------------
+      function renderContextChips() {
+        const bar = document.getElementById('contextChipsBar');
+        bar.innerHTML = contextChips
+          .map((chip) => {
+            const style = chip.startsWith('@')
+              ? 'bg-royalBlue-bg/70 border-royalBlue-border text-royalBlue-text'
+              : chip.startsWith('#')
+              ? 'bg-emeraldMuted-bg/70 border-emeraldMuted-border text-emeraldMuted-text'
+              : 'bg-cherry/20 border-cherry/60 text-cherry-text';
+            return `
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono border ${style}">
+                <span>${escapeHtml(chip)}</span>
+                <button type="button" data-remove-chip="${escapeHtml(chip)}" class="opacity-70 hover:opacity-100 leading-none">&times;</button>
+              </span>
+            `;
+          })
+          .join('');
+
+        bar.querySelectorAll('[data-remove-chip]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            contextChips = contextChips.filter((c) => c !== btn.dataset.removeChip);
+            renderContextChips();
+          });
+        });
+      }
+
+      // ---------------------------------------------------------------------
+      // 5. SYNC ALL VIEWS
+      // ---------------------------------------------------------------------
+      function syncAllViews() {
+        const ws = getActiveWorkspace();
+        renderWorkspaceTabs();
+        renderProjects(document.getElementById('sessionSearchInput').value);
+        renderAgentFeed();
+
+        document.getElementById('breadcrumbProject').textContent = ws.name;
+        document.getElementById('breadcrumbSession').textContent = `${ws.short} · ${ws.session}`;
+        document.getElementById('breadcrumbIcon').textContent = ws.name.charAt(0).toUpperCase();
+        document.getElementById('topSpeedPill').textContent = ws.speed;
+
+        updateContextRing(ws.tokensK, ws.messages);
+      }
+
+      function updateContextRing(tokensK, messages) {
+        const pct = Math.min(99, Math.round((tokensK / 1000) * 100));
+        const offset = (56.5 * (1 - pct / 100)).toFixed(1);
+        document.getElementById('contextRingArc').setAttribute('stroke-dashoffset', offset);
+        document.getElementById('contextRingText').textContent = `${tokensK}k`;
+        document.getElementById('inspSession').textContent = getActiveWorkspace().short;
+        document.getElementById('inspMessages').textContent = messages;
+        document.getElementById('inspTokens').textContent = (tokensK * 1000).toLocaleString();
+        document.getElementById('inspUsage').textContent = `${pct}%`;
+        document.getElementById('inspProvider').textContent = selectedModel.provider;
+        document.getElementById('inspModel').textContent = selectedModel.name;
+      }
+
+      // ---------------------------------------------------------------------
+      // 6. SIMULATED STREAMING AGENT RUN
+      // ---------------------------------------------------------------------
+      const composerInput = document.getElementById('composerInput');
+      const submitPromptBtn = document.getElementById('submitPromptBtn');
+      const submitIcon = document.getElementById('submitIcon');
+
+      function setStreaming(active) {
+        isStreaming = active;
+        if (active) {
+          submitIcon.innerHTML = '<rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor" stroke="none"/>';
+          submitPromptBtn.title = 'Stop streaming';
+        } else {
+          submitIcon.innerHTML = '<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>';
+          submitPromptBtn.title = 'Send prompt (Enter)';
+        }
+      }
+
+      function stopStreaming() {
+        streamTimers.forEach((t) => clearTimeout(t));
+        streamTimers = [];
+        setStreaming(false);
+        showToast('Agent run aborted.');
+      }
+
+      function runAgentSimulation(promptText) {
+        if (!promptText.trim()) return;
+        const ws = getActiveWorkspace();
+        const feed = document.getElementById('agentFeedContent');
+        const scrollBox = document.getElementById('agentFeedScroll');
+        setStreaming(true);
+
+        // User prompt bubble
+        const userBlock = document.createElement('div');
+        userBlock.className = 'p-3.5 rounded-lg bg-surface border border-borderline text-[13.5px] text-zinc-100';
+        userBlock.innerHTML = `<div class="text-[10.5px] font-mono text-zinc-500 mb-1">You · ${escapeHtml(document.getElementById('activePermLabel').textContent)}</div><div>${escapeHtml(promptText)}</div>`;
+        feed.appendChild(userBlock);
+
+        // Live Agent Turn container
+        const turn = document.createElement('div');
+        turn.className = 'space-y-3';
+        feed.appendChild(turn);
+        scrollBox.scrollTop = scrollBox.scrollHeight;
+
+        const steps = [
+          {
+            delay: 400,
+            speed: '1,290.4 tok/s',
+            html: `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-borderline text-[11px] font-mono text-zinc-300"><span class="text-royalBlue-text font-semibold">Read File</span><span class="text-zinc-400">/workspaces/${escapeHtml(ws.short)}/PLAN.md</span></div>`,
+          },
+          {
+            delay: 950,
+            speed: '1,368.2 tok/s',
+            html: `
+              <details open class="rounded-lg bg-surface border border-borderline overflow-hidden">
+                <summary class="px-3.5 py-2 cursor-pointer flex items-center justify-between text-xs font-mono list-none">
+                  <span><span class="px-1.5 py-0.5 rounded text-[10px] bg-royalBlue-bg border border-royalBlue-border text-royalBlue-text mr-2">Shell</span>pnpm --filter server test</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] bg-emeraldMuted-bg border border-emeraldMuted-border text-emeraldMuted-text">PASS</span>
+                </summary>
+                <pre class="px-3.5 py-2 bg-base border-t border-borderline font-mono text-[11px] text-emeraldMuted-text">✓ 14 sandbox &amp; router tests passed (198ms)</pre>
+              </details>
+            `,
+          },
+          {
+            delay: 1550,
+            speed: '1,412.6 tok/s',
+            html: `
+              <div class="rounded-lg bg-surface border border-borderline px-3.5 py-2 flex items-center justify-between text-xs font-mono">
+                <span><span class="px-1.5 py-0.5 rounded text-[10px] bg-amberMuted-bg border border-amberMuted-border text-amberMuted-text mr-2">Edit File</span>${escapeHtml(ws.changedFile)}</span>
+                <span><span class="text-emeraldMuted-text">+12</span> <span class="text-cherry-text">-2</span></span>
+              </div>
+            `,
+          },
+          {
+            delay: 2150,
+            speed: '1,344.0 tok/s',
+            done: true,
+            html: `
+              <div class="space-y-2 text-[13.5px] text-zinc-300">
+                <p>Completed <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-surface border border-borderline text-cherry-text">${escapeHtml(promptText)}</code> inside <strong>${escapeHtml(ws.name)}</strong>. All checks passed.</p>
+                <div class="text-[11px] font-mono text-zinc-500">${escapeHtml(document.getElementById('activeModeLabel').textContent)} · ${escapeHtml(selectedModel.provider)} · ${escapeHtml(selectedModel.name)} · 1,344.0 tok/s</div>
+              </div>
+            `,
+          },
+        ];
+
+        steps.forEach((step) => {
+          const t = setTimeout(() => {
+            const div = document.createElement('div');
+            div.innerHTML = step.html;
+            turn.appendChild(div.firstElementChild);
+            document.getElementById('topSpeedPill').textContent = step.speed;
+            scrollBox.scrollTop = scrollBox.scrollHeight;
+
+            if (step.done) {
+              ws.tokensK += 6;
+              ws.messages += 2;
+              ws.speed = step.speed;
+              updateContextRing(ws.tokensK, ws.messages);
+              setStreaming(false);
+            }
+          }, step.delay);
+          streamTimers.push(t);
+        });
+      }
+
+      submitPromptBtn.addEventListener('click', () => {
+        if (isStreaming) return stopStreaming();
+        const text = composerInput.value;
+        composerInput.value = '';
+        runAgentSimulation(text);
+      });
+
+      composerInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          if (!isStreaming && composerInput.value.trim()) {
+            const text = composerInput.value;
+            composerInput.value = '';
+            runAgentSimulation(text);
+          }
+        }
+      });
+
+      // ---------------------------------------------------------------------
+      // 7. POPOVERS, DRAWERS & MODALS
+      // ---------------------------------------------------------------------
+      function closeAllPopovers() {
+        ['sessionMenuPopover', 'extensionsPopover', 'plusMenuPopover', 'modePopover', 'permissionPopover'].forEach((id) => {
+          document.getElementById(id).classList.add('hidden');
+        });
+      }
+
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('button') && !e.target.closest('[id$="Popover"]')) {
+          closeAllPopovers();
+        }
+      });
+
+      function bindPopover(btnId, popId) {
+        document.getElementById(btnId).addEventListener('click', (e) => {
+          e.stopPropagation();
+          const pop = document.getElementById(popId);
+          const wasHidden = pop.classList.contains('hidden');
+          closeAllPopovers();
+          if (wasHidden) pop.classList.remove('hidden');
+        });
+      }
+
+      bindPopover('sessionMenuBtn', 'sessionMenuPopover');
+      bindPopover('extensionsBtn', 'extensionsPopover');
+      bindPopover('plusMenuBtn', 'plusMenuPopover');
+      bindPopover('modeDropdownBtn', 'modePopover');
+      bindPopover('permissionBtn', 'permissionPopover');
+
+      // Sidebar collapse
+      document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
+        document.getElementById('leftSidebar').classList.toggle('hidden');
+      });
+
+      // Search sessions
+      document.getElementById('sessionSearchInput').addEventListener('input', (e) => {
+        renderProjects(e.target.value);
+      });
+
+      // New Session
+      document.getElementById('newSessionBtn').addEventListener('click', () => {
+        const ws = getActiveWorkspace();
+        ws.session = `session-${Math.floor(Math.random() * 90 + 10)}`;
+        const proj = projects.find((p) => p.id === ws.id);
+        if (proj) proj.sessions.unshift(ws.session);
+        syncAllViews();
+        showToast(`Started new session in ${ws.name}`);
+      });
+
+      // Automations / PLAN.md button
+      document.getElementById('navPlanBtn').addEventListener('click', () => {
+        document.getElementById('filesDrawer').classList.remove('hidden');
+        document.getElementById('contextDrawer').classList.add('hidden');
+      });
+
+      document.getElementById('drawerRunNextBtn').addEventListener('click', () => {
+        document.getElementById('filesDrawer').classList.add('hidden');
+        runAgentSimulation('/next Execute Slice 2.1: Safe Tool Sandbox & run verification');
+      });
+
+      // Drawers
+      document.getElementById('toggleContextDrawerBtn').addEventListener('click', () => {
+        document.getElementById('contextDrawer').classList.toggle('hidden');
+        document.getElementById('filesDrawer').classList.add('hidden');
+      });
+      document.getElementById('closeContextDrawerBtn').addEventListener('click', () => {
+        document.getElementById('contextDrawer').classList.add('hidden');
+      });
+      document.getElementById('toggleFilesDrawerBtn').addEventListener('click', () => {
+        document.getElementById('filesDrawer').classList.toggle('hidden');
+        document.getElementById('contextDrawer').classList.add('hidden');
+      });
+      document.getElementById('closeFilesDrawerBtn').addEventListener('click', () => {
+        document.getElementById('filesDrawer').classList.add('hidden');
+      });
+
+      // Extensions skill toggles
+      document.querySelectorAll('.skill-toggle-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const skill = btn.dataset.toggleSkill;
+          const badge = btn.querySelector('span:last-child');
+          const isOn = badge.textContent === 'ON';
+          badge.textContent = isOn ? 'OFF' : 'ON';
+          badge.className = isOn ? 'text-[10px] font-mono text-zinc-500' : 'text-[10px] font-mono text-emeraldMuted-text';
+          if (!isOn && !contextChips.includes(skill)) contextChips.push(skill);
+          if (isOn) contextChips = contextChips.filter((c) => c !== skill);
+          renderContextChips();
+        });
+      });
+
+      // + Quick Action Menu items
+      document.querySelectorAll('[data-plus-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.dataset.plusAction;
+          closeAllPopovers();
+          if (act === 'file' || act === 'ctx') {
+            if (!contextChips.includes('@PLAN.md')) contextChips.push('@PLAN.md');
+            renderContextChips();
+          } else if (act === 'skill') {
+            if (!contextChips.includes('#vps-security')) contextChips.push('#vps-security');
+            renderContextChips();
+          } else if (act === 'cmd') {
+            composerInput.value = '/next ';
+            composerInput.focus();
+          } else if (act === 'shell') {
+            composerInput.value = '!git status ';
+            composerInput.focus();
+          }
+        });
+      });
+
+      // Mode selection
+      document.querySelectorAll('[data-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.getElementById('activeModeLabel').textContent = btn.dataset.mode;
+          closeAllPopovers();
+          if (btn.dataset.mode === 'Run /next') {
+            composerInput.value = '/next ';
+            composerInput.focus();
+          }
+        });
+      });
+
+      // VPS Permission selection
+      const permStyles = {
+        jail: { label: 'Workspace Jail', cls: 'bg-royalBlue-bg border-royalBlue-border text-royalBlue-text' },
+        readonly: { label: 'Read-Only SSD', cls: 'bg-emeraldMuted-bg border-emeraldMuted-border text-emeraldMuted-text' },
+        extended: { label: 'Extended VPS Path', cls: 'bg-amberMuted-bg border-amberMuted-border text-amberMuted-text' },
+        full: { label: 'Full VPS SSD', cls: 'bg-cherry/25 border-cherry text-cherry-text' },
+      };
+
+      document.querySelectorAll('.perm-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.perm;
+          const pBtn = document.getElementById('permissionBtn');
+          pBtn.className = `px-2.5 py-1 rounded-md border text-[11px] font-mono flex items-center gap-1.5 transition-colors ${permStyles[key].cls}`;
+          document.getElementById('activePermLabel').textContent = permStyles[key].label;
+          closeAllPopovers();
+          showToast(`VPS Permission set to: ${permStyles[key].label}`);
+        });
+      });
+
+      // Model & Provider Modal
+      function renderModelsModal(filter = '') {
+        const container = document.getElementById('modelListContainer');
+        const q = filter.trim().toLowerCase();
+        container.innerHTML = modelsCatalog
+          .map((group) => {
+            const matches = group.items.filter(
+              (m) => !q || m.name.toLowerCase().includes(q) || group.provider.toLowerCase().includes(q)
+            );
+            if (!matches.length) return '';
+            return `
+              <div>
+                <div class="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500">${escapeHtml(group.provider)}</div>
+                <div class="space-y-0.5">
+                  ${matches
+                    .map((m) => {
+                      const active = selectedModel.name === m.name && selectedModel.provider === group.provider;
+                      return `
+                        <button type="button" data-pick-model="${escapeHtml(m.name)}::${escapeHtml(group.provider)}" class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors ${
+                          active ? 'bg-cherry/20 border border-cherry/60 text-zinc-100' : 'hover:bg-elevated border border-transparent text-zinc-300'
+                        }">
+                          <span class="flex items-center gap-2">
+                            <span class="font-medium">${escapeHtml(m.name)}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-base border border-borderline text-zinc-400">${escapeHtml(m.tag)}</span>
+                          </span>
+                          <span class="font-mono text-[10.5px] text-zinc-500">${escapeHtml(m.ctx)}</span>
+                        </button>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        container.querySelectorAll('[data-pick-model]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const [name, provider] = btn.dataset.pickModel.split('::');
+            selectedModel = { name, provider };
+            document.getElementById('activeModelLabel').textContent = name;
+            document.getElementById('activeProviderBadge').textContent = provider;
+            updateContextRing(getActiveWorkspace().tokensK, getActiveWorkspace().messages);
+            renderModelsModal(document.getElementById('modelSearchInput').value);
+          });
+        });
+
+        const effortList = document.getElementById('effortList');
+        effortList.innerHTML = efforts
+          .map((ef) => {
+            const active = ef === selectedEffort;
+            return `
+              <button type="button" data-pick-effort="${ef}" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md transition-colors ${
+                active ? 'bg-elevated text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200 hover:bg-surface'
+              }">
+                <span>${ef}</span>
+                ${active ? '<span class="text-cherry-text">✓</span>' : ''}
+              </button>
+            `;
+          })
+          .join('');
+
+        effortList.querySelectorAll('[data-pick-effort]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            selectedEffort = btn.dataset.pickEffort;
+            document.getElementById('activeEffortLabel').textContent = `· ${selectedEffort}`;
+            renderModelsModal(document.getElementById('modelSearchInput').value);
+          });
+        });
+      }
+
+      document.getElementById('openModelModalBtn').addEventListener('click', () => {
+        renderModelsModal();
+        document.getElementById('modelModal').classList.remove('hidden');
+      });
+      document.getElementById('closeModelModalBtn').addEventListener('click', () => {
+        document.getElementById('modelModal').classList.add('hidden');
+      });
+      document.getElementById('modelSearchInput').addEventListener('input', (e) => {
+        renderModelsModal(e.target.value);
+      });
+
+      // Clone Repo Modal
+      document.getElementById('openCloneModalBtn').addEventListener('click', () => {
+        document.getElementById('cloneModal').classList.remove('hidden');
+      });
+      ['closeCloneModalBtn', 'cancelCloneBtn'].forEach((id) => {
+        document.getElementById(id).addEventListener('click', () => {
+          document.getElementById('cloneModal').classList.add('hidden');
+        });
+      });
+      document.getElementById('confirmCloneBtn').addEventListener('click', () => {
+        const url = document.getElementById('cloneUrlInput').value.trim();
+        const match = url.match(/\/([^/]+?)(?:\.git)?$/);
+        const repoName = match ? match[1] : 'custom-repo';
+        const newWs = {
+          id: repoName,
+          name: repoName,
+          short: repoName.slice(0, 12),
+          session: 'initial-clone',
+          tokensK: 12,
+          messages: 2,
+          speed: '1,210 tok/s',
+          changedFile: 'README.md',
+          additions: 8,
+          deletions: 0,
+        };
+        workspaces.push(newWs);
+        projects.unshift({
+          id: repoName,
+          label: repoName,
+          badge: repoName.charAt(0).toUpperCase(),
+          color: 'bg-cherry/25 text-cherry-text',
+          sessions: ['initial-clone'],
+        });
+        activeWorkspaceId = repoName;
+        expandedProjectId = repoName;
+        document.getElementById('cloneModal').classList.add('hidden');
+        syncAllViews();
+        showToast(`Cloned ${repoName} into /workspaces/${repoName}`);
+      });
+
+      // Export session button
+      document.getElementById('exportSessionBtn').addEventListener('click', () => {
+        showToast(`Exported ${getActiveWorkspace().name} session JSON.`);
+      });
+
+      // Session ... actions
+      document.querySelectorAll('[data-session-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          closeAllPopovers();
+          showToast(`Session action: ${btn.textContent}`);
+        });
+      });
+
+      // Initial render
+      renderContextChips();
+      syncAllViews();
+    })();
+  </script>
+</body>
+</html>

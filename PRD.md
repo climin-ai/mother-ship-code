@@ -1,0 +1,142 @@
+# Product Requirements Document (PRD): Mothership Code
+
+* **Product Name:** Mothership Code
+* **Repository:** [https://github.com/climin-ai/mother-ship-code](https://github.com/climin-ai/mother-ship-code)
+* **Version:** v1.0 (Fireworks Ultra-fast Buildathon MVP)
+* **Build Window:** December 14–20, 2026 (Startup Track — Nexus Auto: Open & Closed Weights)
+* **Deployment Target:** Self-hosted Linux VPS only (Docker + Caddy Auto-HTTPS; not shared hosting)
+
+---
+
+## 1. Executive Summary
+
+**Mothership Code** is a self-hosted, browser-based AI coding agent designed to run directly on any Linux VPS. Developers deploy it once via `docker compose up -d`, open it in any browser, connect any OpenAI-compatible API (**Fireworks AI / Nexus**, **Climin AI Gateway**, or custom endpoints), and let the agent clone GitHub repositories, inspect code, run shell commands, edit files, and ship Pull Requests—without needing a local development machine.
+
+### Core Value Proposition
+* **Zero Local Machine Dependency:** Clone, build, test, and open PRs from any browser using your own VPS compute and SSD.
+* **BYO OpenAI-Compatible API:** First-class presets for **Fireworks Nexus** (ultra-fast 1,200+ tok/s inference) and **Climin AI Gateway**, plus any custom OpenAI-compatible base URL and key.
+* **Built-in `/next` Plan Execution:** Automatically detects `PLAN.md` in cloned repos and executes the next unchecked task slice end-to-end.
+* **Strict VPS Security Controls:** Non-root Docker execution, path-jail enforcement, encrypted secrets at rest, and explicit VPS SSD permission levels.
+
+---
+
+## 2. Scope (v1.0 MVP)
+
+### In Scope
+1. **One-Command VPS Deployment:** Two-service `docker-compose.yml` (Caddy auto-HTTPS + Mothership Node.js app).
+2. **GitHub Workspace Manager:** Clone public or private repos (via encrypted GitHub PAT) into isolated `/workspaces/<slug>` directories.
+3. **Autonomous 6-Tool Agent Loop:** Streaming text, reasoning, and tool execution with live `tokens/sec` and context telemetry.
+4. **OpenCode-Inspired Web UI:** Horizontal workspace tabs, collapsible project/session sidebar, full-width live agent canvas, slide-over drawers, and a floating bottom composer.
+5. **Diff & PR Shipper:** Inline unified `git diff` viewer with one-click branch creation, commit, push, and GitHub PR creation.
+6. **Single-Admin Auth:** Password login with HTTP-only JWT cookie and AES-256-GCM encryption for stored API keys and PATs.
+
+### Out of Scope (Cut for v1.0)
+* Full browser LSP / autocomplete code editor (the agent writes code; the UI focuses on live execution, diffs, and verification).
+* Multi-user RBAC / team workspaces (single-admin self-hosted VPS model for v1.0).
+* Shared web hosting support or Kubernetes orchestration.
+
+---
+
+## 3. Locked Tech Stack & Architecture
+
+### Monorepo Structure (`pnpm` Workspaces)
+
+This is a high-level overview. See `ARCHITECTURE.md` §2 for the full canonical tree, including `DESIGN.md`, `ARCHITECTURE.md`, `AGENTS.md` and `docs/`.
+
+```text
+mother-ship-code/
+├── PLAN.md                     # Buildathon execution roadmap
+├── PRD.md                      # This Product Requirements Document
+├── docker-compose.yml          # Caddy (auto-HTTPS) + Mothership app
+├── Dockerfile                  # Multi-stage Node 22 build (non-root user)
+├── Caddyfile                   # Reverse proxy configuration
+├── .env.example                # Domain, admin password, encryption secret
+├── packages/
+│   └── shared/                 # Shared Zod schemas (6 tools, presets, types)
+└── apps/
+    ├── server/                 # Hono + Vercel AI SDK + better-sqlite3
+    └── web/                    # React + Vite + Tailwind + shadcn/ui + @ai-sdk/react
+```
+
+### Technology Choices
+| Layer | Stack | Rationale |
+| :--- | :--- | :--- |
+| **Frontend** | React, Vite, Tailwind CSS, shadcn/ui, `@ai-sdk/react` | Fast iteration, pitch-black Linear/OpenCode aesthetic, native AI SDK streaming & abort support. |
+| **Backend** | 100% TypeScript — Node.js 22, Hono, `@ai-sdk/openai-compatible` | Zero glue-code overhead; shared Zod schemas; `createUIMessageStreamResponse` + `includeUsage: true` for live `tok/s`. |
+| **Database** | SQLite (`better-sqlite3`) | Embedded storage for all seven tables in `docs/DATABASE.md` §2. These are `providers`, `workspaces`, `sessions`, `messages`, `runs`, `tool_calls` and `pull_requests`. |
+| **Proxy & SSL** | Caddy 2 (`caddy:2-alpine`) | Automatic Let's Encrypt HTTPS for custom domains (e.g., `mothership.zvirox.in`). |
+
+---
+
+## 4. Agent Tools & VPS Safety Specification
+
+The agent is strictly limited to **6 core tools** with shared Zod validation and server-side safety guards:
+
+| Tool | JSON Parameters | Safety & Sandbox Rules |
+| :--- | :--- | :--- |
+| `list_files` | `{ path?: string, maxDepth?: number }` | Canonical path resolution strictly inside `/workspaces/<slug>`; ignores `.git/` and `node_modules/`. |
+| `read_file` | `{ path: string, startLine?: number, endLine?: number }` | Blocks path traversal (`..`); caps output at 500 lines / 50 KB to protect context window. |
+| `write_file` | `{ path: string, content: string }` | Blocks writes outside `/workspaces/<slug>` and blocks overwrites to `.git/` or `.env` files. |
+| `search_code` | `{ query: string, path?: string }` | Executes `ripgrep` (`rg`) with a 5-second timeout and 50-match cap. |
+| `run_command` | `{ command: string, cwd?: string }` | Runs as non-root user inside `/workspaces/<slug>`, 60s hard timeout, 20 KB stdout/stderr cap, and denylist for destructive commands (`rm -rf /`, `sudo`, `chmod 777`, fork bombs). |
+| `git_diff` | `{ staged?: boolean }` | Read-only. Limit the LLM's unified diff output to 50 KB and report truncation. |
+
+Use `${WORKSPACES_DIR}/<slug>` as the canonical repository root. `WORKSPACES_DIR` defaults to `/workspaces`. A slug is one sanitized directory name. Route IDs identify database records. The tool table describes Workspace Jail by default. The modes below change which roots may be used. All modes retain protected paths, command restrictions, non-root execution and hard limits. Output limits use 1 KB = 1,024 bytes. Stop at the first applicable limit and report truncation.
+
+**Browser review.** `GET /api/v1/workspaces/:id/diff` has a separate 250 KB HTTP preview cap. Automatically collapse known lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `Cargo.lock`) before applying the cap. Keep each file visible in the review list and bind `snapshot_id` to the workspace, HEAD, complete reviewed file list and full content hashes, including collapsed files. Collapsing lockfile hunks alone does not prevent shipping. Incomplete or stale reviews cannot ship. See `docs/API.md` §3.3.
+
+### VPS Filesystem / SSD Permission Modes
+Selectable directly in the bottom composer:
+1. **Workspace Jail (Default / Recommended):** Read/write restricted strictly to `/workspaces/<slug>`.
+2. **Read-Only SSD (Audit Mode):** Disables `write_file` and mutating shell commands.
+3. **Extended VPS Path:** Allows a configured mounted path with explicit confirmation on writes.
+4. **Full VPS SSD (Warning):** Approval-gated access across the host filesystem, subject to non-root permissions and the mandatory protections above. The default application volumes provide no host-wide access. Keep this mode unavailable unless the operator has explicitly provisioned host access and can enforce all protections. Container access alone does not qualify.
+
+Never expose the application database, credentials or private service data to tools. Block changes to `.git/` and `.env` through both file and shell tools. Extended Path requires approval for writes and shell calls. Full SSD requires approval for every call. See `docs/AUTH_SECURITY.md` §3 and `docs/API.md` §3.6 for the approval contract.
+
+---
+
+## 5. Locked UI/UX Design & Layout
+
+### Color & Visual Tokens
+* **Base Background:** Matte Dark Charcoal (`#0a0b0d`)
+* **Sidebar / Elevated Surfaces:** `#111215`, `#16181d`, `#1c1f26` with subtle `1px` borders (`#23262e`)
+* **Primary Accent:** Cherry Royal Dark Red (`#8e132d`, hover `#a81837`, text `#e85a76`)
+* **Secondary Royal Accents:** Royal Dark Blue (`#15233d` / `#254173` / `#7ba7f0`) for tool badges, permissions, and `/next` tags; muted emerald (`#0f2920` / `#34d399`) for passing checks and live speed; muted amber (`#2b1e0a` / `#f59e0b`) for file edits.
+
+### 5 Layout Zones
+1. **Top Horizontal Workspace Tab Bar:** Multi-workspace tabs (each mapped to a cloned repo on the VPS), `+ Clone Repo` button, VPS SSD status indicator, and live `tok/s` pill.
+2. **Left Collapsible Sidebar (`240px`):** Home, live session search, `Automations / PLAN.md`, `New session`, and all VPS projects with nested chat sessions.
+3. **Full-Width Agent Execution Canvas:** Centered streaming feed showing live `Read File`, `Search Code`, `Shell` (collapsible stdout/stderr), `Edit File`, structured summaries, and collapsible `Changed files` unified diff cards with a **Commit & Open PR** button.
+4. **On-Demand Slide-Over Right Drawers:**
+   * **Context & Telemetry Inspector:** Circular token usage ring, context %, provider/model, cache tokens, session cost, raw message log, and JSON export.
+   * **VPS Files & `PLAN.md` Drawer:** Changed files list and `/next` slice queue trigger.
+5. **Floating Bottom Composer:**
+   * Context chips bar (`@file`, `#skill`, `/command`).
+   * Prompt textarea supporting `/` commands, `@` context files, `#` skills, and `!` shell commands.
+   * Bottom toolbar: `+` quick-action menu, Mode selector (`Build`, `Plan`, `Run /next`, `Ask`), searchable **Provider & Model + Reasoning Effort** modal, **VPS SSD Permission** selector, and Cherry Red Send/Stop button.
+
+---
+
+## 6. VPS Deployment Specification
+
+* **Container Hardening:** `cap_drop: [ALL]`, `no-new-privileges:true`, non-root Node 22 user, `git` and `ripgrep` preinstalled.
+* **Persistent Volumes:**
+  * `mothership_data:/app/data` (SQLite database)
+  * `mothership_workspaces:/workspaces` (Cloned GitHub repositories)
+  * `caddy_data` & `caddy_config` (SSL certificates)
+* **Required on the VPS:** `MOTHERSHIP_DOMAIN`, `MOTHERSHIP_ADMIN_PASSWORD`, `MOTHERSHIP_ENCRYPTION_KEY` and `MOTHERSHIP_JWT_SECRET`.
+* **Optional overrides:** `PORT`, `DATA_DIR`, `WORKSPACES_DIR`, `DEFAULT_PROVIDER_URL` and `DEFAULT_MODEL`. See `ARCHITECTURE.md` §5.2 for defaults and key formats.
+
+---
+
+## 7. Buildathon Execution Schedule (Dec 14–20, 2026)
+
+| Day | Milestone |
+| :--- | :--- |
+| **Mon, Dec 14** | Redeem Nexus coupon, initialize `pnpm` monorepo (`mother-ship-code`), SQLite + Auth, and Git workspace cloning. |
+| **Tue, Dec 15** | Implement the 6 sandboxed agent tools + unit tests and wire `POST /api/v1/chat` with `@ai-sdk/openai-compatible`. |
+| **Wed, Dec 16** | Build the locked dark-charcoal UI (horizontal workspace tabs, sidebar, live agent canvas, drawers, and floating composer). |
+| **Thu, Dec 17** | Rest day / light bug triage & edge-case handling. |
+| **Fri, Dec 18** | Production `Dockerfile` + `docker-compose.yml`, live VPS deploy under HTTPS, and end-to-end PR test. |
+| **Sat–Sun, Dec 19–20** | Polish README, record 90-second demo video, and submit on HackerSquad before **Mon, Dec 21, 2026 at 07:59 UTC (1:29 PM IST)**. |

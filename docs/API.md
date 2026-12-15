@@ -1,0 +1,546 @@
+# API.md — Mothership Code
+
+* **Product:** Mothership Code (`https://github.com/climin-ai/mother-ship-code`)
+* **Base URL:** `https://<MOTHERSHIP_DOMAIN>/api/v1`. In development the browser uses `https://localhost:5173/api/v1` through Vite. The internal Hono listener defaults to `http://localhost:3000/api/v1`.
+* **Framework:** Hono (TypeScript, Node.js 22) + Vercel AI SDK (`@ai-sdk/openai-compatible`)
+* **Source of Truth:** `PRD.md`, `ARCHITECTURE.md`, and `docs/DATABASE.md`
+
+---
+
+## 1. Global API Rules
+
+### 1.1 API Versioning
+* **URL Path Versioning:** All endpoints are prefixed with `/api/v1`.
+* **Backward Compatibility:** Additive changes (new optional fields, new endpoints) are released within `v1`. Breaking changes (removing fields, renaming keys, changing status codes) require incrementing to `/api/v2`.
+* **Deprecation Policy:** Deprecated `v1` endpoints must return `Deprecation: true` and `Sunset: <HTTP-date>` response headers for at least 30 days before removal.
+
+### 1.2 Authentication & Roles
+* **Role Model:** Single-admin (`admin`). There are no multi-user roles in v1.0.
+* **Mechanism:** `HttpOnly`, `Secure`, `SameSite=Strict` cookie named `mothership_session` containing a signed JWT (`MOTHERSHIP_JWT_SECRET`).
+* Only `POST /api/v1/auth/login` and `GET /api/v1/health` are public. All other endpoints require the admin cookie and return `401 UNAUTHORIZED` if it is missing or invalid.
+
+### 1.3 Standard Error Format (Used Everywhere)
+Every non-2xx response from Hono returns this exact JSON structure (validated by `packages/shared/src/errors.schema.ts`):
+
+```json
+{
+  "error": {
+    "code": "SANDBOX_VIOLATION",
+    "message": "Requested path escapes /workspaces/mother-ship-code",
+    "details": {
+      "path": "../../etc/passwd"
+    }
+  }
+}
+```
+
+| HTTP Status | Standard `error.code` | Meaning |
+| :--- | :--- | :--- |
+| `400` | `VALIDATION_ERROR` | Request body or query failed Zod validation. |
+| `401` | `UNAUTHORIZED` | Missing, expired, or invalid `mothership_session` cookie. |
+| `403` | `SANDBOX_VIOLATION` | Action blocked by VPS path-jail, read-only mode, or command denylist. |
+| `404` | `NOT_FOUND` | Requested workspace, session, or provider does not exist (or is soft-deleted). |
+| `409` | `CONFLICT` | Duplicate resource (e.g., workspace slug or provider name already exists). |
+| `429` | `RATE_LIMITED` | Too many requests within the configured window. |
+| `500` | `INTERNAL_ERROR` | Unexpected server, git, or SQLite failure. |
+| `502` | `UPSTREAM_ERROR` | Upstream LLM API (Fireworks/Climin/Custom) or GitHub API failed. |
+
+### 1.4 Pagination, Filtering, Sorting & Rate Limits
+* **Pagination (List Endpoints):** Cursor/offset via query parameters `?limit=20&offset=0` (default `limit=20`, max `limit=100`). List responses return:
+  ```json
+  { "data": [], "pagination": { "total": 42, "limit": 20, "offset": 0, "has_more": true } }
+  ```
+* **Filtering & Sorting:**
+  * `?q=<string>` performs case-insensitive substring filtering (e.g., session titles).
+  * `?sort=<field>&order=asc|desc` (defaults to `updated_at` / `last_activity_at` `desc`).
+* **Rate Limits (In-Memory Hono Middleware per IP):**
+  * `POST /api/v1/auth/login`: **5 requests / 15 minutes** (brute-force protection).
+  * `POST /api/v1/chat`: **30 requests / minute**.
+  * `POST /api/v1/workspaces` (git clone) & `POST /api/v1/workspaces/:id/pr`: **10 requests / minute**.
+  * Every other endpoint, including remaining `POST` operations: **120 requests / minute**.
+  * Exceeding limits returns `429 RATE_LIMITED` with a `Retry-After` header (in seconds).
+
+---
+
+## 2. Traceability Flags (`PRD.md` ↔ `docs/DATABASE.md`)
+Per specification, the following endpoints map to `PRD.md` features but **do not map to a dedicated SQLite table** in `docs/DATABASE.md`:
+* **Flag 1 — Auth (`/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/me`):** Maps to PRD §2.6 (Single-Admin Auth). Intentionally stateless using `MOTHERSHIP_ADMIN_PASSWORD` + signed JWT cookie; no `users` table exists in `docs/DATABASE.md`.
+* **Flag 2 — Live Filesystem Reads (`/api/v1/workspaces/:id/diff`, `/api/v1/workspaces/:id/files`, `/api/v1/workspaces/:id/plan`):** Maps to PRD §2.3, §2.5, and §5 (Diff Viewer, VPS Files Drawer, `/next` mode). Reads directly from the VPS SSD (`/workspaces/<slug>`) via `git` and `fs` rather than a database table.
+* **Flag 3 — Tool approvals (`POST /api/v1/runs/:id/approvals`):** Pending decisions live only for the active run. Record the outcome in `tool_calls`.
+* **Flag 4 — System (`GET /api/v1/health`, `GET /api/v1/system`):** Both are non-DB endpoints. The first reports application liveness for Docker and the sidebar. The second reads VPS hostname and SSD usage for the top bar.
+
+### Shared field conventions
+
+Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`, `next`, `ask`. Permission modes are `workspace_jail`, `read_only`, `extended_path`, `full_ssd`. Reasoning efforts are `default`, `minimal`, `low`, `medium`, `high`, `max`. Defaults are `build`, `workspace_jail` and `max`, respectively. Persisted selections never replace approval. Application fields use snake_case. Preserve the SDK's native `UIMessage` and part shapes. Tool arguments retain the exact names in `PRD.md` §4. IDs are opaque. The examples use the reserved seed IDs from `docs/DATABASE.md` §7.
+
+---
+
+## 3. Endpoints by Resource
+
+### 3.1 Auth Resource *(Flagged: Stateless JWT, no DB table)*
+
+#### `POST /api/v1/auth/login`
+* **Purpose:** Authenticate the single admin and issue an `HttpOnly` JWT session cookie.
+* **Auth Required:** No
+* **Request Headers:** `Content-Type: application/json`
+* **Request Body:**
+  ```json
+  { "password": "change-me-strong-password" }
+  ```
+* **Success Response (`200 OK`):** *(Sets `Set-Cookie: mothership_session=<jwt>; HttpOnly; Secure; SameSite=Strict; Path=/`)*
+  ```json
+  { "authenticated": true, "role": "admin" }
+  ```
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED` (invalid password), `429 RATE_LIMITED`.
+
+#### `POST /api/v1/auth/logout`
+* **Purpose:** Clear the admin session cookie.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Request Body:** None
+* **Success Response (`200 OK`):**
+  ```json
+  { "authenticated": false }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`.
+
+#### `GET /api/v1/auth/me`
+* **Purpose:** Verify active session state on frontend boot (`App.tsx` auth gate).
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Request Body:** None
+* **Success Response (`200 OK`):**
+  ```json
+  { "authenticated": true, "role": "admin", "domain": "mothership.zvirox.in" }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`.
+
+---
+
+### 3.2 Providers Resource *(Maps to `providers` table + PRD §1 & §5)*
+
+#### `GET /api/v1/providers`
+* **Purpose:** List all active (non-deleted) OpenAI-compatible providers. Never returns decrypted API keys.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Query Params:** `?limit=20&offset=0`
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "data": [
+      {
+        "id": "prov_fireworks",
+        "name": "Fireworks Nexus",
+        "slug": "fireworks",
+        "base_url": "https://api.fireworks.ai/inference/v1",
+        "has_api_key": true,
+        "default_model": "accounts/fireworks/models/deepseek-v3p1",
+        "is_default": true,
+        "created_at": "2026-12-14T09:00:00.000Z",
+        "updated_at": "2026-12-14T09:00:00.000Z"
+      }
+    ],
+    "pagination": { "total": 3, "limit": 20, "offset": 0, "has_more": false }
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `500 INTERNAL_ERROR`.
+
+#### `POST /api/v1/providers`
+* **Purpose:** Add a new custom OpenAI-compatible provider with AES-256-GCM encrypted API key.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
+* **Request Body:**
+  ```json
+  {
+    "name": "Local vLLM",
+    "slug": "local-vllm",
+    "base_url": "http://127.0.0.1:8000/v1",
+    "api_key": "sk-optional-key",
+    "default_model": "qwen3-coder-32b",
+    "is_default": false
+  }
+  ```
+* **Success Response (`201 Created`):**
+  ```json
+  {
+    "id": "550e8400-e29b-41d4-a716-446655440001",
+    "name": "Local vLLM",
+    "slug": "local-vllm",
+    "base_url": "http://127.0.0.1:8000/v1",
+    "has_api_key": true,
+    "default_model": "qwen3-coder-32b",
+    "is_default": false,
+    "created_at": "2026-12-14T10:15:00.000Z",
+    "updated_at": "2026-12-14T10:15:00.000Z"
+  }
+  ```
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `409 CONFLICT`, `500 INTERNAL_ERROR`.
+
+#### `PATCH /api/v1/providers/:id`
+* **Purpose:** Update provider URL, default model, default flag, or rotate its encrypted API key. Clear the former default and set the new default in the same transaction as specified in `docs/DATABASE.md` §5.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
+* **Request Body:**
+  ```json
+  { "api_key": "fw_new_secret_key", "is_default": true }
+  ```
+* **Success Response (`200 OK`):** Returns updated provider object (with `has_api_key: true`).
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND`, `409 CONFLICT`.
+
+#### `DELETE /api/v1/providers/:id`
+* **Purpose:** Soft-delete a provider (`deleted_at = now()`), clear active sessions' `provider_id` and retain historical runs. The original name and slug remain reserved.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Success Response (`200 OK`):**
+  ```json
+  { "deleted": true, "id": "550e8400-e29b-41d4-a716-446655440001" }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+
+---
+
+### 3.3 Workspaces Resource *(Maps to `workspaces`, `pull_requests` tables + PRD §2.2, §2.5)*
+
+#### `GET /api/v1/workspaces`
+* **Purpose:** List all cloned GitHub workspaces for the Top Workspace Bar and Left Sidebar.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Query Params:** `?q=&sort=updated_at&order=desc&limit=20&offset=0`
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "data": [
+      {
+        "id": "ws_mothership",
+        "name": "mother-ship-code",
+        "slug": "mother-ship-code",
+        "repo_url": "https://github.com/climin-ai/mother-ship-code",
+        "default_branch": "main",
+        "local_path": "/workspaces/mother-ship-code",
+        "has_github_pat": true,
+        "default_permission_mode": "workspace_jail",
+        "has_plan_md": true,
+        "created_at": "2026-12-14T09:05:00.000Z",
+        "updated_at": "2026-12-14T11:20:00.000Z"
+      }
+    ],
+    "pagination": { "total": 1, "limit": 20, "offset": 0, "has_more": false }
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `500 INTERNAL_ERROR`.
+
+#### `POST /api/v1/workspaces`
+* **Purpose:** Clone a GitHub repository onto the VPS SSD (`/workspaces/<slug>`) and detect `PLAN.md`.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
+* **Request Body:**
+  ```json
+  {
+    "repo_url": "https://github.com/climin-ai/mother-ship-code",
+    "github_pat": "ghp_optional_token",
+    "default_permission_mode": "workspace_jail"
+  }
+  ```
+* **Success Response (`201 Created`):** Returns the created workspace object.
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `409 CONFLICT` (slug exists, including soft-deleted workspaces), `429 RATE_LIMITED`, `502 UPSTREAM_ERROR` (git clone failed).
+
+#### `PATCH /api/v1/workspaces/:id`
+* **Purpose:** Add, rotate or remove a workspace PAT without recloning. Require an authenticated admin and a verified same-origin JSON request.
+* **Body:** `{"github_pat":"<new-token>"}` replaces the credential after encryption. Send `{"github_pat":null}` to remove it.
+* **Success:** `200 OK` with the updated workspace shape from the list endpoint, including only `has_github_pat` for the credential.
+* **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`.
+
+#### `DELETE /api/v1/workspaces/:id`
+* **Purpose:** Soft-delete the workspace and its active sessions in one transaction and optionally remove `/workspaces/<slug>` from VPS SSD (`?purge_files=true`). Retain history and reserve the slug and path even after purge.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Success Response (`200 OK`):**
+  ```json
+  { "deleted": true, "id": "ws_mothership", "files_purged": true }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+
+#### `GET /api/v1/workspaces/:id/files` *(Flagged: Reads VPS SSD directly)*
+* **Purpose:** Return the repository file tree and modified git status for the VPS Files Drawer.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Query Params:** `?path=&max_depth=3`
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "workspace_id": "ws_mothership",
+    "files": [
+      { "path": "PLAN.md", "type": "file", "git_status": "M" },
+      { "path": "apps/server/src/index.ts", "type": "file", "git_status": "clean" }
+    ]
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`.
+
+#### `GET /api/v1/workspaces/:id/plan` *(Flagged: Reads `PLAN.md` from VPS SSD)*
+* **Purpose:** Parse `PLAN.md` checkboxes and return the next unchecked slice for `/next` mode.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "has_plan_md": true,
+    "next_slice": {
+      "phase": "Phase 2: Core Agent Loop, 6 Sandboxed Tools & Streaming UI",
+      "title": "2.2 Sandboxed 6-Tool Engine & Unit Tests",
+      "verify_command": "pnpm --filter server test"
+    },
+    "completed_count": 5,
+    "total_count": 15
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+* The example assumes slices 1.1 through 2.1 have been completed. It illustrates parser output only.
+
+#### `GET /api/v1/workspaces/:id/diff` *(Flagged: Runs `git diff` on VPS SSD)*
+* **Purpose:** Preview changes against HEAD, including staged, unstaged and eligible new files. Exclude ignored new files and protected paths. The browser receives a unified diff and a per-file review list.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Query Params:** Omit `staged` for the combined PR preview. `?staged=true` and `?staged=false` are staged-only and unstaged-only inspection views. Only a complete combined review supplies a shippable `snapshot_id`.
+* **Review binding:** Compute `snapshot_id` from the workspace, HEAD, the complete reviewed file list with change types and the content hashes of all reviewed files, including lockfiles. Record deletions explicitly. Hash full content before any display filtering. Never derive the snapshot from the rendered diff.
+* **HTTP preview limit:** Auto-collapse known lockfiles such as `pnpm-lock.yaml`, `package-lock.json` and `Cargo.lock`. Set `collapsed: true` on each such entry, retain its path and counts, and omit its hunks from `diff`. Apply the 250 KB cap to the resulting preview. The 50 KB cap applies only to the LLM's `git_diff` tool.
+* **Shipping:** Intentional lockfile collapse leaves `truncated: false` and preserves the combined snapshot. If the remaining preview still exceeds 250 KB, report `truncated: true`, omit `snapshot_id` and require a smaller, complete review. Never silently drop files to make a review shippable.
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "workspace_id": "ws_mothership",
+    "branch": "main",
+    "files_changed": 2,
+    "additions": 24,
+    "deletions": 10,
+    "files": [
+      { "path": "apps/server/src/agent/tools/sandbox.ts", "status": "M", "additions": 21, "deletions": 8, "collapsed": false },
+      { "path": "pnpm-lock.yaml", "status": "M", "additions": 3, "deletions": 2, "collapsed": true }
+    ],
+    "snapshot_id": "<reviewed-snapshot>",
+    "truncated": false,
+    "diff": "diff --git a/apps/server/src/agent/tools/sandbox.ts b/apps/server/src/agent/tools/sandbox.ts\n..."
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
+
+#### `POST /api/v1/workspaces/:id/pr` *(Maps to `pull_requests` table)*
+* **Purpose:** Require the combined preview’s `snapshot_id`. Before staging, recheck HEAD, the complete file list and all content hashes, including collapsed lockfiles. Reject stale or incomplete reviews. For a valid snapshot, create a feature branch, stage and commit only the reviewed changes, push using the encrypted PAT, open the PR and log it in `pull_requests`.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
+* **Request Body:**
+  ```json
+  {
+    "session_id": "sess_init_01",
+    "snapshot_id": "<reviewed-snapshot>",
+    "branch_name": "feat/vps-sandbox-jail",
+    "commit_message": "feat: enforce canonical path-jail and 60s timeout",
+    "pr_title": "Enforce canonical path-jail and 60s timeout",
+    "pr_body": "Automated PR shipped via Mothership Code."
+  }
+  ```
+* **Success Response (`201 Created`):**
+  ```json
+  {
+    "id": "550e8400-e29b-41d4-a716-446655440002",
+    "workspace_id": "ws_mothership",
+    "branch_name": "feat/vps-sandbox-jail",
+    "commit_sha": "a1b2c3d",
+    "pr_number": 42,
+    "pr_url": "https://github.com/climin-ai/mother-ship-code/pull/42",
+    "status": "open",
+    "created_at": "2026-12-15T14:00:00.000Z"
+  }
+  ```
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION` (missing PAT), `404 NOT_FOUND`, `409 CONFLICT` (review outdated or incomplete), `429 RATE_LIMITED`, `502 UPSTREAM_ERROR`.
+
+#### `GET /api/v1/workspaces/:id/prs`
+* **Purpose:** List PRs recorded for this workspace in `pull_requests`. Use `idx_pull_requests_workspace` to fetch the newest records first by `created_at DESC`, with `id DESC` breaking ties.
+* **Auth Required:** Yes (`admin`).
+* **Query Params:** `?limit=20&offset=0` with a maximum limit of 100 (§1.4).
+* **Success Response (`200 OK`):** Return the workspace's records and pagination metadata, including an empty `data` array when no PRs exist.
+  ```json
+  {
+    "data": [
+      {
+        "id": "550e8400-e29b-41d4-a716-446655440002",
+        "workspace_id": "ws_mothership",
+        "pr_number": 42,
+        "title": "Enforce canonical path-jail and 60s timeout",
+        "pr_url": "https://github.com/climin-ai/mother-ship-code/pull/42",
+        "status": "open",
+        "created_at": "2026-12-15T14:00:00.000Z"
+      }
+    ],
+    "pagination": { "total": 1, "limit": 20, "offset": 0, "has_more": false }
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND` (missing or deleted workspace), `500 INTERNAL_ERROR`.
+
+---
+
+### 3.4 Sessions Resource *(Maps to `sessions`, `messages`, `runs`, `tool_calls` tables)*
+
+**Model selection for `POST /api/v1/sessions` and `PATCH /api/v1/sessions/:id`**
+
+1. On creation or a model or provider change, resolve the active provider. A missing or deleted provider returns `404 NOT_FOUND`.
+2. When creating a session or changing `provider_id` without an explicit `model_id`, use `provider.default_model`. For a PATCH that leaves the provider unchanged and omits the model, retain the existing model. Unrelated edits such as renaming a session do not require choosing a provider again.
+3. Trim the selected ID and require a non-empty string. An explicit blank, null or non-string value returns `400 VALIDATION_ERROR` and never triggers fallback.
+4. Validate built-in models against the applicable static preset catalog in `packages/shared/src/provider.schema.ts`. Reject incompatible IDs with `400 VALIDATION_ERROR`. Custom and BYOK endpoints accept any trimmed, non-empty ID. SQLite stores only the provider default. Save the resolved provider and model together.
+
+#### `GET /api/v1/sessions`
+* **Purpose:** List active chat sessions, filterable by `workspace_id` and search query `q` (Left Sidebar).
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Query Params:** `?workspace_id=ws_mothership&q=&sort=last_activity_at&order=desc&limit=20&offset=0`
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "data": [
+      {
+        "id": "sess_init_01",
+        "workspace_id": "ws_mothership",
+        "provider_id": "prov_fireworks",
+        "title": "vps-sandbox-audit",
+        "model_id": "accounts/fireworks/models/deepseek-v3p1",
+        "mode": "build",
+        "reasoning_effort": "max",
+        "permission_mode": "workspace_jail",
+        "total_tokens": 578785,
+        "total_cost_usd": 0.042,
+        "last_activity_at": "2026-12-14T11:30:00.000Z"
+      }
+    ],
+    "pagination": { "total": 1, "limit": 20, "offset": 0, "has_more": false }
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `500 INTERNAL_ERROR`.
+
+#### `POST /api/v1/sessions`
+* **Purpose:** Create a new chat session under a workspace (`New session` button). Apply §3.4 model selection. An omitted `model_id` uses `provider.default_model`.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
+* **Request Body:**
+  ```json
+  {
+    "workspace_id": "ws_mothership",
+    "provider_id": "prov_fireworks",
+    "title": "New session",
+    "model_id": "accounts/fireworks/models/deepseek-v3p1",
+    "mode": "build",
+    "reasoning_effort": "max",
+    "permission_mode": "workspace_jail"
+  }
+  ```
+* **Success Response (`201 Created`):** Returns the created session object.
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND` (workspace/provider not found).
+
+#### `GET /api/v1/sessions/:id`
+* **Purpose:** Fetch a single session along with its chronological `messages` and recent `runs` telemetry (Agent Canvas + Context Drawer).
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "session": { "id": "sess_init_01", "title": "vps-sandbox-audit", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "total_tokens": 578785, "total_cost_usd": 0.042, "cache_read_tokens": 4400 },
+    "messages": [
+      { "id": "550e8400-e29b-41d4-a716-446655440003", "role": "user", "content": "/next", "created_at": "2026-12-14T11:25:00.000Z" }
+    ],
+    "runs": [
+      { "id": "550e8400-e29b-41d4-a716-446655440004", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "status": "completed", "input_tokens": 12000, "output_tokens": 600, "cache_read_tokens": 2400, "context_tokens": 12600, "context_limit": 128000, "tokens_per_sec": 1284.5, "cost_usd": 0.014, "duration_ms": 2150 }
+    ]
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+* **Telemetry:** Include session-wide `cache_read_tokens` summed over runs, independent of recent-run pagination. The ring uses the latest completed run for the selected model and provider. Divide `context_tokens` by `context_limit`. Show missing usage or capacity as unavailable and never use cumulative session consumption for this ratio.
+
+#### `PATCH /api/v1/sessions/:id`
+* **Purpose:** Rename a session or update `mode`, `provider_id`, `model_id`, `reasoning_effort` or `permission_mode`. Apply §3.4 model selection. Changing `provider_id` alone selects the new provider's `default_model`.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
+* **Request Body:**
+  ```json
+  { "title": "fix-sandbox-timeout", "permission_mode": "read_only" }
+  ```
+* **Success Response (`200 OK`):** Returns updated session object.
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+
+#### `DELETE /api/v1/sessions/:id`
+* **Purpose:** Soft-delete a session (`deleted_at = now()`).
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Success Response (`200 OK`):**
+  ```json
+  { "deleted": true, "id": "sess_init_01" }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+
+#### `GET /api/v1/sessions/:id/export`
+* **Purpose:** Export the full session, messages, runs, and tool calls as a downloadable JSON file (`Export JSON` in Context Drawer).
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Cookie: mothership_session=<jwt>`
+* **Success Response (`200 OK`):** `Content-Disposition: attachment; filename="session-<id>.json"` with full JSON payload.
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+
+---
+
+### 3.5 Chat / Agent Execution Resource *(Maps to `messages`, `runs`, `tool_calls`, `sessions`)*
+
+#### `POST /api/v1/chat`
+* **Purpose:** Execute a streaming autonomous agent turn using `@ai-sdk/openai-compatible` and the 6 sandboxed tools. Persists messages, run metrics (`tok/s`, tokens, cost), and `tool_calls` to SQLite.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
+* **Messages:** Send `messages` as the `UIMessage[]` from `@ai-sdk/react`. Each item requires a string `id`, a `role` (`user`, `assistant` or `system`) and an array of typed `parts`. Text parts have `type: "text"` and a string `text`. Preserve supported non-text parts for replay.
+* **Validation:** `apps/server/src/agent/orchestrator.ts` validates incoming `UIMessage[]` and their parts. Reject malformed messages, including legacy `{ role, content }` entries, with `400 VALIDATION_ERROR` before streaming. Await `convertToModelMessages()` on the validated array, then pass the converted messages to `streamText()`.
+* **Request Body:**
+  ```json
+  {
+    "session_id": "sess_init_01",
+    "workspace_id": "ws_mothership",
+    "provider_id": "prov_fireworks",
+    "model_id": "accounts/fireworks/models/deepseek-v3p1",
+    "mode": "next",
+    "reasoning_effort": "max",
+    "permission_mode": "workspace_jail",
+    "context_chips": ["@PLAN.md", "#vps-security"],
+    "messages": [
+      {
+        "id": "turn-1",
+        "role": "user",
+        "parts": [{ "type": "text", "text": "/next Execute Slice 2.1 and run tests" }]
+      }
+    ]
+  }
+  ```
+* **Success Response (`200 OK` — Streaming):**
+  * **Headers:** `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `x-vercel-ai-ui-message-stream: v1`
+  * **Body:** Vercel AI SDK `UIMessage` stream chunks (text deltas, tool-call invocations for `list_files`/`read_file`/`write_file`/`search_code`/`run_command`/`git_diff`, tool results, approval requests (§3.6), and final usage/telemetry metadata).
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`, `429 RATE_LIMITED`, `502 UPSTREAM_ERROR`.
+
+### 3.6 Elevated tool approvals
+
+#### `POST /api/v1/runs/:id/approvals`
+* **Purpose:** Resolve one pending tool call. Require the authenticated initiating admin session and same-origin checks.
+* **Request:** When a call needs confirmation, the server pauses it and emits a `data-approval-request` stream part with `run_id`, `approval_id`, `tool_name`, `permission_mode`, the canonical target and a safe preview of the exact operation. The UI offers Approve and Reject. Send JSON `{"approval_id":"<one-time-id>","decision":"approve"}` or use `reject`.
+* **Enforcement:** Bind the decision to the session, run, workspace, mode, tool and validated arguments. Recheck the scope and protected paths before execution. Consume the decision once. Reject, expiry, cancellation or disconnect leaves the call unexecuted. Discard pending requests on run termination or restart.
+* **Success:** `200 OK` with `{"accepted":true}` acknowledges either decision. Rejection emits a `blocked` result on the original stream. The tool timeout begins only when execution starts.
+* **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`, `409 CONFLICT` (expired or already resolved), `429 RATE_LIMITED`.
+
+### 3.7 System endpoints
+
+#### `GET /api/v1/health`
+* **Purpose:** Application liveness for Docker healthchecks and the sidebar `Docker OK` badge. No SQLite query or host metadata.
+* **Auth Required:** No.
+* **Success Response (`200 OK`):** `{"status":"ok"}`. Show the badge only on a successful check.
+
+#### `GET /api/v1/system`
+* **Purpose:** Supply the top bar with the VPS hostname and SSD usage of the filesystem backing `WORKSPACES_DIR`. Read system metrics directly without SQLite.
+* **Auth Required:** Yes (`admin`).
+* **Success Response (`200 OK`):** Disk counts are integer bytes. The UI formats them for display.
+  ```json
+  {
+    "hostname": "vps-eu-1",
+    "ssd": { "used_bytes": 12400000000, "total_bytes": 40000000000 }
+  }
+  ```
+* **Error Responses:** `401 UNAUTHORIZED`, `500 INTERNAL_ERROR` (metrics unavailable).

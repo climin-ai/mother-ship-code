@@ -1,0 +1,239 @@
+# ARCHITECTURE.md — Mothership Code
+
+* **Product:** Mothership Code
+* **Repository:** [https://github.com/climin-ai/mother-ship-code](https://github.com/climin-ai/mother-ship-code)
+* **Source of Truth:** `PRD.md` & `DESIGN.md`
+* **Deployment Model:** Single-admin, self-hosted Linux VPS (Docker Compose + Caddy Auto-HTTPS)
+
+---
+
+## 1. Chosen Tech Stack
+
+Every tool is selected for high velocity, low VPS RAM overhead, and zero unnecessary glue code during the 7-day Buildathon.
+
+| Layer | Technology | One-Line Reason |
+| :--- | :--- | :--- |
+| **Monorepo** | `pnpm` Workspaces + TypeScript | Fast installs and shared Zod schemas between frontend and backend with zero duplication. |
+| **Frontend** | React + Vite + Tailwind CSS + shadcn/ui | Industry-standard SPA setup that maps directly to `DESIGN.md` tokens with fast HMR builds. |
+| **AI Streaming UI** | Vercel AI SDK (`@ai-sdk/react`) | Native `useChat()` hook handles streaming text, tool-call cards, and run aborting out of the box. |
+| **Backend** | Node.js 22 + Hono (TypeScript) | Ultralight web framework with native Web Standards `Request`/`Response` streaming for the AI SDK. |
+| **LLM Client** | `@ai-sdk/openai-compatible` | Single unified adapter for Fireworks Nexus, Climin AI Gateway, and any custom OpenAI-compatible API. |
+| **Database** | SQLite (`better-sqlite3`) | Zero external DB container, synchronous speed, and tiny RAM footprint on a 2–4 GB VPS. |
+| **Validation & Crypto** | Zod + Node.js `crypto` (AES-256-GCM) | Runtime schema validation for the 6 agent tools and built-in zero-dependency encryption for API keys/PATs. |
+| **Host Tools** | `git` CLI + `ripgrep` (`rg`) | Battle-tested native binaries for repo cloning, diffs, PR pushes, and millisecond code search. |
+| **Hosting & SSL** | Docker Compose + Caddy 2 (`caddy:2-alpine`) | One-command VPS deployment (`docker compose up -d`) with automatic Let's Encrypt HTTPS. |
+
+---
+
+## 2. Complete Folder & File Structure
+
+```text
+mother-ship-code/
+├── README.md                         # Quickstart, VPS deploy guide, and Buildathon overview
+├── AGENTS.md                         # AI coding assistant rulebook
+├── PRD.md                            # Product Requirements Document (source of truth)
+├── DESIGN.md                         # Strict solid-color UI Design System (source of truth)
+├── ARCHITECTURE.md                   # This system architecture specification
+├── PLAN.md                           # Slice-by-slice Buildathon execution roadmap (/next compatible)
+├── docker-compose.yml                # Caddy (auto-HTTPS) + Mothership app stack
+├── Dockerfile                        # Multi-stage Node 22 non-root image (with git & ripgrep)
+├── Caddyfile                         # Reverse proxy & TLS configuration
+├── .gitignore                        # Exclude local secrets and generated files
+├── .env.example                      # Required environment variables template
+├── package.json                      # Root scripts (dev, build, typecheck, test, lint)
+├── pnpm-workspace.yaml               # Workspace definition (packages/*, apps/*)
+├── tsconfig.base.json                # Shared strict TypeScript compiler options
+│
+├── docs/                             # Planned project & engineering documentation
+│   ├── PROJECT_OVERVIEW.md           # High-level vision, architecture summary, and roadmap
+│   ├── SETUP.md                      # Local dev setup and Linux VPS Docker deployment guide
+│   ├── HOSTING.md                    # VPS hosting options and deployment checklist
+│   ├── AUTH_SECURITY.md              # Single-admin JWT cookie auth and AES-256-GCM key encryption
+│   ├── SECURITY.md                   # VPS sandbox rules, path-jail, denylist, and container hardening
+│   ├── API.md                        # REST & streaming endpoint contracts (/api/v1/*)
+│   ├── DATABASE.md                   # SQLite schema (providers, workspaces, sessions, runs) & WAL setup
+│   ├── FEATURES.md                   # Detailed specs for /next mode, 6 tools, diff viewer, and PR shipper
+│   ├── INTEGRATIONS.md               # Fireworks Nexus, Climin AI Gateway, and GitHub PAT integrations
+│   ├── MCP.md                        # Optional developer tooling outside the v1 agent
+│   ├── TESTING.md                    # Unit, sandbox security, and end-to-end verification strategy
+│   ├── DEBUGGING.md                  # VPS log inspection, stream troubleshooting, and common fixes
+│   └── MARKETING.md                  # Startup Track positioning, demo script, and launch copy
+│
+├── packages/
+│   └── shared/                       # Shared types and Zod schemas (no runtime side effects)
+│       ├── package.json
+│       ├── tsconfig.json
+│       └── src/
+│           ├── index.ts              # Barrel exports
+│           ├── tools.schema.ts       # Zod schemas for the 6 agent tools
+│           ├── provider.schema.ts    # Static model catalogs for built-in presets, custom provider rules and effort levels
+│           ├── workspace.schema.ts   # Workspace, session, PLAN.md slice, and permission enums
+│           └── errors.schema.ts      # Standardized API error codes and response shapes
+│
+└── apps/
+    ├── server/                       # Hono API, AI agent loop, 6-tool sandbox, SQLite
+    │   ├── package.json
+    │   ├── tsconfig.json
+    │   └── src/
+    │       ├── index.ts              # Hono entry point, middleware, and static SPA serving
+    │       ├── config.ts             # Env var parsing and validation via Zod
+    │       ├── db/
+    │       │   ├── client.ts         # better-sqlite3 connection (WAL mode enabled)
+    │       │   ├── migrations.ts     # Idempotent CREATE TABLE startup migrations
+    │       │   └── queries.ts        # Prepared statements for workspaces, sessions, providers, runs
+    │       ├── auth/
+    │       │   ├── middleware.ts     # HTTP-only JWT cookie verification middleware
+    │       │   └── crypto.ts         # AES-256-GCM encrypt/decrypt for API keys and GitHub PATs
+    │       ├── routes/
+    │       │   ├── auth.routes.ts    # POST /api/v1/auth/login, POST /api/v1/auth/logout, GET /api/v1/auth/me
+    │       │   ├── system.routes.ts  # Public GET /api/v1/health and admin GET /api/v1/system
+    │       │   ├── workspaces.routes.ts # Clone, list, rotate PAT, delete repos, read PLAN.md, create PR, GET /api/v1/workspaces/:id/prs
+    │       │   ├── sessions.routes.ts   # CRUD for project chat sessions & JSON export
+    │       │   ├── providers.routes.ts  # Manage encrypted API keys & model presets
+    │       │   └── chat.routes.ts       # POST /api/v1/chat and POST /api/v1/runs/:id/approvals
+    │       ├── agent/
+    │       │   ├── orchestrator.ts   # UIMessage validation, convertToModelMessages(), streamText() and telemetry
+    │       │   ├── prompts.ts        # System prompt & /next PLAN.md slice injection
+    │       │   └── tools/
+    │       │       ├── sandbox.ts    # Canonical path-jail, permission checks, command denylist
+    │       │       ├── list-files.ts # Tool 1: list_files
+    │       │       ├── read-file.ts  # Tool 2: read_file (500-line / 50 KB cap)
+    │       │       ├── write-file.ts # Tool 3: write_file (blocks .git & .env)
+    │       │       ├── search-code.ts# Tool 4: search_code (ripgrep, 5s timeout, 50-hit cap)
+    │       │       ├── run-command.ts# Tool 5: run_command (60s timeout, 20 KB output cap)
+    │       │       └── git-diff.ts   # Tool 6: git_diff (read-only, 50 KB cap)
+    │       └── services/
+    │           ├── git.service.ts    # git clone, branch, commit, push, and GitHub PR API call
+    │           └── plan.service.ts   # PLAN.md checkbox parser for /next execution
+    │
+    └── web/                          # React + Vite + Tailwind + shadcn/ui SPA
+        ├── package.json
+        ├── tsconfig.json
+        ├── vite.config.ts            # Vite build + HTTPS /api/v1 dev proxy to Hono
+        ├── tailwind.config.ts        # Locked DESIGN.md tokens
+        ├── index.html                # Dark class default, no external font links
+        └── src/
+            ├── main.tsx              # React root, local @fontsource/inter and @fontsource/jetbrains-mono imports
+            ├── App.tsx               # Auth gate (/login vs /)
+            ├── index.css             # CSS custom properties from DESIGN.md (Dark & Light)
+            ├── lib/
+            │   ├── api.ts            # Typed fetch wrapper with credentials & error normalization
+            │   └── utils.ts          # cn() class merger and formatters (tokens, cost, tok/s)
+            ├── store/
+            │   └── workspace-store.tsx # Lightweight React Context for active tabs, drawers, modals
+            ├── pages/
+            │   ├── LoginPage.tsx     # Single-admin password login screen
+            │   └── WorkspacePage.tsx # 5-zone OpenCode-inspired main workspace shell
+            └── components/
+                ├── ui/               # shadcn/ui primitives styled strictly to DESIGN.md
+                ├── layout/
+                │   ├── TopWorkspaceBar.tsx   # Horizontal repo tabs, + Clone Repo, tok/s pill
+                │   ├── LeftSidebar.tsx       # Search, Automations/PLAN.md, VPS projects & sessions
+                │   └── WorkspaceSubHeader.tsx# Breadcrumb, ... menu, Context Ring, Extensions, Files
+                ├── canvas/
+                │   ├── AgentFeed.tsx         # Full-width centered streaming execution feed
+                │   ├── ToolCallCard.tsx      # Read/Search pills, collapsible Shell & Edit File cards
+                │   └── DiffViewerCard.tsx    # Collapsible Changed files + unified diff + Open PR
+                ├── composer/
+                │   ├── FloatingComposer.tsx  # Context chips, prompt textarea, bottom toolbar
+                │   └── PermissionSelector.tsx# 4-tier VPS SSD permission popover
+                ├── drawers/
+                │   ├── ContextDrawer.tsx     # Telemetry grid, raw message log, Export JSON
+                │   └── VpsFilesDrawer.tsx    # Changed VPS files + PLAN.md /next trigger
+                └── modals/
+                    ├── ModelProviderModal.tsx# Searchable providers/models + Reasoning Effort
+                    └── CloneRepoModal.tsx    # GitHub URL + optional encrypted PAT clone modal
+```
+
+Bundle `@fontsource/inter` and `@fontsource/jetbrains-mono` in `apps/web` through imports in `apps/web/src/main.tsx`. Serve the compiled fonts from the application origin under `default-src 'self'`.
+
+`system.routes.ts` provides public liveness for Docker healthchecks and the sidebar badge. The authenticated system response supplies the VPS hostname and workspace disk usage for the top bar. Neither route queries SQLite.
+
+---
+
+## 3. Data Flow
+
+### 3.1 Authentication & Workspace Clone Flow
+1. **Browser → Caddy → Hono (`POST /api/v1/auth/login`):** Admin submits password; Hono verifies against `MOTHERSHIP_ADMIN_PASSWORD` and sets an `HttpOnly`, `Secure`, `SameSite=Strict` JWT cookie.
+2. **Browser → Hono (`POST /api/v1/workspaces`):** User submits a GitHub URL (and optional PAT).
+3. **Hono → SQLite + VPS SSD:** Hono encrypts the PAT with `MOTHERSHIP_ENCRYPTION_KEY` (AES-256-GCM), stores the workspace record in SQLite, and runs `git clone` into `${WORKSPACES_DIR}/<slug>`.
+
+### 3.2 Streaming Agent Execution Flow (`POST /api/v1/chat`)
+```text
+[ Browser (@ai-sdk/react useChat) ]
+        │  1. POST /api/v1/chat { session_id, workspace_id, provider_id, model_id, mode, reasoning_effort, permission_mode, context_chips, messages: UIMessage[] }
+        ▼
+[ Hono Server (apps/server) ]
+        │  2. Validate the session and workspace, resolve the selected provider and enforce the authorized permission scope
+        │  3. Validate UIMessage[], await convertToModelMessages(), then call streamText() via @ai-sdk/openai-compatible
+        ▼
+[ Third-Party LLM API ] ◄──► [ 6 Sandboxed Tools on VPS SSD (/workspaces/<slug>) ]
+        │  4. Stream text deltas, reasoning, tool calls, tool results, and token usage
+        ▼
+[ Hono Server ] ──► Persists completed turn, token counts, and tok/s to SQLite
+        │  5. Streams UIMessage chunks over HTTP back to browser
+        ▼
+[ Browser ] ──► Renders live ToolCallCards, updates Context Ring & tok/s pill, refreshes git diff
+```
+
+`@ai-sdk/react` sends `messages` as `UIMessage[]`. Each entry has an `id`, a `role` and typed `parts`, for example `{"id":"turn-1","role":"user","parts":[{"type":"text","text":"Review this change"}]}`. In `apps/server/src/agent/orchestrator.ts`, validate the incoming messages and parts, reject malformed input with `400 VALIDATION_ERROR`, then await `convertToModelMessages()` before passing the converted array to `streamText()`. Keep the original parts for replay.
+
+Use snake_case for application fields around the SDK messages and map to camelCase inside TypeScript. Keep the tool argument names from `PRD.md` §4 unchanged. The server resolves workspace IDs to stored slugs. Before any operation that requires confirmation, pause and request the decision defined in `docs/API.md` §3.6. The permission selector alone cannot grant access.
+
+### 3.3 Diff & Pull Request Flow
+1. **Browser → Hono (`GET /api/v1/workspaces/:id/diff`):** Previews staged, unstaged and eligible new files inside `/workspaces/<slug>` against HEAD and returns unified hunks for the inline `DiffViewerCard`. The HTTP preview is capped at 250 KB. Collapse `pnpm-lock.yaml`, `package-lock.json`, `Cargo.lock` and other known lockfiles before measuring the preview. Keep their entries and counts visible. Build `snapshot_id` from the workspace, HEAD, complete reviewed file list and full content hashes before collapsing any hunks. The 50 KB `git_diff` limit applies only to the LLM tool.
+2. **Browser → Hono (`POST /api/v1/workspaces/:id/pr`):** Revalidates every path and hash, including collapsed lockfiles, rejects stale or incomplete reviews with `409 CONFLICT`, then creates a feature branch, stages and commits only that snapshot, pushes using the decrypted GitHub PAT, and calls the GitHub REST API (`POST /repos/{owner}/{repo}/pulls`) to return the live PR URL.
+3. **PR history (`GET /api/v1/workspaces/:id/prs`):** Return a paginated list from `pull_requests` using `idx_pull_requests_workspace`, newest first.
+
+---
+
+## 4. State Management & Error-Handling Strategy
+
+### 4.1 Frontend State Management (Keep It Simple)
+Avoid Redux or heavy global state libraries. Split state cleanly into three buckets:
+* **Streaming Chat State:** Owned entirely by `@ai-sdk/react`'s `useChat()` hook (messages, tool-call statuses, `status: 'streaming' | 'ready' | 'error'`, and `stop()`).
+* **UI Shell State:** A single lightweight React Context (`workspace-store.tsx`) managing open horizontal workspace tabs, active `workspaceId`/`sessionId`, sidebar collapse, active slide-over drawer (`context` | `files` | `null`), selected provider/model/effort, and VPS permission mode.
+* **Server Data:** Simple typed `fetch` helpers in `apps/web/src/lib/api.ts` with local React state (workspaces list, sessions list, `PLAN.md` slices, git diff).
+
+### 4.2 Error-Handling Strategy
+* **Standardized API Errors:** Every Hono error returns a consistent JSON payload validated by `errors.schema.ts`:
+  ```json
+  { "error": { "code": "SANDBOX_VIOLATION", "message": "Path escapes /workspaces/mother-ship-code" } }
+  ```
+* **Tool-Level Resilience:** If a shell command exits non-zero, times out (60s), or hits the denylist, the tool **does not crash the HTTP stream**—it returns the structured error string back to the LLM so the agent can self-correct and renders an `EXIT 1` crimson badge in the UI.
+* **Stream & Auth Recovery:** `401 Unauthorized` redirects cleanly to `/login`. Mid-stream network or rate-limit errors display a solid crimson toast (`role="alert"`) and preserve the user's prompt in the composer for instant retry.
+
+---
+
+## 5. Naming Conventions, Code Style & Environment Variables
+
+### 5.1 Naming Conventions & Code Style
+* **Files:** `kebab-case.ts` for backend modules, services, and schemas (`run-command.ts`, `git.service.ts`); `PascalCase.tsx` for React components (`FloatingComposer.tsx`).
+* **Symbols:** `camelCase` for variables/functions, `PascalCase` for types/interfaces/components, `UPPER_SNAKE_CASE` for constants and env vars, `snake_case` for SQLite columns and the 6 agent tool names (`list_files`, `run_command`).
+* **Formatting & Linting:** Strict TypeScript (`"strict": true`, no `any`), Prettier (2-space indent, single quotes, semicolons), and ESLint.
+
+### 5.2 Environment Variables (`.env`)
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `MOTHERSHIP_DOMAIN` | Yes (VPS) | `localhost` | Public domain for Caddy Auto-HTTPS (e.g., `mothership.zvirox.in`). |
+| `MOTHERSHIP_ADMIN_PASSWORD` | Yes | — | Admin login password (hashed/compared via timing-safe check). |
+| `MOTHERSHIP_ENCRYPTION_KEY` | Yes | — | 32 random bytes encoded as 64 hex characters used for AES-256-GCM encryption of API keys & PATs. |
+| `MOTHERSHIP_JWT_SECRET` | Yes | — | Independent 32 random bytes encoded as 64 hex characters for signing HTTP-only admin session cookies. |
+| `PORT` | No | `3000` | Internal Hono server port inside the Docker container. |
+| `DATA_DIR` | No | `/app/data` | Directory for the SQLite database file (`mothership.db`). |
+| `WORKSPACES_DIR` | No | `/workspaces` | Root directory for isolated cloned GitHub repositories. |
+| `DEFAULT_PROVIDER_URL` | No | `https://api.fireworks.ai/inference/v1` | Default OpenAI-compatible base URL. |
+| `DEFAULT_MODEL` | No | `accounts/fireworks/models/deepseek-v3p1` | Default model ID preselected on first boot. |
+
+Generate the two keys separately and decode each from hex before use. Validate the domain for VPS deployment and require the three secrets at server startup. Use the configured directories consistently in volume targets, sandbox checks and SQLite paths. Only the first boot uses the provider defaults. Existing provider settings survive restarts.
+
+For local development, serve Vite on `https://localhost:5173` with a trusted local certificate. Proxy `/api/v1` to the loopback Hono listener on `PORT`. Keep `Secure` enabled on the session cookie. For Compose verification, use `https://localhost` through Caddy.
+
+---
+
+## 6. Scalability & Performance Notes
+
+* **Low VPS Footprint:** Running Node 22 + SQLite in a single container keeps idle memory under ~120 MB, leaving maximum RAM for cloned repos running `pnpm build`, `cargo test`, or `pytest` on a $5–$10/mo VPS (2 vCPU, 4–8 GB RAM).
+* **SQLite WAL Mode:** Enable `PRAGMA journal_mode = WAL;` and `PRAGMA busy_timeout = 5000;` on startup so concurrent session reads and streaming run writes never lock.
+* **Context & Memory Protection:** Hard caps on `read_file` (500 lines / 50 KB), `search_code` (50 matches, 5s timeout), `run_command` (20 KB stdout/stderr, 60s timeout), and `git_diff` (50 KB) prevent runaway processes or massive lockfiles from OOM-killing the VPS or blowing up the LLM context window.
+* **Single-Origin Serving:** In production, Hono serves the compiled Vite static bundle directly from `apps/web/dist` behind Caddy—eliminating CORS overhead and keeping latency minimal for 1,200+ tok/s Fireworks Nexus streams.
