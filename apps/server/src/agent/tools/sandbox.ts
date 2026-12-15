@@ -215,8 +215,14 @@ const DESTRUCTIVE_COMMAND_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: str
 const MUTATING_SHELL_PATTERN =
   /(\brm\b|\bmv\b|\bcp\b|\btee\b|\bsed\s+-i|\btruncate\b|\bchmod\b|\bchown\b|\bln\b|\bmkdir\b|\btouch\b|\bdd\b|>>?|\bgit\s+(checkout|reset|clean|rm)\b)/i;
 
-/** Shell verbs whose arguments name a filesystem target. */
-const TARGETED_SHELL_VERBS = /\b(rm|mv|chmod|chown)\b/i;
+/**
+ * Shell verbs whose arguments name a filesystem target.
+ *
+ * `cp` and `tee` write just as effectively as `mv`, and `dd of=` does too; they
+ * were left out of the first pass, so a command could still write into a sibling
+ * workspace or the data volume without being a delete.
+ */
+const TARGETED_SHELL_VERBS = /\b(rm|mv|cp|tee|chmod|chown|touch|mkdir|ln|dd|truncate)\b/i;
 
 /**
  * B3: the paths a shell write must never reach.
@@ -251,7 +257,9 @@ function forbiddenTarget(target: string, ctx: SandboxContext): string | null {
  */
 function shellTargets(command: string): string[] {
   const tokens: string[] = [];
-  const pattern = /"([^"]*)"|'([^']*)'|([^\s;&|]+)/g;
+  // The bare-token group must exclude quotes, or `of="/x"` is captured as one
+  // token and the quoted path never gets checked.
+  const pattern = /"([^"]*)"|'([^']*)'|([^\s;&|"']+)/g;
 
   for (const match of command.matchAll(pattern)) {
     const token = match[1] ?? match[2] ?? match[3] ?? '';

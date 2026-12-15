@@ -1,5 +1,10 @@
 import { execFile } from 'node:child_process';
-import { TOOL_LIMITS, searchCodeArgsSchema, type ToolResult } from '@mothership/shared';
+import {
+  TOOL_LIMITS,
+  isProtectedPathSegment,
+  searchCodeArgsSchema,
+  type ToolResult,
+} from '@mothership/shared';
 import { resolveSandboxPath, type SandboxContext } from './sandbox.js';
 
 /**
@@ -7,6 +12,10 @@ import { resolveSandboxPath, type SandboxContext } from './sandbox.js';
  *
  * ripgrep with a hard 5s timeout and a 50-match cap (PRD.md §4). Arguments are
  * passed as an array, never a shell string, so a query can never be executed.
+ *
+ * `--hidden` is deliberate (dotfiles are part of a repo), which is exactly why
+ * `.env` has to be excluded explicitly: otherwise a search returns the secret
+ * that `read_file` refuses to open.
  */
 export async function executeSearchCode(
   ctx: SandboxContext,
@@ -57,7 +66,21 @@ export async function executeSearchCode(
     child.on('error', reject);
   });
 
-  const lines = result.stdout.split('\n').filter((line) => line.trim().length > 0);
+  /**
+   * F1: read_file refuses `.env`, so a search must not hand its contents back.
+   * ripgrep's own globs cannot express "everything except .env, but keep
+   * .env.example" — a positive glob narrows the search — so the result lines are
+   * filtered with the same rule the file tools use.
+   */
+  const isProtectedLine = (line: string): boolean => {
+    const filePath = line.slice(0, line.indexOf(':'));
+    return filePath.split('/').some((segment) => isProtectedPathSegment(segment));
+  };
+
+  const lines = result.stdout
+    .split('\n')
+    .filter((line) => line.trim().length > 0)
+    .filter((line) => !isProtectedLine(line));
   const matches = lines.slice(0, TOOL_LIMITS.SEARCH_CODE_MAX_MATCHES);
   const truncated = lines.length > TOOL_LIMITS.SEARCH_CODE_MAX_MATCHES || result.timedOut;
 

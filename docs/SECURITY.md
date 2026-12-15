@@ -33,12 +33,13 @@ repository you did not write.
 
 | Control | Where | What it stops |
 | :--- | :--- | :--- |
-| **Canonical path-jail** | `agent/tools/sandbox.ts` | `..` traversal, absolute paths outside the workspace, symlink escapes, null bytes; every tool resolves through one function |
-| **Protected paths** | `packages/shared/tools.schema.ts` | reads and writes of `.git` and `.env`; `.env.example` / `.env.sample` stay usable |
-| **Data-volume guard** | `checkCommand` | `rm -rf /app/data`, `rm -rf /workspaces/*`, `rm -rf --no-preserve-root /`, deleting a sibling workspace |
+| **Canonical path-jail** | `agent/tools/sandbox.ts`, `git.service.ts` | `..` traversal, absolute paths outside the workspace, null bytes, and symlinks that resolve outside the jail (`realpath` is checked for the target and its parent); every tool and the files drawer resolve through these |
+| **Protected paths** | `packages/shared/tools.schema.ts` | reads, writes **and search hits** for `.git` and `.env` — `search_code` filters its own output with the same rule, so a search cannot return what `read_file` refuses; `.env.example` / `.env.sample` stay usable |
+| **Data-volume guard** | `checkCommand` | `rm -rf /app/data`, `rm -rf /workspaces/*`, `rm -rf --no-preserve-root /`, and writes (not only deletes) into a sibling workspace or the data directory through `rm`, `mv`, `cp`, `tee`, `dd`, `ln`, `chmod`, `chown`, `touch`, `mkdir`, `truncate` |
 | **Non-root, read-only rootfs** | `Dockerfile`, `docker-compose.yml` | privilege escalation, writes to the image, `cap_drop: [ALL]`, `no-new-privileges` |
 | **Secrets never inherited** | `shell-env.ts`, `config.ts` | the encryption key, JWT secret and admin password are deleted from `process.env` after boot; children get an allowlist plus package caches only |
-| **Encryption at rest** | `services/crypto.service.ts` | provider keys and GitHub PATs are AES-256-GCM with a per-record IV; `GET` returns `has_api_key` booleans, never the value |
+| **Provider URL scheme** | `packages/shared/provider.schema.ts` | `base_url` must be http(s): the server sends the stored key there, so `file:`, `gopher:` and `data:` are refused |
+| **Encryption at rest** | `auth/crypto.ts` | provider keys and GitHub PATs are AES-256-GCM with a per-record IV; `GET` returns `has_api_key` booleans, never the value |
 | **Output and time caps** | `TOOL_LIMITS` | a single call cannot flood the context window or hold the VPS: 500 lines / 50 KB read, 50 hits / 5 s search, 20 KB output, operator-set shell timeout (default 60 s, max 600 s) |
 | **Process-tree kill** | `run-command.ts` | a timeout or Stop kills the whole group, so `sleep 31337` does not survive the shell |
 | **Audit trail** | `runs`, `tool_calls`, `messages`, `pull_requests` | every call is a row with exit code, duration and output preview; a tool call cannot stay `running` after its run ends |

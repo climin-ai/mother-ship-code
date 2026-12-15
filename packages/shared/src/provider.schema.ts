@@ -86,6 +86,20 @@ export function getContextLimit(slug: string, modelId: string): number | undefin
   return catalog?.find((entry) => entry.id === modelId.trim())?.contextLimit;
 }
 
+/**
+ * F2: the server POSTs to this URL with the stored API key attached, so the
+ * scheme must be one the HTTP client speaks. `file:`, `gopher:` and `data:` were
+ * accepted by `z.url()` and turned that request into a local read or a different
+ * protocol. Loopback is allowed: a self-hosted gateway is a normal deployment.
+ */
+export const providerBaseUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine((value) => /^https?:\/\//i.test(value), {
+    message: 'base_url must be an http(s) URL',
+  });
+
 export const providerCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -95,7 +109,7 @@ export const providerCreateSchema = z
       .min(1)
       .max(60)
       .regex(/^[a-z0-9-]+$/, 'slug must match ^[a-z0-9-]+$'),
-    base_url: z.string().trim().url(),
+    base_url: providerBaseUrlSchema,
     api_key: z.string().trim().min(1).optional(),
     default_model: z.string().trim().min(1),
     is_default: z.boolean().optional(),
@@ -105,7 +119,7 @@ export const providerCreateSchema = z
 export const providerUpdateSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
-    base_url: z.string().trim().url().optional(),
+    base_url: providerBaseUrlSchema.optional(),
     api_key: z.string().trim().min(1).nullable().optional(),
     default_model: z.string().trim().min(1).optional(),
     is_default: z.boolean().optional(),

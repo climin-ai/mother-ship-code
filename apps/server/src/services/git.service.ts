@@ -116,13 +116,41 @@ function authConfigArgs(githubPat?: string | null): string[] {
 /**
  * Canonical path-jail for workspace filesystem access. A workspace root must sit
  * strictly inside WORKSPACES_DIR and may never be the root itself.
+ *
+ * F3: comparing strings is not enough. A symlink created inside a workspace
+ * (`ln -s /etc link`) is textually inside the jail while resolving anywhere on
+ * the box; the files drawer listed the app's own `mothership.db` that way. The
+ * resolved path is checked whenever it exists, and its parent when it does not,
+ * so a clone target that does not exist yet still passes.
  */
 export function assertInsideWorkspaces(target: string): string {
   const root = path.resolve(config.workspacesDir);
   const resolved = path.resolve(target);
 
-  if (resolved === root || !resolved.startsWith(root + path.sep)) {
+  const escapes = (candidate: string, base: string): boolean =>
+    candidate === base || !candidate.startsWith(base + path.sep);
+
+  if (escapes(resolved, root)) {
     throw new ApiError('SANDBOX_VIOLATION', `Path escapes ${root}`, { path: resolved });
+  }
+
+  const realRoot = fs.existsSync(root) ? fs.realpathSync(root) : root;
+  let real = resolved;
+
+  try {
+    real = fs.realpathSync(resolved);
+  } catch {
+    try {
+      real = path.join(fs.realpathSync(path.dirname(resolved)), path.basename(resolved));
+    } catch {
+      real = resolved;
+    }
+  }
+
+  if (escapes(real, realRoot)) {
+    throw new ApiError('SANDBOX_VIOLATION', `Path escapes ${realRoot} through a symlink`, {
+      path: real,
+    });
   }
 
   return resolved;

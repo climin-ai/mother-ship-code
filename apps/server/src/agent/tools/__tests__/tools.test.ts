@@ -29,7 +29,7 @@ beforeAll(async () => {
   await fs.mkdir(path.join(workspaceRoot, 'node_modules', 'dep'), { recursive: true });
 
   await fs.writeFile(path.join(workspaceRoot, 'src', 'index.ts'), 'export const answer = 42;\n');
-  await fs.writeFile(path.join(workspaceRoot, '.env'), 'SECRET=1\n');
+  await fs.writeFile(path.join(workspaceRoot, '.env'), 'SECRET=1\nLEAKED_TOKEN=abc123\n');
   await fs.writeFile(path.join(workspaceRoot, '.env.example'), 'SECRET=\n');
   await fs.writeFile(path.join(workspaceRoot, '.git', 'config'), '[core]\n');
   await fs.writeFile(path.join(workspaceRoot, 'node_modules', 'dep', 'index.js'), 'x\n');
@@ -143,7 +143,7 @@ describe('write_file', () => {
     expect(result.blocked).toBe('sandbox_violation');
 
     const original = await fs.readFile(path.join(workspaceRoot, '.env'), 'utf8');
-    expect(original).toBe('SECRET=1\n');
+    expect(original).toContain('SECRET=1');
   });
 
   it('refuses to write into .git', async () => {
@@ -171,6 +171,23 @@ describe('write_file', () => {
     });
     expect(result.ok).toBe(false);
     expect(result.blocked).toBe('sandbox_violation');
+  });
+});
+
+describe('search_code — protected paths (F1)', () => {
+  it('does not return .env contents', async () => {
+    // read_file refuses .env; a search that returns it defeats that control and
+    // puts the secret in the model context and the tool_calls preview.
+    const result = await runTool('search_code', ctx(), { query: 'LEAKED_TOKEN' });
+
+    expect(result.output).not.toContain('abc123');
+    expect(result.output).not.toContain('.env:');
+  });
+
+  it('still searches .env.example', async () => {
+    const result = await runTool('search_code', ctx(), { query: 'SECRET=' });
+
+    expect(result.output).toContain('.env.example');
   });
 });
 

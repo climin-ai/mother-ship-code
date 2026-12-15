@@ -245,6 +245,19 @@ describe('checkCommand — shell targets (B3)', () => {
     );
   });
 
+  it('blocks a copy into a sibling workspace or the data volume', () => {
+    const active = path.join(config.workspacesDir, 'alpha');
+    const sibling = path.join(config.workspacesDir, 'beta');
+    const ctx = ctxFor(active);
+
+    expect(checkCommand(`cp payload.txt "${sibling}/payload.txt"`, ctx).ok).toBe(false);
+  });
+
+  it('still allows ordinary copies inside the workspace', () => {
+    expect(checkCommand('cp a.txt b.txt', ctxFor(workspaceRoot)).ok).toBe(true);
+    expect(checkCommand('mkdir -p src/nested', ctxFor(workspaceRoot)).ok).toBe(true);
+  });
+
   it('still allows moving and chmod inside the workspace', () => {
     expect(checkCommand('mv src/a.ts src/b.ts', ctxFor(workspaceRoot)).ok).toBe(true);
     expect(checkCommand('chmod 644 src/a.ts', ctxFor(workspaceRoot)).ok).toBe(true);
