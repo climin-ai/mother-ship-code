@@ -90,6 +90,13 @@ the reasoning-effort case fail with `expected undefined to be 'low'`.
 Fixture: a local bare git repository is cloned into a temporary `WORKSPACES_DIR`,
 and the workspace row is inserted through `insertWorkspace` — no GitHub, no PAT.
 
+### Shell-dependent tests opt in explicitly (D2.1)
+
+`RUN_COMMAND_ENABLED` defaults to `false`, so the unit suite and the end-to-end suite set it to
+`true` in their own environment (`vitest.config.ts` and the top of `e2e.agent.test.ts`). That is a
+deliberate opt-in inside isolated fixtures, not a weakening of the default. Tests that assert the
+disabled behaviour flip `config.runCommandEnabled` at runtime and restore it afterwards.
+
 ## 4. Known gaps — stated, not hidden
 
 | Gap | Why | Mitigation |

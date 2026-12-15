@@ -534,12 +534,13 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Success Response (`200 OK`):** `{"status":"ok"}`. Show the badge only on a successful check.
 
 #### `GET /api/v1/system`
-* **Purpose:** Supply the top bar with the VPS hostname and SSD usage of the filesystem backing `WORKSPACES_DIR`. Read system metrics directly without SQLite.
+* **Purpose:** Supply the top bar with the VPS hostname, SSD usage of the filesystem backing `WORKSPACES_DIR`, and the deployment's shell-execution capability. Read system metrics directly without SQLite. `run_command_enabled` (D2.1) is a safe boolean derived from deployment policy; it exposes no configuration or secrets, and the client must treat it as read-only information.
 * **Auth Required:** Yes (`admin`).
 * **Success Response (`200 OK`):** Disk counts are integer bytes. The UI formats them for display.
   ```json
   {
     "hostname": "vps-eu-1",
+    "run_command_enabled": false,
     "ssd": { "used_bytes": 12400000000, "total_bytes": 40000000000 }
   }
   ```

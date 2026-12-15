@@ -107,6 +107,8 @@ export interface CreateSessionInput {
 
 export interface SystemInfo {
   hostname: string;
+  /** D2.1: false when the deployment has disabled agent shell execution. */
+  run_command_enabled: boolean;
   ssd: { used_bytes: number; total_bytes: number };
 }
 

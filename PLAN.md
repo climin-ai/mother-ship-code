@@ -172,9 +172,16 @@
   * Files: `docs/SECURITY.md`, `docs/AUTH_SECURITY.md`, `VERIFICATION.md`
   * **Verify:** `pnpm --filter @mothership/server test:e2e`
 
+- [x] **D2.1 Enforce deployment-level shell execution restrictions**
+  * Priority: Critical — Release blocker
+  * Build: Add an operator-controlled, server-enforced restriction for `run_command`. Shell execution is disabled by default and prohibited on the Buildathon production deployment. Preserve the six tools, permission modes, approval contracts and tool limits; support explicitly enabled isolated development environments; show the unavailable capability honestly in the UI and the agent context.
+  * Depends on: D2
+  * Verify: automated configuration, unit, integration and release container tests.
+  * **Verify:** `pnpm --filter @mothership/server test:e2e`
+
 - [ ] **D3 Document safe native dependency approval**
   * Priority: Medium
-  * Build: The command runner has no interactive stdin, so pnpm's interactive build approval cannot work through it. Document the pnpm 12 `allowBuilds` convention, require operator approval for dependency build scripts, and explain failed native installs in the agent response.
+  * Build: The command runner has no interactive stdin, so pnpm's interactive build approval cannot work through it. Document the pnpm 12 `allowBuilds` convention, require operator approval for dependency build scripts, and explain failed native installs in the agent response. This applies to explicitly enabled controlled development and test environments; the deployed instance has shell execution disabled by D2.1.
   * Files: `docs/TESTING.md`, `apps/server/src/agent/prompts.ts`, `pnpm-workspace.yaml`
   * **Verify:** `pnpm --filter @mothership/server test`
 
@@ -292,10 +299,12 @@
   * Files: VPS `.env` (not committed), `docs/SETUP.md`, `docs/DEBUGGING.md`
   * **Verify:** `docker compose up -d`
   * Manual acceptance: incognito sign-in, `/next` on a preloaded repository, streaming speed, HTTPS stability, live diff review, and a real `Commit & Open PR` whose pushed commit matches the preview and whose `pull_requests` row is recorded.
+  * D2.1 acceptance: the deployed instance reports command execution disabled, a `run_command` request is refused without starting a process, application data stays out of reach through the disabled tool, the file tools and `/next` still work, elevated modes stay unavailable, and the operator has read the residual limitations.
+  * Standing restrictions: trusted demonstration repositories only; disposable data; no production credentials; repository-scoped short-lived GitHub credentials; provider spending limits and rotation; no elevated filesystem access; prefer read-only walkthroughs.
 
 - [ ] **R3 Record the demo and submit on HackerSquad (was 6.2)**
   * Priority: Critical
-  * Build: Record the 90-second demo on the live VPS — clone, attach a plan and a screenshot, `/next`, live tools, diff review, a real pull request and an appearance switch — then submit on the HackerSquad Startup Track.
+  * Build: Record the 90-second demo on the live VPS — clone, attach a plan and a screenshot (once Phase F lands), `/next`, the supported file tools, diff review, a real pull request and an appearance switch (once Phase E lands) — then submit on the HackerSquad Startup Track. The demo must be truthful: the deployed instance does not execute shell commands, so never imply that it ran tests or arbitrary commands. If a development-only shell run is shown, label the environment.
   * Files: `docs/MARKETING.md`
   * **Verify:** `pnpm test`
   * Manual acceptance: video, live URL and submission confirmed before Mon, Dec 21, 2026 at 07:59 UTC (1:29 PM IST).

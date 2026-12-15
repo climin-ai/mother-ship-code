@@ -594,3 +594,118 @@ and must be resolved or explicitly accepted with the §4.1 restrictions before `
 
 D2 remains complete: its objective was verification and documentation, both of which are done. The
 gate it raised is now an approved deployment restriction with its own task.
+
+---
+
+## 13. D2.1 — Deployment-level shell restriction (15 Dec 2026)
+
+* **Task:** D2.1 — Enforce deployment-level shell execution restrictions.
+* **Decision:** the D2 gate was triggered; the owner approved **Option 2 + Option 1** (see
+  `docs/SECURITY.md` §4.2).
+
+### Specification amendments
+
+`PRD.md` §4, `ARCHITECTURE.md` §5.2, `docs/AUTH_SECURITY.md` §3, `docs/HOSTING.md`,
+`docs/FEATURES.md` (Feature 4), `docs/API.md` §3.7, `docs/TESTING.md`, `README.md` and
+`.env.example` now document the contract: `RUN_COMMAND_ENABLED` is a strict boolean string, defaults
+to `false`, is refused in production, and outranks every permission mode. `docker-compose.yml` pins
+it to `false`.
+
+### Implementation
+
+- **Configuration** (`config.ts`): `z.enum(['true','false']).default('false')` — only the two
+  literals are accepted, so `"false"`, `"0"`, `""` or a typo can never read as enabled. `NODE_ENV`
+  `production` with `true` throws during validation, so the instance does not boot.
+- **Enforcement** (`sandbox.ts` → `tools/index.ts` and `orchestrator.ts`): `deploymentBlockedReason`
+  is checked **before** the permission matrix and **before** any approval request. A blocked call
+  returns the existing `blocked: 'sandbox_violation'` result, is audited as `blocked`, and never
+  reaches `spawn`.
+- **Agent awareness** (`prompts.ts`): the tool contract swaps the `run_command` line for an
+  UNAVAILABLE line and adds rules — no attempts, no claims of having run anything, name the
+  outstanding verification command, never mark a task complete on unverified work.
+- **Capability display**: `GET /api/v1/system` returns a safe boolean `run_command_enabled`; the top
+  bar shows a "Shell disabled" chip when it is false. No client-side switch can change it.
+
+### Automated coverage
+
+| Area | Cases | Result |
+| :--- | :--- | :--- |
+| Configuration | default false; explicit false; `true` in development; `true` in test; production + `true` refused; production + `false` accepted; `1`/`0`/`TRUE`/`yes`/``/`on` refused (7) | **PASS** |
+| Tool boundary | `run_command` blocked without spawning (side-effect file absent); file tools still work; other tools unaffected | **PASS** |
+| End to end | model `run_command` blocked, stream completes, DB records `blocked`, no side effect; prompt carries the unavailable guidance; `/next` still resolves with the shell off; `/system` exposes the boolean | **PASS** |
+| Frontend | indicator reports disabled, stays quiet when enabled, quiet before the capability is known | **PASS** |
+| Existing | read-only, Ask/Plan, elevated refusal, denylist, timeout and D1 coverage unchanged | **PASS** |
+
+Existing shell-dependent tests opt in explicitly: `RUN_COMMAND_ENABLED=true` in `vitest.config.ts`
+and at the top of `e2e.agent.test.ts`, inside isolated fixtures.
+
+### Disposable container verification
+
+An isolated Compose project (`d21check`) with synthetic secrets, a disposable volume and its own
+image tag. The existing deployment was not touched.
+
+| Check | Observed |
+| :--- | :--- |
+| Production configuration | `NODE_ENV=production RUN_COMMAND_ENABLED=false` |
+| Startup and health | container healthy; `GET /api/v1/health` → 200 |
+| Authentication | login → 200 |
+| Capability endpoint | `{"run_command_enabled":false}` |
+| Agent tool request | `list_files` → `success`; `run_command` → `blocked`, preview "Command execution is disabled on this deployment by the server's security policy." |
+| Process side effect | `touch /workspaces/d21-fixture/d21-ran.txt` — file **absent** |
+| Stream | HTTP 200, completed normally |
+| Non-root and hardening | `User=10001:10001`, `Readonly=true`, `CapDrop=[ALL]`, `no-new-privileges`, no published ports |
+
+Project, volumes and the check image were removed afterwards.
+
+### Remaining limitations
+
+- This is a capability restriction, not isolation. The shell is disabled, but the underlying
+  same-user exposure described in `docs/SECURITY.md` §3.7 is unchanged for any environment that
+  enables it, and application-owned git and search operations still read repository content.
+- Full command isolation remains Phase C2, after submission.
+- Local development now defaults to shell **disabled**; enable it explicitly with
+  `RUN_COMMAND_ENABLED=true` on an isolated host. The repository's `.env` was not modified.
+- The live VPS verification is still `R2`; nothing was deployed.
+
+### D2.1 review corrections (15 Dec 2026)
+
+- **R1 — contradictory instructions.** `PERMISSION_GUIDANCE` was a static map, so `workspace_jail`
+  advertised shell execution even when the deployment disabled it; rule 2 told the model to run the
+  project's checks, and rule 3 described a shell that would refuse `.env` writes. Guidance is now
+  generated from `(mode, runCommandEnabled)`, rules 2 and 3 are capability-aware, and the registered
+  `run_command` description comes from `runCommandToolDescription()`. All six tools stay registered.
+  16 new prompt tests read the **complete** prompt for Build, Next, Ask and Plan across
+  `workspace_jail` and `read_only`, asserting the disabled guidance is present and that
+  "run shell commands inside it", "run the project's own checks" and "The shell can still read a
+  .env" are absent. The enabled configuration asserts the reverse.
+- **R2 — documentation.** `README.md` no longer claims secrets "never reach" the shell (it says they
+  are not inherited, and points at §3.7), notes that the path-jail governs the file tools rather than
+  an enabled shell, and carries the current test counts (182 server + 28 web, 31 end-to-end).
+  `docs/HOSTING.md` no longer implies every deployment executes shell commands. `docs/SECURITY.md`
+  §2 renames the control to "Secrets not inherited" and states what it does not cover.
+- **R3 — direct enforcement assertions.** New `deployment-policy.test.ts` mocks
+  `node:child_process` and asserts the launcher is **never called** for a disabled `run_command`,
+  that the result is exactly `{ ok: false, blocked: 'sandbox_violation', output: <policy message> }`,
+  that no approval is created even for a mode that would normally require one, and that the other
+  four read tools are not blocked by the policy. The end-to-end disabled run also asserts
+  `pendingApprovalCount() === 0`. The existing side-effect tests remain.
+- **R4 — mobile visibility.** The top bar now renders the "Shell disabled" label from `md` up and an
+  icon-only chip below it with the same accessible name (`role="img"` + `aria-label` + `title`), so
+  the state is never hidden on a phone. No enable switch, no new palette.
+
+#### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **182 server + 28 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 28 completed, 19 pending, `next_slice` = D3 |
+
+Two failures were found and fixed during this pass, both introduced by the new tests: an `it.each`
+tuple that TypeScript widened to a union, and an `import()` type annotation that the lint rule
+forbids. Neither reached the report as a pass.

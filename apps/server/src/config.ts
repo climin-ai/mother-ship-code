@@ -41,6 +41,14 @@ const schema = z.object({
    * fixed 60 s killed them mid-way. The operator may raise it; the model cannot,
    * because the tool parameter table is locked (PRD.md §4).
    */
+  /**
+   * D2.1: deployment policy for shell execution.
+   *
+   * A strict boolean string — only the literals `true` and `false` are accepted,
+   * so `"false"`, `"0"`, `""` or a typo can never be read as enabled. The default
+   * is off: a deployment that forgets the variable is safe, not exposed.
+   */
+  RUN_COMMAND_ENABLED: z.enum(['true', 'false']).default('false'),
   RUN_COMMAND_TIMEOUT_SECONDS: z.coerce
     .number()
     .int()
@@ -69,6 +77,8 @@ export interface AppConfig {
   defaultModel: string;
   /** Hard timeout for each run_command call, in milliseconds (PRD.md §4). */
   runCommandTimeoutMs: number;
+  /** D2.1: whether this deployment allows the agent to run shell commands. */
+  runCommandEnabled: boolean;
 }
 
 export const SESSION_COOKIE_NAME = 'mothership_session';
@@ -88,6 +98,18 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
   }
 
   const env = parsed.data;
+
+  /**
+   * D2.1: until Phase C2 isolates command execution, a production deployment may
+   * not enable the shell. This is a boot-time refusal, not a runtime warning: an
+   * instance that asks for it does not start.
+   */
+  if (env.NODE_ENV === 'production' && env.RUN_COMMAND_ENABLED === 'true') {
+    throw new Error(
+      'Invalid environment.\n  - RUN_COMMAND_ENABLED: command execution cannot be enabled in production until Phase C2 isolates it',
+    );
+  }
+
   const dataDir = path.resolve(env.DATA_DIR);
   const workspacesDir = path.resolve(env.WORKSPACES_DIR);
   const webDistDir = env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : null;
@@ -107,6 +129,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     defaultProviderUrl: env.DEFAULT_PROVIDER_URL,
     defaultModel: env.DEFAULT_MODEL,
     runCommandTimeoutMs: env.RUN_COMMAND_TIMEOUT_SECONDS * 1000,
+    runCommandEnabled: env.RUN_COMMAND_ENABLED === 'true',
   };
 }
 

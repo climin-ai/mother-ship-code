@@ -35,8 +35,14 @@ import {
   type WorkspaceRow,
 } from '../db/queries.js';
 import { createApproval, discardRunApprovals } from './approvals.js';
-import { buildSystemPrompt } from './prompts.js';
-import { requiresApproval, runTool, type SandboxContext } from './tools/index.js';
+import { config } from '../config.js';
+import { buildSystemPrompt, runCommandToolDescription } from './prompts.js';
+import {
+  deploymentBlockedReason,
+  requiresApproval,
+  runTool,
+  type SandboxContext,
+} from './tools/index.js';
 
 /**
  * The streaming agent turn (ARCHITECTURE.md §3.2).
@@ -119,6 +125,25 @@ function buildToolSet(params: {
 
     const startedAt = Date.now();
 
+    /**
+     * D2.1: a capability withheld by deployment policy is refused here, before
+     * an approval could be requested — so it can never be approved into
+     * existence. The call is still audited as blocked.
+     */
+    const policyBlock = deploymentBlockedReason(name);
+
+    if (policyBlock) {
+      completeToolCall({
+        id: callId,
+        status: 'blocked',
+        exit_code: null,
+        output_preview: policyBlock,
+        duration_ms: Date.now() - startedAt,
+      });
+
+      return { ok: false, output: policyBlock, blocked: 'sandbox_violation' };
+    }
+
     // Elevated modes pause for a single-use decision before anything runs.
     if (requiresApproval(ctx, name)) {
       const { approval, decision } = createApproval({
@@ -190,7 +215,7 @@ function buildToolSet(params: {
       execute: executeTool('search_code'),
     }),
     run_command: tool({
-      description: 'Run a shell command inside the workspace. 60s timeout, 20 KB output cap.',
+      description: runCommandToolDescription(config.runCommandEnabled),
       inputSchema: runCommandArgsSchema,
       execute: executeTool('run_command'),
     }),
@@ -340,6 +365,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
       permissionMode: readOnlyMode ? 'read_only' : input.permissionMode,
       planSlice: input.planSlice ?? null,
       mode: input.mode,
+      runCommandEnabled: config.runCommandEnabled,
     }),
     messages: modelMessages,
     tools,

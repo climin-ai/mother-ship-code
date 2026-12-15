@@ -1,4 +1,5 @@
-import { HardDrives, Plus, SidebarSimple, X } from '@phosphor-icons/react';
+import { HardDrives, TerminalWindow, Plus, SidebarSimple, X } from '@phosphor-icons/react';
+import { shellIndicator } from '@/lib/capabilities';
 import { cn, formatBytes, formatTokensPerSecond } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { MothershipMark } from '@/components/brand/MothershipMark';
@@ -55,6 +56,28 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
           ? `${system.hostname} · ${formatBytes(system.ssd.used_bytes)} / ${formatBytes(system.ssd.total_bytes)}`
           : 'VPS metrics unavailable'}
       </span>
+
+      {shellIndicator(system) ? (
+        <>
+          {/* Wide: label and icon. Narrow: an icon-only chip with the same
+              accessible name, so the state is never hidden on a phone. */}
+          <span
+            className="hidden items-center gap-1.5 rounded border border-amber-border bg-amber-bg px-2 py-1 text-ui text-amber-text md:flex"
+            title={shellIndicator(system)?.title}
+          >
+            <TerminalWindow aria-hidden="true" className="h-3 w-3" />
+            {shellIndicator(system)?.label}
+          </span>
+          <span
+            role="img"
+            aria-label={shellIndicator(system)?.title}
+            title={shellIndicator(system)?.title}
+            className="flex items-center rounded border border-amber-border bg-amber-bg px-1.5 py-1 text-amber-text md:hidden"
+          >
+            <TerminalWindow aria-hidden="true" className="h-3.5 w-3.5" />
+          </span>
+        </>
+      ) : null}
 
       <nav
         aria-label="Open workspaces"

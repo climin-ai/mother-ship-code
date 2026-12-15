@@ -1,5 +1,5 @@
 import { ApiError, type ToolName, type ToolResult } from '@mothership/shared';
-import { assertToolAllowed, type SandboxContext } from './sandbox.js';
+import { assertToolAllowed, deploymentBlockedReason, type SandboxContext } from './sandbox.js';
 import { executeGitDiff } from './git-diff.js';
 import { executeListFiles } from './list-files.js';
 import { executeReadFile } from './read-file.js';
@@ -30,6 +30,12 @@ export async function runTool(
   ctx: SandboxContext,
   rawArgs: unknown,
 ): Promise<ToolResult> {
+  // D2.1: deployment policy outranks every permission mode and every client.
+  const policyBlock = deploymentBlockedReason(tool);
+  if (policyBlock) {
+    return { ok: false, output: policyBlock, blocked: 'sandbox_violation' };
+  }
+
   try {
     // Permission mode is enforced server-side on every call, never from the UI.
     assertToolAllowed(ctx, tool);

@@ -62,6 +62,11 @@ MOTHERSHIP_ENCRYPTION_KEY=<first openssl output>
 MOTHERSHIP_JWT_SECRET=<second openssl output>
 ```
 
+`RUN_COMMAND_ENABLED` stays `false` on the deployed instance: until Phase C2 isolates command
+execution, the agent shares the application's user, so shell execution is withheld by policy. The
+server refuses to boot with it enabled under `NODE_ENV=production`. Enable it only on an isolated
+development or test host.
+
 Then open `https://mothership.example.com`, sign in, and paste your provider API
 key into the composer's provider selector. The key is encrypted with AES-256-GCM
 before it reaches SQLite.
@@ -118,10 +123,14 @@ row; nothing is left `running`.
 
 - **Non-root, read-only rootfs**, all capabilities dropped, `no-new-privileges`.
 - **Path-jail in one place** — every tool resolves through `sandbox.ts`; nothing
-  else touches the filesystem.
-- **Secrets never reach the agent's shell.** Child processes get an allowlist
-  (`PATH`, `HOME`, `LANG`, locale, `TERM`, `TZ`, `CI`) plus package caches. The
-  encryption key and JWT secret are removed from `process.env` after config loads.
+  else touches the filesystem. This governs the file tools; an enabled shell is
+  not chrooted.
+- **Secrets are not inherited by the agent's shell.** Child processes get an
+  allowlist (`PATH`, `HOME`, `LANG`, locale, `TERM`, `TZ`, `CI`) plus package
+  caches, and the encryption key and JWT secret are removed from `process.env`
+  after config loads. That prevents inheritance, not isolation: a same-user
+  process can still reach the server's start-time environment, which is why the
+  deployed instance disables shell execution until Phase C2.
 - **Encrypted at rest** — provider keys and GitHub PATs are AES-256-GCM.
 - **One-time approvals** bound to run, session, mode, tool and arguments; a
   timeout counts as a rejection, and a replay is a conflict.
@@ -135,8 +144,8 @@ Full detail, including what this does *not* protect against, is in
 pnpm lint
 pnpm format:check
 pnpm -r typecheck
-pnpm test                                     # 123 server + 5 web unit tests
-pnpm --filter @mothership/server test:e2e     # 5 end-to-end tests, offline
+pnpm test                                     # 182 server + 28 web unit tests
+pnpm --filter @mothership/server test:e2e     # 31 end-to-end tests, offline
 pnpm build
 ```
 

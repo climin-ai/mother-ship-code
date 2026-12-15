@@ -5,7 +5,7 @@
 * **Minimum Specs:** 2 vCPU, 4 GB RAM, 20+ GB SSD, open ports `80` and `443`
 
 > **Why not Vercel, Netlify, or Render Free Tier?**
-> Mothership Code clones GitHub repos onto persistent SSD (`/workspaces`), embeds SQLite (`/app/data/mothership.db`), and runs real shell commands (`pnpm test`, `cargo test`, `git`). Serverless and sleeping PaaS free tiers block arbitrary Docker/shell execution or wipe disk state on sleep.
+> Mothership Code clones GitHub repos onto persistent SSD (`/workspaces`), embeds SQLite (`/app/data/mothership.db`), and can run the repository's own toolchain through a shell when an operator explicitly enables it (disabled on the deployed Buildathon instance). Serverless and sleeping PaaS free tiers block arbitrary Docker/shell execution or wipe disk state on sleep.
 
 ---
 
@@ -53,12 +53,17 @@ openssl rand -hex 32
 nano .env
 ```
 
+Set the four required VPS values in `.env`. Keep `RUN_COMMAND_ENABLED=false` on the VPS: the agent shares the application's user, so shell execution is withheld until Phase C2. Enable it only on an isolated development or test host, where the server accepts `true`.
+
 Set the four required VPS values in `.env`. The five overrides below are optional and follow `ARCHITECTURE.md` §5.2.
 ```bash
 MOTHERSHIP_DOMAIN=mothership.zvirox.in
 MOTHERSHIP_ADMIN_PASSWORD=your-strong-admin-password
 MOTHERSHIP_ENCRYPTION_KEY=<first-64-char-hex-output>
 MOTHERSHIP_JWT_SECRET=<second-64-char-hex-output>
+
+# D2.1 — required on the deployed instance until Phase C2 isolates commands.
+RUN_COMMAND_ENABLED=false
 
 # Optional defaults
 PORT=3000

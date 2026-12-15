@@ -224,6 +224,10 @@ Avoid Redux or heavy global state libraries. Split state cleanly into three buck
 | `WORKSPACES_DIR` | No | `/workspaces` | Root directory for isolated cloned GitHub repositories. |
 | `DEFAULT_PROVIDER_URL` | No | `https://api.fireworks.ai/inference/v1` | Default OpenAI-compatible base URL. |
 | `DEFAULT_MODEL` | No | `accounts/fireworks/models/deepseek-v3p1` | Default model ID preselected on first boot. |
+| `RUN_COMMAND_ENABLED` | No | `false` | D2.1 deployment policy for agent shell execution. Strict boolean string (`true`/`false` only); production refuses to boot with `true` until Phase C2 isolates command execution. |
+| `RUN_COMMAND_TIMEOUT_SECONDS` | No | `60` | Per-call shell timeout in seconds (1–600). Operator setting only; the model cannot change it. |
+
+`RUN_COMMAND_ENABLED` is deployment policy, not a workspace preference: it is checked in `sandbox.ts` before the permission matrix and before any approval request, so no session, API request, model output or workspace setting can override it. `docker-compose.yml` pins it to `false` for the deployed instance.
 
 Generate the two keys separately and decode each from hex before use. Validate the domain for VPS deployment and require the three secrets at server startup. Use the configured directories consistently in volume targets, sandbox checks and SQLite paths. Only the first boot uses the provider defaults. Existing provider settings survive restarts.
 

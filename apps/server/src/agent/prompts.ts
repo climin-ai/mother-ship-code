@@ -14,9 +14,18 @@ export interface PromptContext {
   planSlice?: PlanSlice | null;
   /** A6: the composer's mode. Enforced server-side, never just in the UI. */
   mode?: SessionMode;
+  /** D2.1: whether this deployment allows shell execution at all. */
+  runCommandEnabled: boolean;
 }
 
-const TOOL_CONTRACT = `
+const SHELL_ENABLED_LINE =
+  '- run_command { command, cwd? }  Run a shell command. 60s timeout, 20 KB output cap.';
+
+const SHELL_DISABLED_LINE =
+  '- run_command  UNAVAILABLE: this deployment has disabled command execution by security policy. Every call is refused.';
+
+const TOOL_CONTRACT = (runCommandEnabled: boolean): string =>
+  `
 You are Mothership Code, an autonomous coding agent running on a Linux VPS.
 
 You work inside exactly one cloned repository. The workspace root is your world.
@@ -26,27 +35,65 @@ You have six tools and no others:
 - read_file { path, startLine?, endLine? }  Read a file. Returns at most 500 lines or 50 KB.
 - write_file { path, content }  Create or overwrite a file. Parent directory must exist.
 - search_code { query, path? }  ripgrep search. At most 50 matches.
-- run_command { command, cwd? }  Run a shell command. 60s timeout, 20 KB output cap.
+${runCommandEnabled ? SHELL_ENABLED_LINE : SHELL_DISABLED_LINE}
 - git_diff { staged? }  Show the unified diff against HEAD.
 
 Rules you must follow:
 1. Read before you write. Never edit a file you have not read in this session.
-2. Verify your work: run the project's own checks (typecheck, tests, build) after editing.
-3. .git and .env are protected. read_file and write_file refuse them, and the shell refuses writes to them. Templates (.env.example, .env.sample) are fine. The shell can still read a .env, so never put credentials in the workspace.
+2. ${runCommandEnabled ? "Verify your work: run the project's own checks (typecheck, tests, build) after editing." : 'Verify your work where you can: re-read what you changed and inspect the diff. Shell execution is disabled, so name the exact check that remains outstanding instead of running it.'}
+3. ${runCommandEnabled ? '.git and .env are protected. read_file and write_file refuse them, and the shell refuses writes to them. Templates (.env.example, .env.sample) are fine. The shell can still read a .env, so never put credentials in the workspace.' : '.git and .env are protected. read_file and write_file refuse them. Templates (.env.example, .env.sample) are fine.'}
 4. If a tool is blocked or fails, read the error and adapt. Do not repeat the same failing call.
 5. Prefer small, focused edits over rewrites.
 6. When you finish, state what changed and what you verified.
+${
+  runCommandEnabled
+    ? ''
+    : `
+Shell execution is disabled on this deployment. You cannot run tests, builds or any command, and no
+approval can change that. Do not attempt run_command and do not describe commands you did not run.
+When a task needs verification, name the exact command that remains outstanding, say plainly that
+you could not run it, and never mark a PLAN.md task complete on unverified work.`
+}
 `.trim();
 
-const PERMISSION_GUIDANCE: Record<PermissionMode, string> = {
-  workspace_jail: 'You may read and write inside the workspace and run shell commands inside it.',
-  read_only:
-    'This is an audit session. You may only read, search and inspect diffs. write_file and run_command will be refused.',
-  extended_path:
-    'You may also reach one operator-configured mount. Writes and shell commands there require explicit human approval.',
-  full_ssd:
-    'You have host-level scope. Every tool call requires explicit human approval before it runs.',
-};
+/**
+ * D2.1: permission guidance depends on the deployment as well as the mode.
+ *
+ * Telling a model it may run shell commands when the deployment has disabled them
+ * is a contradiction the model would act on, so the shell clause is generated
+ * from the effective capability rather than baked into the mode.
+ */
+function permissionGuidance(mode: PermissionMode, runCommandEnabled: boolean): string {
+  switch (mode) {
+    case 'workspace_jail':
+      return runCommandEnabled
+        ? 'You may read and write inside the workspace and run shell commands inside it.'
+        : 'You may read and write inside the workspace. Shell execution is disabled by deployment policy, so every run_command call is refused.';
+
+    case 'read_only':
+      return 'This is an audit session. You may only read, search and inspect diffs. write_file and run_command will be refused.';
+
+    case 'extended_path':
+      return runCommandEnabled
+        ? 'You may also reach one operator-configured mount. Writes and shell commands there require explicit human approval.'
+        : 'You may also reach one operator-configured mount. Writes there require explicit human approval, and shell execution is disabled by deployment policy.';
+
+    case 'full_ssd':
+      return runCommandEnabled
+        ? 'You have host-level scope. Every tool call requires explicit human approval before it runs.'
+        : 'You have host-level scope. Every tool call requires explicit human approval before it runs, and shell execution is disabled by deployment policy.';
+  }
+}
+
+/**
+ * D2.1: the registered tool description must match the effective capability, so
+ * the model is not offered a tool it cannot use.
+ */
+export function runCommandToolDescription(runCommandEnabled: boolean): string {
+  return runCommandEnabled
+    ? 'Run a shell command inside the workspace. 60s timeout, 20 KB output cap.'
+    : 'Unavailable on this deployment: command execution is disabled by server security policy. Every call is refused; do not call this tool.';
+}
 
 /**
  * A6: each mode has a job. `ask` and `plan` also run read-only at the tool layer,
@@ -61,9 +108,9 @@ const MODE_GUIDANCE: Record<SessionMode, string> = {
 
 export function buildSystemPrompt(context: PromptContext): string {
   const sections = [
-    TOOL_CONTRACT,
+    TOOL_CONTRACT(context.runCommandEnabled),
     `Workspace: ${context.workspaceName} (branch ${context.defaultBranch}).`,
-    `Permission mode: ${context.permissionMode}. ${PERMISSION_GUIDANCE[context.permissionMode]}`,
+    `Permission mode: ${context.permissionMode}. ${permissionGuidance(context.permissionMode, context.runCommandEnabled)}`,
   ];
 
   if (context.mode) sections.push(MODE_GUIDANCE[context.mode]);

@@ -61,6 +61,8 @@
 | **`extended_path`** | Workspace plus one operator-configured mounted root | Requires explicit UI confirmation | Requires explicit UI confirmation |
 | **`full_ssd`** *(Warning)* | Host scope, per-call approval | Per-call approval | Per-call approval, non-root |
 
+**Deployment policy outranks every mode (D2.1).** `RUN_COMMAND_ENABLED=false` disables `run_command` before the permission matrix and before any approval request. No permission mode, session preference or API request can re-enable it, and `read_only`, Ask and Plan remain blocked whether or not the shell is enabled. Enabling the shell never widens the sandbox; it only restores the existing restrictions.
+
 **Scope and confirmation.** The default deployment provides only the workspace modes. An operator may provision a specific extra mount and register its canonical root in the server's deployment configuration before enabling Extended Path. Never accept a client-supplied mount or filesystem root. Full SSD requires explicitly provisioned host access. Container-wide access does not qualify. Disable unavailable modes and reject requests for them with `403 SANDBOX_VIOLATION`.
 
 Require the one-time confirmation flow in `docs/API.md` §3.6 for each indicated operation. Never treat a stored preference or a chat message as confirmation. Enforce the same protections on every tool and its subprocesses. Keep application data, credentials and secrets inaccessible and block changes to `.git/` and `.env`. Preserve non-root execution, the denylist, limits and timeouts. If the requested scope cannot enforce these rules, refuse it. Within an active stream, report blocked operations as `blocked` tool results.

@@ -15,6 +15,8 @@ export default defineConfig({
       MOTHERSHIP_ENCRYPTION_KEY: '00'.repeat(32),
       MOTHERSHIP_JWT_SECRET: '11'.repeat(32),
       DATA_DIR: './.data-test',
+      // D2.1: shell tests opt in explicitly; the default everywhere else is off.
+      RUN_COMMAND_ENABLED: 'true',
       WORKSPACES_DIR: './workspaces-test',
     },
   },

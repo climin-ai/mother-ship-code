@@ -247,6 +247,46 @@ describe('read_file — protected paths (B3)', () => {
   });
 });
 
+describe('deployment shell policy (D2.1)', () => {
+  it('blocks run_command without spawning a process', async () => {
+    const original = config.runCommandEnabled;
+    config.runCommandEnabled = false;
+
+    const marker = path.join(workspaceRoot, 'd21-should-not-exist.txt');
+
+    try {
+      const result = await runTool('run_command', ctx(), { command: `touch ${marker}` });
+
+      expect(result.ok).toBe(false);
+      expect(result.blocked).toBe('sandbox_violation');
+      expect(result.output).toContain('disabled on this deployment');
+
+      // Nothing ran: the side effect never happened.
+      await expect(fs.stat(marker)).rejects.toThrow();
+    } finally {
+      config.runCommandEnabled = original;
+    }
+  });
+
+  it('keeps the file tools working while the shell is disabled', async () => {
+    const original = config.runCommandEnabled;
+    config.runCommandEnabled = false;
+
+    try {
+      const result = await runTool('list_files', ctx(), {});
+      expect(result.ok).toBe(true);
+      expect(result.output).toContain('src/index.ts');
+    } finally {
+      config.runCommandEnabled = original;
+    }
+  });
+
+  it('does not block other tools when the shell is enabled', async () => {
+    const result = await runTool('read_file', ctx(), { path: 'src/index.ts' });
+    expect(result.ok).toBe(true);
+  });
+});
+
 describe('run_command', () => {
   it('runs a benign command and returns its output', async () => {
     const result = await runTool('run_command', ctx(), { command: 'echo hello' });

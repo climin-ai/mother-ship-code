@@ -27,6 +27,8 @@ process.env.MOTHERSHIP_JWT_SECRET = randomBytes(32).toString('hex');
 process.env.DATA_DIR = path.join(tempRoot, 'data');
 process.env.WORKSPACES_DIR = path.join(tempRoot, 'workspaces');
 process.env.DEFAULT_PROVIDER_URL = 'http://127.0.0.1:1/v1';
+// D2.1: the suite opts into shell execution explicitly; the production default is off.
+process.env.RUN_COMMAND_ENABLED = 'true';
 
 const SLUG = 'e2e-demo';
 const ADMIN_PASSWORD = process.env.MOTHERSHIP_ADMIN_PASSWORD;
@@ -951,5 +953,121 @@ describe('D1-R2 session permission defaults', () => {
 
     const payload = (await detail.json()) as { session: { permission_mode: string } };
     expect(payload.session.permission_mode).toBe('read_only');
+  });
+});
+
+/**
+ * D2.1: when the deployment disables shell execution, a model that asks for it
+ * gets a blocked result, the stream still completes, the database records the
+ * block, and nothing is spawned. Everything else keeps working.
+ */
+describe('D2.1 deployment shell policy', () => {
+  it('blocks a model run_command, records it, and completes the stream', async () => {
+    const { config } = await import('../config.js');
+    const original = config.runCommandEnabled;
+    config.runCommandEnabled = false;
+
+    const marker = path.join(workspacePath, 'd21-e2e-should-not-exist.txt');
+
+    try {
+      script = [
+        {
+          kind: 'tool',
+          name: 'run_command',
+          args: { command: `touch ${marker}` },
+          prompt: 10,
+          completion: 3,
+        },
+        { kind: 'text', text: 'Shell is unavailable here.', prompt: 20, completion: 3 },
+      ];
+      callCount = 0;
+
+      const sessionId = await createSession();
+      const response = await api('/api/v1/chat', {
+        method: 'POST',
+        body: chatBody(sessionId, 'run the tests'),
+      });
+
+      expect(response.status).toBe(200);
+      const stream = await readStream(response);
+      expect(stream).toContain('Shell is unavailable here.');
+
+      const run = await settledRun(sessionId);
+      expect(run.status).toBe('completed');
+
+      // A policy block is decided before the approval path, so nothing is pending.
+      const { pendingApprovalCount } = await import('../agent/approvals.js');
+      expect(pendingApprovalCount()).toBe(0);
+
+      const tools = toolRows(sessionId);
+      expect(tools[0]?.status).toBe('blocked');
+      expect(String(tools[0]?.output_preview)).toMatch(/disabled on this deployment/);
+
+      // No process was started, so the side effect never happened.
+      await expect(fs.stat(marker)).rejects.toThrow();
+    } finally {
+      config.runCommandEnabled = original;
+    }
+  });
+
+  it('tells the model that shell execution is unavailable', async () => {
+    const { config } = await import('../config.js');
+    const original = config.runCommandEnabled;
+    config.runCommandEnabled = false;
+
+    try {
+      script = [{ kind: 'text', text: 'Understood.', prompt: 10, completion: 2 }];
+      callCount = 0;
+
+      const sessionId = await createSession();
+      await readStream(
+        await api('/api/v1/chat', {
+          method: 'POST',
+          body: chatBody(sessionId, 'what can you run?'),
+        }),
+      );
+
+      const prompt = lastSystemPrompt();
+      expect(prompt).toContain('UNAVAILABLE');
+      expect(prompt).toMatch(/cannot run tests, builds or any command/i);
+    } finally {
+      config.runCommandEnabled = original;
+    }
+  });
+
+  it('keeps /next working while the shell is disabled', async () => {
+    const { config } = await import('../config.js');
+    const original = config.runCommandEnabled;
+    config.runCommandEnabled = false;
+
+    try {
+      await writePlan(PLAN_TWO_TASKS);
+      script = [{ kind: 'text', text: 'Read only work.', prompt: 10, completion: 2 }];
+      callCount = 0;
+
+      const sessionId = await createSession({ mode: 'build' });
+      const response = await api('/api/v1/chat', {
+        method: 'POST',
+        body: chatBody(sessionId, '/next'),
+      });
+
+      expect(response.status).toBe(200);
+      await readStream(response);
+
+      const prompt = lastSystemPrompt();
+      expect(prompt).toContain('T-ALPHA');
+      expect(prompt).toContain('UNAVAILABLE');
+    } finally {
+      config.runCommandEnabled = original;
+      await removePlan();
+    }
+  });
+
+  it('reports the capability on the authenticated system endpoint', async () => {
+    const response = await api('/api/v1/system');
+    expect(response.status).toBe(200);
+
+    const body = (await response.json()) as { run_command_enabled: boolean };
+    expect(typeof body.run_command_enabled).toBe('boolean');
   });
 });

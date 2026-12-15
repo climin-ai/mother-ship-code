@@ -275,6 +275,21 @@ function shellTargets(command: string): string[] {
   return tokens;
 }
 
+/**
+ * D2.1: deployment policy, checked before permission and before approval.
+ *
+ * `run_command` is the only capability the deployment can withhold today. It is
+ * disabled by default and cannot be enabled in production, so this predicate —
+ * not the UI, the prompt or the denylist — is the authoritative gate.
+ */
+export function deploymentBlockedReason(tool: ToolName): string | null {
+  if (tool === 'run_command' && !config.runCommandEnabled) {
+    return "Command execution is disabled on this deployment by the server's security policy.";
+  }
+
+  return null;
+}
+
 export interface CommandCheck {
   ok: boolean;
   reason?: string;

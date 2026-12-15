@@ -150,6 +150,7 @@ Powers the autonomous coding loop using `@ai-sdk/openai-compatible` and 6 strict
 
 ### Edge Cases, Validation & States
 * **Validation:** Tool arguments validated with `packages/shared/src/tools.schema.ts`; `permission_mode` enforced server-side on every tool call.
+* **Deployment shell policy (D2.1):** when `RUN_COMMAND_ENABLED=false`, `run_command` returns a `blocked` result before any process starts or approval is requested, the run stream continues, and the authenticated system endpoint reports `run_command_enabled: false` so the UI shows a "Shell disabled" indicator. The other five tools keep working.
 * **Edge Cases:** Path traversal (`../etc/passwd`), `.git`/`.env` writes, or `read_only` writes return `blocked` tool status to the LLM without crashing the stream; clicking **Stop** aborts the `AbortController` and marks `runs.status = 'aborted'`.
 * **Loading:** Streaming turns show `RUNNING` royal-blue badge + Stop square button in composer.
 * **Empty:** Fresh session displays quick-start prompt suggestions (`/next`, `Explain this repo`, `Run tests`).

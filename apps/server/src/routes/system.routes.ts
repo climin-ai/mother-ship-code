@@ -47,6 +47,8 @@ export function createSystemRoutes(): Hono {
 
       return c.json({
         hostname: os.hostname(),
+        // D2.1: a capability flag, never raw configuration or secrets.
+        run_command_enabled: config.runCommandEnabled,
         ssd: {
           used_bytes: Math.max(0, totalBytes - freeBytes),
           total_bytes: totalBytes,

@@ -45,3 +45,43 @@ describe('parseConfig — RUN_COMMAND_TIMEOUT_SECONDS', () => {
     );
   });
 });
+
+/**
+ * D2.1: shell execution is a deployment policy. It defaults off, accepts only the
+ * literal `true`, and production may not enable it until C2 isolates commands.
+ */
+describe('parseConfig — RUN_COMMAND_ENABLED', () => {
+  it('defaults to disabled', () => {
+    expect(parse().runCommandEnabled).toBe(false);
+  });
+
+  it('keeps an explicit false disabled', () => {
+    expect(parse({ RUN_COMMAND_ENABLED: 'false' }).runCommandEnabled).toBe(false);
+  });
+
+  it('enables it in controlled development', () => {
+    expect(parse({ NODE_ENV: 'development', RUN_COMMAND_ENABLED: 'true' }).runCommandEnabled).toBe(
+      true,
+    );
+  });
+
+  it('enables it in test fixtures', () => {
+    expect(parse({ RUN_COMMAND_ENABLED: 'true' }).runCommandEnabled).toBe(true);
+  });
+
+  it('refuses to enable it in production', () => {
+    expect(() => parse({ NODE_ENV: 'production', RUN_COMMAND_ENABLED: 'true' })).toThrow(
+      /RUN_COMMAND_ENABLED/,
+    );
+  });
+
+  it('accepts an explicit false in production', () => {
+    expect(parse({ NODE_ENV: 'production', RUN_COMMAND_ENABLED: 'false' }).runCommandEnabled).toBe(
+      false,
+    );
+  });
+
+  it.each(['1', '0', 'TRUE', 'yes', '', 'on'])('rejects the invalid value %p', (value) => {
+    expect(() => parse({ RUN_COMMAND_ENABLED: value })).toThrow(/RUN_COMMAND_ENABLED/);
+  });
+});
