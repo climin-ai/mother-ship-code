@@ -9,3 +9,4 @@ export * from './tools.schema.js';
 export * from './provider.schema.js';
 export * from './workspace.schema.js';
 export * from './errors.schema.js';
+export * from './chat.schema.js';

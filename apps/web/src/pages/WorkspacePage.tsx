@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { KeyRound, Loader2, ShieldCheck } from 'lucide-react';
-import { PERMISSION_MODE_LABELS } from '@mothership/shared';
+import { Loader2 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { cn } from '@/lib/utils';
-import { SessionProvider } from '@/store/session-store';
+import { SessionProvider, useSessionStore } from '@/store/session-store';
 import { WorkspaceProvider, useWorkspaceStore } from '@/store/workspace-store';
 import { TopWorkspaceBar } from '@/components/layout/TopWorkspaceBar';
 import { LeftSidebar } from '@/components/layout/LeftSidebar';
 import { WorkspaceSubHeader } from '@/components/layout/WorkspaceSubHeader';
+import { AgentWorkspace } from '@/components/canvas/AgentWorkspace';
+import { WorkspaceDetails } from '@/components/canvas/WorkspaceDetails';
 import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
 
@@ -19,107 +19,56 @@ interface WorkspacePageProps {
 /**
  * Zone shell for the authenticated workspace (DESIGN.md §6.2).
  *
- * Slice 1.4 delivers zones 1 and 2 plus the clone flow. The execution canvas
- * (zone 3) and floating composer (zone 5) arrive with the streaming agent.
+ * Zones 1 and 2 are persistent; the canvas shows the streaming agent when a
+ * session is active and the repository summary when none is selected.
  */
 function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
-  const { activeWorkspace, loading, error, workspaces, refresh } = useWorkspaceStore();
+  const { activeWorkspace, loading, error, refresh } = useWorkspaceStore();
+  const { activeSession, tokensPerSecond } = useSessionStore();
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-base">
-      <TopWorkspaceBar />
+      <TopWorkspaceBar tokensPerSecond={tokensPerSecond} />
+
       <div className="flex min-h-0 flex-1">
         <LeftSidebar onSignOut={onSignedOut} />
 
         <main className="flex min-w-0 flex-1 flex-col">
           <WorkspaceSubHeader />
 
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto w-full max-w-canvas px-4 py-10">
-              {loading ? (
-                <div className="flex items-center gap-2 text-ui text-ink-secondary">
-                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                  <span role="status">Loading workspaces…</span>
-                </div>
-              ) : error ? (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-crimson-border bg-crimson-bg px-3.5 py-2.5"
-                >
-                  <p className="text-ui text-crimson-text">{error}</p>
-                  <button
-                    type="button"
-                    onClick={() => void refresh()}
-                    className="mt-2 rounded-md border border-crimson-border px-2.5 py-1 text-ui text-crimson-text hover:bg-surface"
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : !activeWorkspace ? (
-                <div className="rounded-xl border border-line bg-surface p-6 text-center">
-                  <h1 className="text-page-title text-ink">No repositories yet</h1>
-                  <p className="mx-auto mt-2 max-w-sm text-body text-ink-secondary">
-                    Clone a GitHub repository onto the VPS SSD to give the agent something to work
-                    on. {workspaces.length > 0 ? 'Pick a tab above.' : 'Start with + Clone Repo.'}
-                  </p>
-                </div>
-              ) : (
-                <section aria-label="Workspace details" className="flex flex-col gap-3">
-                  <div className="rounded-lg border border-line bg-surface p-4">
-                    <p className="label-micro">Repository</p>
-                    <p className="mt-1 break-all font-mono text-code text-ink">
-                      {activeWorkspace.repo_url}
-                    </p>
-                    <p className="mt-2 break-all font-mono text-code text-ink-muted">
-                      {activeWorkspace.local_path}
-                    </p>
-                  </div>
-
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-lg border border-line bg-surface p-3">
-                      <p className="label-micro">Branch</p>
-                      <p className="mt-1 font-mono text-code text-ink">
-                        {activeWorkspace.default_branch}
-                      </p>
-                    </div>
-
-                    <div className="rounded-lg border border-line bg-surface p-3">
-                      <p className="label-micro">Permission</p>
-                      <p className="mt-1 flex items-center gap-1.5 text-code text-ink">
-                        <ShieldCheck aria-hidden="true" className="h-3 w-3 text-royal-text" />
-                        {PERMISSION_MODE_LABELS[activeWorkspace.default_permission_mode]}
-                      </p>
-                    </div>
-
-                    <div className="rounded-lg border border-line bg-surface p-3">
-                      <p className="label-micro">GitHub PAT</p>
-                      <p
-                        className={cn(
-                          'mt-1 flex items-center gap-1.5 text-code',
-                          activeWorkspace.has_github_pat
-                            ? 'text-emerald-text'
-                            : 'text-ink-secondary',
-                        )}
-                      >
-                        <KeyRound aria-hidden="true" className="h-3 w-3" />
-                        {activeWorkspace.has_github_pat ? 'configured' : 'not configured'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {activeWorkspace.has_plan_md ? (
-                    <div className="rounded-lg border border-royal-border bg-royal p-3">
-                      <p className="label-micro text-royal-text">PLAN.md detected</p>
-                      <p className="mt-1 text-ui text-royal-text">
-                        <code className="font-mono">/next</code> can execute the next unchecked
-                        slice in this repository.
-                      </p>
-                    </div>
-                  ) : null}
-                </section>
-              )}
+          {loading ? (
+            <div className="flex flex-1 items-center justify-center gap-2 text-ui text-ink-secondary">
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              <span role="status">Loading workspaces…</span>
             </div>
-          </div>
+          ) : error ? (
+            <div className="p-4">
+              <div
+                role="alert"
+                className="rounded-lg border border-crimson-border bg-crimson-bg px-3.5 py-2.5"
+              >
+                <p className="text-ui text-crimson-text">{error}</p>
+                <button
+                  type="button"
+                  onClick={() => void refresh()}
+                  className="mt-2 rounded-md border border-crimson-border px-2.5 py-1 text-ui text-crimson-text hover:bg-surface"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          ) : !activeWorkspace ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <WorkspaceDetails />
+            </div>
+          ) : activeSession ? (
+            // Keyed so switching sessions starts a clean streaming thread.
+            <AgentWorkspace key={activeSession.id} />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <WorkspaceDetails />
+            </div>
+          )}
         </main>
       </div>
 

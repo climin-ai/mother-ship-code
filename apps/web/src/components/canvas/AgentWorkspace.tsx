@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport, type UIMessage } from 'ai';
+import type { PermissionMode, SessionMode } from '@mothership/shared';
+import { api } from '@/lib/api';
+import { useSessionStore } from '@/store/session-store';
+import { useWorkspaceStore } from '@/store/workspace-store';
+import { AgentFeed } from '@/components/canvas/AgentFeed';
+import { FloatingComposer } from '@/components/composer/FloatingComposer';
+
+/**
+ * The streaming agent surface: `useChat()` owns message state, tool-call status
+ * and `stop()` (ARCHITECTURE.md §4.1). Everything else here is presentation.
+ *
+ * The component is mounted with `key={session.id}` by its parent so switching
+ * sessions starts a clean thread.
+ */
+export function AgentWorkspace() {
+  const { activeWorkspace } = useWorkspaceStore();
+  const {
+    activeSession,
+    selectedProvider,
+    selectedModelId,
+    reasoningEffort,
+    setProviderModalOpen,
+    setTokensPerSecond,
+  } = useSessionStore();
+
+  const [input, setInput] = useState('');
+  const [mode, setMode] = useState<SessionMode>(activeSession?.mode ?? 'build');
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>(
+    activeWorkspace?.default_permission_mode ?? 'workspace_jail',
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  /** Kept so a failed run can hand the prompt back instead of swallowing it. */
+  const lastSubmittedRef = useRef('');
+
+  /**
+   * The transport is built once, so per-request context is read from a ref that
+   * always holds the latest selection.
+   */
+  const contextRef = useRef({
+    session_id: activeSession?.id ?? '',
+    workspace_id: activeWorkspace?.id ?? '',
+    provider_id: selectedProvider?.id ?? null,
+    model_id: selectedModelId,
+    mode,
+    permission_mode: permissionMode,
+    reasoning_effort: reasoningEffort,
+  });
+
+  contextRef.current = {
+    session_id: activeSession?.id ?? '',
+    workspace_id: activeWorkspace?.id ?? '',
+    provider_id: selectedProvider?.id ?? null,
+    model_id: selectedModelId,
+    mode,
+    permission_mode: permissionMode,
+    reasoning_effort: reasoningEffort,
+  };
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/v1/chat',
+        prepareSendMessagesRequest: ({ messages }) => ({
+          body: {
+            ...contextRef.current,
+            ...(contextRef.current.provider_id
+              ? { provider_id: contextRef.current.provider_id }
+              : {}),
+            ...(contextRef.current.model_id ? { model_id: contextRef.current.model_id } : {}),
+            messages,
+          },
+        }),
+      }),
+    [],
+  );
+
+  const { messages, sendMessage, status, stop } = useChat({
+    transport,
+    onError: (caught) => {
+      setError(
+        caught instanceof Error
+          ? `Run failed: ${caught.message}`
+          : 'Run failed. Check the provider key and retry.',
+      );
+
+      // Never lose the user's prompt: restore it unless they already retyped.
+      setInput((current) => (current.trim().length > 0 ? current : lastSubmittedRef.current));
+    },
+  });
+
+  const streaming = status === 'streaming' || status === 'submitted';
+
+  // Real throughput comes from SQLite once the run is recorded, not from a guess.
+  useEffect(() => {
+    if (status !== 'ready' && status !== 'error') return;
+    if (!activeSession?.id) return;
+
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const detail = await api.sessions.get(activeSession.id);
+        if (cancelled) return;
+        const latest = detail.runs[0] as { tokens_per_sec?: number } | undefined;
+        if (typeof latest?.tokens_per_sec === 'number') {
+          setTokensPerSecond(latest.tokens_per_sec);
+        }
+      } catch {
+        // Telemetry is advisory; a failed refresh must not disturb the thread.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [status, activeSession?.id, setTokensPerSecond]);
+
+  const submit = useCallback(
+    (text: string) => {
+      if (!activeSession || !selectedProvider || !selectedModelId) {
+        setError('Pick a provider and model before sending a prompt.');
+        return;
+      }
+
+      setError(null);
+      lastSubmittedRef.current = text;
+      setInput('');
+      void sendMessage({ text } satisfies { text: string });
+    },
+    [activeSession, selectedProvider, selectedModelId, sendMessage],
+  );
+
+  const disabled = !activeSession || !selectedProvider || !selectedModelId;
+
+  return (
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <AgentFeed
+          messages={messages as UIMessage[]}
+          onQuickStart={disabled ? undefined : submit}
+          disabled={disabled || streaming}
+        />
+      </div>
+
+      <FloatingComposer
+        value={input}
+        onChange={setInput}
+        onSubmit={submit}
+        onStop={() => {
+          stop();
+        }}
+        streaming={streaming}
+        disabled={disabled}
+        mode={mode}
+        onModeChange={setMode}
+        permissionMode={permissionMode}
+        onPermissionChange={setPermissionMode}
+        reasoningEffort={reasoningEffort}
+        providerLabel={selectedProvider?.name ?? 'No provider'}
+        modelLabel={selectedModelId?.split('/').pop() ?? '—'}
+        onOpenProviderModal={() => setProviderModalOpen(true)}
+        error={error}
+      />
+    </>
+  );
+}

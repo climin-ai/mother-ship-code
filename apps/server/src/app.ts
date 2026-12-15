@@ -4,6 +4,7 @@ import { config } from './config.js';
 import { defaultRateLimit } from './middleware/rate-limit.js';
 import { sameOriginGuard } from './middleware/same-origin.js';
 import { createAuthRoutes } from './routes/auth.routes.js';
+import { createApprovalRoutes, createChatRoutes } from './routes/chat.routes.js';
 import { createProviderRoutes } from './routes/providers.routes.js';
 import { createSessionRoutes } from './routes/sessions.routes.js';
 import { createSystemRoutes } from './routes/system.routes.js';
@@ -62,6 +63,8 @@ export function createApp(): Hono {
   app.route('/api/v1/workspaces', createWorkspaceRoutes());
   app.route('/api/v1/providers', createProviderRoutes());
   app.route('/api/v1/sessions', createSessionRoutes());
+  app.route('/api/v1/chat', createChatRoutes());
+  app.route('/api/v1/runs', createApprovalRoutes());
 
   return app;
 }

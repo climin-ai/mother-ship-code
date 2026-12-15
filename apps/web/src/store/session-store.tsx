@@ -29,9 +29,12 @@ interface SessionStoreValue {
   selectedModelId: string | null;
   reasoningEffort: ReasoningEffort;
   providerModalOpen: boolean;
+  /** Live throughput from the latest completed run, read back from SQLite. */
+  tokensPerSecond: number;
   setSessionQuery: (query: string) => void;
   setProviderModalOpen: (open: boolean) => void;
   setReasoningEffort: (effort: ReasoningEffort) => void;
+  setTokensPerSecond: (value: number) => void;
   selectModel: (providerId: string, modelId: string) => void;
   selectSession: (sessionId: string) => void;
   refreshSessions: () => Promise<void>;
@@ -68,6 +71,7 @@ export function SessionProvider({
   const [explicitModelId, setExplicitModelId] = useState<string | null>(null);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('max');
   const [providerModalOpen, setProviderModalOpen] = useState(false);
+  const [tokensPerSecond, setTokensPerSecond] = useState(0);
 
   const handleFailure = useCallback(
     (caught: unknown): void => {
@@ -239,9 +243,11 @@ export function SessionProvider({
       selectedModelId,
       reasoningEffort,
       providerModalOpen,
+      tokensPerSecond,
       setSessionQuery,
       setProviderModalOpen,
       setReasoningEffort,
+      setTokensPerSecond,
       selectModel,
       selectSession: setActiveSessionId,
       refreshSessions,
@@ -262,6 +268,7 @@ export function SessionProvider({
       selectedModelId,
       reasoningEffort,
       providerModalOpen,
+      tokensPerSecond,
       selectModel,
       refreshSessions,
       refreshProviders,

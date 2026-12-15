@@ -1,0 +1,150 @@
+import { Hono } from 'hono';
+import { createUIMessageStream, createUIMessageStreamResponse, type UIMessage } from 'ai';
+import {
+  ApiError,
+  approvalRequestSchema,
+  chatRequestSchema,
+  type PermissionMode,
+} from '@mothership/shared';
+import { requireAdmin } from '../auth/middleware.js';
+import {
+  findDefaultProvider,
+  findProviderById,
+  findSessionById,
+  findWorkspaceById,
+  touchSession,
+} from '../db/queries.js';
+import { resolveApproval } from '../agent/approvals.js';
+import { runAgentTurn } from '../agent/orchestrator.js';
+import { chatRateLimit } from '../middleware/rate-limit.js';
+import { resolveModelId } from '../services/session-model.js';
+
+/**
+ * Chat / agent execution (docs/API.md §3.5) and tool approvals (§3.6).
+ */
+export function createChatRoutes(): Hono {
+  const chat = new Hono();
+
+  chat.use('*', requireAdmin);
+
+  chat.post('/', chatRateLimit, async (c) => {
+    const raw = await c.req.json().catch(() => null);
+    const parsed = chatRequestSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid chat payload', {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const body = parsed.data;
+
+    const session = findSessionById(body.session_id);
+    if (!session) {
+      throw new ApiError('NOT_FOUND', 'Session not found', { field: 'session_id' });
+    }
+
+    const workspace = findWorkspaceById(body.workspace_id);
+    if (!workspace) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found', { field: 'workspace_id' });
+    }
+
+    if (session.workspace_id !== workspace.id) {
+      throw new ApiError('VALIDATION_ERROR', 'Session does not belong to this workspace');
+    }
+
+    const provider = body.provider_id
+      ? findProviderById(body.provider_id)
+      : session.provider_id
+        ? findProviderById(session.provider_id)
+        : findDefaultProvider();
+
+    if (!provider) {
+      throw new ApiError('NOT_FOUND', 'No provider is configured for this run');
+    }
+
+    const modelId = resolveModelId({
+      provider,
+      explicitModelId: body.model_id,
+      currentModelId: session.model_id,
+      providerChanged: provider.id !== session.provider_id,
+    });
+
+    const permissionMode: PermissionMode = body.permission_mode ?? session.permission_mode;
+
+    // Unprovisioned elevated modes are refused up front, not silently downgraded
+    // (docs/AUTH_SECURITY.md §3).
+    if (permissionMode === 'extended_path' || permissionMode === 'full_ssd') {
+      throw new ApiError(
+        'SANDBOX_VIOLATION',
+        `${permissionMode} is not provisioned on this deployment`,
+        { permission_mode: permissionMode },
+      );
+    }
+
+    const uiMessages = body.messages as unknown as UIMessage[];
+    const abortSignal = c.req.raw.signal;
+
+    touchSession(session.id);
+
+    const stream = createUIMessageStream({
+      execute: async ({ writer }) => {
+        await runAgentTurn({
+          session,
+          workspace,
+          provider,
+          modelId,
+          permissionMode,
+          uiMessages,
+          writer,
+          abortSignal,
+        });
+      },
+      onError: (error) =>
+        error instanceof Error ? `Upstream error: ${error.message}` : 'Upstream error',
+    });
+
+    return createUIMessageStreamResponse({ stream });
+  });
+
+  return chat;
+}
+
+/**
+ * Tool approvals live under their own resource (docs/API.md §3.6) so the URL
+ * matches the contract exactly.
+ */
+export function createApprovalRoutes(): Hono {
+  const approvals = new Hono();
+
+  approvals.use('*', requireAdmin);
+
+  approvals.post('/:id/approvals', async (c) => {
+    const runId = c.req.param('id');
+    const raw = await c.req.json().catch(() => null);
+    const parsed = approvalRequestSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid approval payload', {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const outcome = resolveApproval(parsed.data.approval_id, runId, parsed.data.decision);
+
+    if (outcome === 'not_found') {
+      // Expired, already resolved, or never belonged to this run.
+      throw new ApiError('CONFLICT', 'This approval is expired or was already resolved');
+    }
+
+    return c.json({ accepted: true as const });
+  });
+
+  return approvals;
+}
