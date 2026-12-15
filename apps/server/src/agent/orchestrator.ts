@@ -142,20 +142,25 @@ function buildToolSet(params: {
       }
     }
 
-    const result = await runTool(name, ctx, rawArgs);
+    // A5: the audit row must never stay `running`. Whatever happens — a throw, an
+    // abort, a refusal — the call is finalised exactly once.
+    let result: Awaited<ReturnType<typeof runTool>> | undefined;
 
-    const durationMs = Date.now() - startedAt;
-    timing.ms += durationMs;
+    try {
+      result = await runTool(name, ctx, rawArgs);
+      return result;
+    } finally {
+      const durationMs = Date.now() - startedAt;
+      timing.ms += durationMs;
 
-    completeToolCall({
-      id: callId,
-      status: result.blocked ? 'blocked' : result.ok ? 'success' : 'error',
-      exit_code: result.exitCode ?? null,
-      output_preview: result.output.slice(0, 4096),
-      duration_ms: durationMs,
-    });
-
-    return result;
+      completeToolCall({
+        id: callId,
+        status: result?.blocked ? 'blocked' : result?.ok ? 'success' : 'error',
+        exit_code: result?.exitCode ?? null,
+        output_preview: (result?.output ?? 'Tool did not complete').slice(0, 4096),
+        duration_ms: durationMs,
+      });
+    }
   };
 
   return {
@@ -234,6 +239,8 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   const ctx: SandboxContext = {
     workspaceRoot: input.workspace.local_path,
     mode: input.permissionMode,
+    // A5: Stop must reach the tools, not just the stream.
+    abortSignal: input.abortSignal,
   };
 
   /**

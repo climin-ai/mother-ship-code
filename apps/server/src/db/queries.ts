@@ -759,14 +759,27 @@ export function clearDefaultProviders(exceptId?: string): void {
  * telemetry permanently stuck in the running state.
  */
 export function failInterruptedRuns(): number {
-  const result = getDb()
-    .prepare(
-      `UPDATE runs SET status = 'failed', error_code = 'INTERRUPTED', updated_at = ${NOW}
-       WHERE status = 'running'`,
-    )
-    .run();
+  const db = getDb();
 
-  return result.changes;
+  const sweep = db.transaction(() => {
+    const runs = db
+      .prepare(
+        `UPDATE runs SET status = 'failed', error_code = 'INTERRUPTED', updated_at = ${NOW}
+         WHERE status = 'running'`,
+      )
+      .run();
+
+    // A5: a tool call cannot outlive its run, so any row still `running` here was
+    // orphaned by the same crash.
+    db.prepare(
+      `UPDATE tool_calls SET status = 'error', updated_at = ${NOW}
+       WHERE status = 'running'`,
+    ).run();
+
+    return runs.changes;
+  });
+
+  return sweep();
 }
 
 /* ── Pull requests ─────────────────────────────────────────────────────────── */

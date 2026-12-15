@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_LIMITS } from '@mothership/shared';
 import { runTool } from '../index.js';
+import { execFileSync } from 'node:child_process';
 import { executeRunCommand } from '../run-command.js';
 import type { SandboxContext } from '../sandbox.js';
 
@@ -194,6 +195,23 @@ describe('search_code', () => {
   });
 });
 
+/**
+ * A runtime-generated token, embedded as the shell's `$0`, so `pgrep` matches
+ * only the spawned process — never the test runner's own command line.
+ */
+function marker(): string {
+  return `mthr${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function processCount(token: string): number {
+  try {
+    const out = execFileSync('pgrep', ['-f', token], { encoding: 'utf8' }).trim();
+    return out.length === 0 ? 0 : out.split('\n').length;
+  } catch {
+    return 0;
+  }
+}
+
 describe('run_command', () => {
   it('runs a benign command and returns its output', async () => {
     const result = await runTool('run_command', ctx(), { command: 'echo hello' });
@@ -258,6 +276,36 @@ describe('run_command', () => {
   it('rejects an empty command', async () => {
     const result = await runTool('run_command', ctx(), { command: '   ' });
     expect(result.ok).toBe(false);
+  });
+
+  it('kills the whole process tree on timeout, not just the shell', async () => {
+    // A5: `sh` was killed but its child survived.
+    const token = marker();
+    const result = await executeRunCommand(
+      ctx(),
+      { command: `sh -c 'sleep 31337' ${token}` },
+      { timeoutMs: 400 },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('timed out');
+    expect(processCount(token)).toBe(0);
+  });
+
+  it('aborts a running command when the operator stops the run', async () => {
+    const controller = new AbortController();
+    const token = marker();
+    setTimeout(() => controller.abort(), 150);
+
+    const result = await executeRunCommand(
+      ctx({ abortSignal: controller.signal }),
+      { command: `sh -c 'sleep 31337' ${token}` },
+      { timeoutMs: 30_000 },
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('Aborted by operator');
+    expect(processCount(token)).toBe(0);
   });
 
   it('kills a command that exceeds the timeout', async () => {

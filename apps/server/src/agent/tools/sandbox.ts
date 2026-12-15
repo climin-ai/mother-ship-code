@@ -22,6 +22,11 @@ export interface SandboxContext {
   extendedRoot?: string;
   /** True only when the operator has provisioned host-wide access. */
   fullSsdEnabled?: boolean;
+  /**
+   * A5: the active run's abort signal. A tool that can block must stop when the
+   * operator presses Stop, instead of leaving a child process behind.
+   */
+  abortSignal?: AbortSignal;
 }
 
 export type ToolName =

@@ -35,7 +35,20 @@ export async function executeRunCommand(
       cwd,
       env: shellEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
+      // A5: a group of its own, so the timeout and the abort can kill the whole
+      // tree. `sh` alone leaves `sleep 31337` running.
+      detached: true,
     });
+
+    /** Kill the whole process group, not just the shell. */
+    const killTree = (): void => {
+      if (!child.pid) return;
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
+    };
 
     let output = '';
     let truncated = false;
@@ -63,7 +76,7 @@ export async function executeRunCommand(
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      child.kill('SIGKILL');
+      killTree();
       resolve({
         ok: false,
         output: `Command timed out after ${Math.round(timeoutMs / 1000)}s\n${output}`.trim(),
@@ -77,6 +90,22 @@ export async function executeRunCommand(
       clearTimeout(timer);
       resolve({ ok: false, output: `Failed to start command: ${error.message}` });
     });
+
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      killTree();
+      resolve({ ok: false, output: 'Aborted by operator' });
+    };
+
+    if (ctx.abortSignal) {
+      if (ctx.abortSignal.aborted) {
+        onAbort();
+        return;
+      }
+      ctx.abortSignal.addEventListener('abort', onAbort, { once: true });
+    }
 
     child.on('close', (code) => {
       if (settled) return;

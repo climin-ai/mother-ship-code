@@ -243,7 +243,7 @@
   * **Files:** `apps/server/src/routes/chat.routes.ts`, `apps/server/src/agent/orchestrator.ts`
   * **Verify:** mock LLM asserts the incoming body contains `reasoning_effort: 'high'` when the session is set to `high`, and does not contain it for `default`.
 
-- [ ] **A5 Stop must really stop** (`run-command.ts`, `orchestrator.ts`, [ran], MEDIUM)
+- [x] **A5 Stop must really stop** (`run-command.ts`, `orchestrator.ts`, [ran], MEDIUM)
   * **Problem:** (a) the timeout runs `child.kill('SIGKILL')` on `sh` only. With `sleep 31337; echo done` and a short timeout, the `sleep` was still running afterwards. (b) `executeRunCommand` has no abort parameter: aborting mid-`sleep 41` marked the run `aborted` but left `sleep 41` running and the `tool_calls` row at `running` forever. This fails FEATURES F4: "Stop cleanly aborts the active stream and server process".
   * **Build:**
     1. Spawn with `detached: true` and kill the group: `process.kill(-child.pid!, 'SIGKILL')` in both the timeout and the abort path.
