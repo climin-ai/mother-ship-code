@@ -5,6 +5,8 @@ import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { SlideOverDrawer } from '@/components/drawers/SlideOverDrawer';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 
 /**
  * VPS Files & PLAN.md drawer (DESIGN.md §6.3, docs/FEATURES.md Feature 6).
@@ -76,9 +78,9 @@ export function VpsFilesDrawer({
 
       {filesLoading && files.length === 0 ? (
         <div className="mt-2 flex flex-col gap-1.5" aria-hidden="true">
-          <div className="h-3 w-3/4 animate-pulse rounded bg-elevated" />
-          <div className="h-3 w-2/3 animate-pulse rounded bg-elevated" />
-          <div className="h-3 w-1/2 animate-pulse rounded bg-elevated" />
+          <Skeleton className="h-3 w-3/4" />
+          <Skeleton className="h-3 w-2/3" />
+          <Skeleton className="h-3 w-1/2" />
         </div>
       ) : changed.length === 0 ? (
         <p className="mt-2 text-ui text-ink-secondary">No files changed on the VPS.</p>
@@ -129,15 +131,15 @@ export function VpsFilesDrawer({
               {plan.completed_count}/{plan.total_count} slices complete
             </p>
 
-            <button
+            <Button
               type="button"
               onClick={execute}
               disabled={!activeSession}
-              className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3 py-1.5 text-ui font-semibold text-white transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+              className="mt-2.5 w-full"
             >
-              <Play aria-hidden="true" className="h-3 w-3" />
+              <Play aria-hidden="true" data-icon="inline-start" />
               <span>{activeSession ? 'Execute /next Slice' : 'Start a session first'}</span>
-            </button>
+            </Button>
           </>
         )}
       </div>

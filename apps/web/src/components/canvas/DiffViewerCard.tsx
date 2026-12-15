@@ -55,7 +55,10 @@ export function DiffViewerCard() {
   if (!activeWorkspace) return null;
   if (!diffLoading && filesChanged === 0 && !shipped) {
     return (
-      <p className="rounded-lg border border-line bg-surface px-3 py-2 text-ui text-ink-secondary">
+      <p
+        dir="auto"
+        className="rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
+      >
         Working tree clean — no uncommitted changes.
       </p>
     );

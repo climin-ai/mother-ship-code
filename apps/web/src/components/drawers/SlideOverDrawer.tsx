@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 /**
@@ -66,15 +67,15 @@ export function SlideOverDrawer({
     >
       <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">
         <h2 className="text-section-title text-ink">{title}</h2>
-        <button
+        <Button
           ref={closeRef}
-          type="button"
+          variant="ghost"
+          size="icon-xs"
           onClick={onClose}
           aria-label={`Close ${title}`}
-          className="rounded-md p-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink"
         >
-          <X aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>
+          <X aria-hidden="true" />
+        </Button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">{children}</div>

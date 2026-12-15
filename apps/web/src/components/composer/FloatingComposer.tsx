@@ -17,6 +17,8 @@ import {
 } from '@mothership/shared';
 import { cn } from '@/lib/utils';
 import { PermissionSelector } from '@/components/composer/PermissionSelector';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 
 /**
  * Zone 5 — floating bottom composer (DESIGN.md §6.2, §5.2).
@@ -104,7 +106,7 @@ export function FloatingComposer({
           Prompt the agent
         </label>
 
-        <textarea
+        <Textarea
           id="composer-input"
           ref={textareaRef}
           value={value}
@@ -112,11 +114,11 @@ export function FloatingComposer({
           onKeyDown={handleKeyDown}
           rows={1}
           placeholder="Prompt the agent"
-          className="max-h-[180px] w-full resize-none bg-transparent px-3.5 pt-3 text-body text-ink placeholder:text-ink-secondary focus:outline-none"
+          className="max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
         />
 
         {value.length === 0 ? (
-          <p className="px-3.5 pb-1 text-micro text-ink-secondary">
+          <p dir="ltr" className="px-3.5 pb-1 text-start text-micro text-ink-secondary">
             <span className="font-mono">/</span> commands · <span className="font-mono">@</span>{' '}
             files · <span className="font-mono">#</span> skills ·{' '}
             <span className="font-mono">!</span> shell
@@ -178,23 +180,25 @@ export function FloatingComposer({
           <span className="flex-1" />
 
           {streaming ? (
-            <button
+            <Button
               type="button"
               onClick={onStop}
               aria-label="Stop the run"
-              className="flex h-7 w-7 items-center justify-center rounded-md border border-ink-secondary bg-cherry text-white transition-colors duration-150 hover:border-ink hover:bg-cherry-hover"
+              size="icon-sm"
+              className="bg-cherry text-white hover:bg-cherry-hover"
             >
-              <Square aria-hidden="true" className="h-3 w-3 fill-current" />
-            </button>
+              <Square aria-hidden="true" className="fill-current" />
+            </Button>
           ) : (
-            <button
+            <Button
               type="submit"
               disabled={!canSubmit}
               aria-label="Send prompt"
-              className="flex h-7 w-7 items-center justify-center rounded-md border border-ink-secondary bg-cherry text-white transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+              size="icon-sm"
+              className="bg-cherry text-white hover:bg-cherry-hover"
             >
-              <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
+              <ArrowUp aria-hidden="true" />
+            </Button>
           )}
         </div>
       </form>

@@ -1,5 +1,7 @@
 import type { UIMessage } from 'ai';
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 
 /**
  * Zone 3 — the agent execution canvas (DESIGN.md §6.2).
@@ -39,28 +41,31 @@ export function AgentFeed({ messages, onQuickStart, disabled = false }: AgentFee
   if (messages.length === 0) {
     return (
       <div className="mx-auto w-full max-w-[896px] px-4 py-10">
-        <div className="rounded-xl border border-line bg-surface p-6">
-          <h1 className="text-page-title text-ink">No prompts yet</h1>
-          <p className="mt-2 max-w-md text-body text-ink-secondary">
-            Ask the agent to read, edit or test this repository. Every tool call is audited.
-          </p>
+        <Card>
+          <CardContent className="flex flex-col gap-2 p-6">
+            <h1 className="text-page-title text-ink">No prompts yet</h1>
+            <p className="mt-2 max-w-md text-body text-ink-secondary">
+              Ask the agent to read, edit or test this repository. Every tool call is audited.
+            </p>
 
-          {onQuickStart ? (
-            <div className="mt-4 flex flex-wrap gap-2">
-              {QUICK_STARTS.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onQuickStart(item.prompt)}
-                  className="rounded-md border border-ink-secondary bg-canvas px-2.5 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:text-ink-muted"
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
+            {onQuickStart ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {QUICK_STARTS.map((item) => (
+                  <Button
+                    key={item.label}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => onQuickStart(item.prompt)}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
       </div>
     );
   }

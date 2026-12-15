@@ -89,7 +89,7 @@ export function WorkspaceSubHeader() {
   }
 
   return (
-    <div className="flex h-subheader shrink-0 items-center justify-between gap-2 border-b border-line bg-base px-3">
+    <div className="flex h-subheader shrink-0 items-center justify-between gap-2 border-b border-line bg-canvas px-3">
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="truncate text-ui text-ink-secondary">
           {activeWorkspace ? activeWorkspace.name : 'No workspace'}
@@ -123,7 +123,7 @@ export function WorkspaceSubHeader() {
                   }}
                   onBlur={() => void commitRename()}
                   maxLength={120}
-                  className="min-w-0 rounded-md border border-focusring bg-base px-1.5 py-0.5 text-ui text-ink"
+                  className="min-w-0 rounded-md border border-focusring bg-canvas px-1.5 py-0.5 text-ui text-ink"
                 />
                 <button
                   type="button"

@@ -3,6 +3,8 @@ import { CircleNotch } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { MothershipMark } from '@/components/brand/MothershipMark';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 interface LoginPageProps {
   /** Called once the server has accepted the password and set the session cookie. */
@@ -86,7 +88,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
               Admin Password
             </label>
 
-            <input
+            <Input
               id={passwordId}
               name="password"
               type="password"
@@ -104,13 +106,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
                   setError(null);
                 }
               }}
-              className={cn(
-                'w-full rounded-md border bg-canvas px-3 py-2 text-ui text-ink',
-                'placeholder:text-ink-secondary',
-                'transition-colors duration-150',
-                'disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary',
-                hasError ? 'border-crimson-border' : 'border-ink-secondary hover:border-ink',
-              )}
+              className={cn('text-ui', hasError && 'border-crimson-border')}
             />
 
             {hasError && error ? (
@@ -124,29 +120,24 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
             ) : null}
           </div>
 
-          <button
+          <Button
             type="submit"
             disabled={isSubmitting}
             aria-busy={isSubmitting}
             className={cn(
-              'mt-4 flex w-full items-center justify-center gap-2 rounded-md border px-3.5 py-2',
-              'text-ui font-semibold text-white',
-              'transition-colors duration-150',
-              hasError
-                ? 'border-crimson-border bg-crimson-bg text-crimson-text'
-                : 'border-ink-secondary bg-cherry hover:border-ink hover:bg-cherry-hover',
-              'disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary',
+              'mt-4 w-full',
+              hasError && 'border-crimson-border bg-crimson-bg text-crimson-text',
             )}
           >
             {isSubmitting ? (
               <>
-                <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                <CircleNotch aria-hidden="true" className="animate-spin" data-icon="inline-start" />
                 <span>Signing in…</span>
               </>
             ) : (
               <span>Sign In</span>
             )}
-          </button>
+          </Button>
 
           <p className="mt-5 text-center text-micro text-ink-secondary">
             Self-hosted VPS · HTTP-only JWT session

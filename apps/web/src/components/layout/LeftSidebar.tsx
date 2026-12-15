@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CaretDown, FileCode, House, MagnifyingGlass, Plus, SignOut } from '@phosphor-icons/react';
 import type { SessionDto, WorkspaceDto } from '@mothership/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
@@ -100,14 +103,14 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             aria-hidden="true"
             className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
           />
-          <input
+          <Input
             ref={searchRef}
             type="search"
             value={sessionQuery}
             onChange={(event) => setSessionQuery(event.target.value)}
             placeholder="Search sessions…"
             aria-label="Search sessions"
-            className="w-full w-full rounded-md border border-ink-secondary bg-canvas py-1.5 py-1.5 ps-7 pe-2 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
+            className="ps-7"
           />
         </div>
 
@@ -119,7 +122,9 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             <FileCode aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Automations</span>
           </span>
-          <span className="font-mono text-code text-ink-secondary">/next</span>
+          <span dir="ltr" className="font-mono text-code text-ink-secondary">
+            /next
+          </span>
         </button>
 
         <button
@@ -138,8 +143,8 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
 
         {sessionsLoading && workspaces.length === 0 ? (
           <div className="flex flex-col gap-1.5 px-1" aria-hidden="true">
-            <div className="h-4 w-3/4 animate-pulse rounded bg-elevated" />
-            <div className="h-4 w-2/3 animate-pulse rounded bg-elevated" />
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-4 w-2/3" />
           </div>
         ) : visibleWorkspaces.length === 0 ? (
           <p className="px-1 py-3 text-ui text-ink-secondary">
@@ -178,19 +183,16 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                         {workspace.name}
                       </button>
                       {workspace.has_plan_md ? (
-                        <span
-                          className="font-mono text-code text-ink-secondary"
-                          title="This repository ships a PLAN.md"
-                        >
+                        <Badge variant="outline" className="font-mono text-code">
                           plan
-                        </span>
+                        </Badge>
                       ) : null}
                     </summary>
 
                     {sessionsLoading && workspaceSessions.length === 0 ? (
                       <div className="ms-6 flex flex-col gap-1 py-1" aria-hidden="true">
-                        <div className="h-3 w-2/3 animate-pulse rounded bg-elevated" />
-                        <div className="h-3 w-1/2 animate-pulse rounded bg-elevated" />
+                        <Skeleton className="h-3 w-2/3" />
+                        <Skeleton className="h-3 w-1/2" />
                       </div>
                     ) : workspaceSessions.length === 0 ? (
                       <p className="px-6 py-1.5 text-code font-mono text-ink-secondary">
@@ -218,8 +220,13 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                 )}
                                 title={session.title}
                               >
-                                <span className="truncate text-ui">{session.title}</span>
-                                <span className="truncate font-mono text-code text-ink-secondary">
+                                <span dir="auto" className="truncate text-ui">
+                                  {session.title}
+                                </span>
+                                <span
+                                  dir="ltr"
+                                  className="truncate font-mono text-code text-ink-secondary"
+                                >
                                   {formatRelativeTime(session.last_activity_at)}
                                 </span>
                               </button>
@@ -237,7 +244,11 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
       </div>
 
       <div className="flex items-center justify-between gap-1 border-t border-line px-2 py-1.5">
-        <span className="truncate font-mono text-code text-ink-secondary" title={mountPath}>
+        <span
+          dir="ltr"
+          className="truncate font-mono text-code text-ink-secondary"
+          title={mountPath}
+        >
           {mountPath}
         </span>
 

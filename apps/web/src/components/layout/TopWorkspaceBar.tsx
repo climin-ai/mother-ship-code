@@ -1,7 +1,8 @@
 import { HardDrives, Plus, SidebarSimple, X } from '@phosphor-icons/react';
 import { cn, formatBytes, formatTokensPerSecond } from '@/lib/utils';
-import { useWorkspaceStore } from '@/store/workspace-store';
+import { Button } from '@/components/ui/button';
 import { MothershipMark } from '@/components/brand/MothershipMark';
+import { useWorkspaceStore } from '@/store/workspace-store';
 
 interface TopWorkspaceBarProps {
   /** Live throughput from the streaming run; 0 when idle. */
@@ -30,15 +31,15 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
 
   return (
     <header className="flex h-[44px] shrink-0 items-center gap-2 border-b border-line bg-sidebar px-2.5">
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         onClick={toggleSidebar}
         aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         aria-expanded={!sidebarCollapsed}
-        className="rounded-md p-1.5 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
       >
-        <SidebarSimple aria-hidden="true" className="h-4 w-4" />
-      </button>
+        <SidebarSimple aria-hidden="true" />
+      </Button>
 
       <div className="flex shrink-0 items-center gap-1.5">
         <MothershipMark className="h-5 w-5" />
@@ -79,31 +80,28 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
                 <span className="max-w-[180px] truncate">{workspace.name}</span>
               </button>
 
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 onClick={() => closeWorkspace(workspace.id)}
                 aria-label={`Close ${workspace.name} tab`}
-                className={cn(
-                  'ms-0.5 self-center rounded p-1 transition-colors duration-150',
-                  isActive
-                    ? 'text-ink-secondary hover:bg-elevated hover:text-ink'
-                    : 'text-ink-muted hover:bg-surface hover:text-ink',
-                )}
+                className="ms-0.5 self-center"
               >
-                <X aria-hidden="true" className="h-3 w-3" />
-              </button>
+                <X aria-hidden="true" />
+              </Button>
             </div>
           );
         })}
 
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="sm"
           onClick={(event) => openCloneModal(event.currentTarget)}
-          className="ms-1 flex shrink-0 items-center gap-1 self-center rounded-md border border-ink-secondary bg-surface px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated"
+          className="ms-1 self-center"
         >
-          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          <Plus aria-hidden="true" data-icon="inline-start" />
           <span>Clone Repo</span>
-        </button>
+        </Button>
       </nav>
 
       {/* Only shown while a run is live: an idle "-- tok/s" reads as broken. */}

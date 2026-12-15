@@ -4,6 +4,7 @@ import { cn, formatCount, formatUsd, latestCompletedRun } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { SlideOverDrawer } from '@/components/drawers/SlideOverDrawer';
+import { Skeleton } from '@/components/ui/skeleton';
 
 /**
  * Context & Telemetry Inspector (DESIGN.md §6.3, docs/FEATURES.md Feature 7).
@@ -52,7 +53,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
       {telemetryLoading && !session ? (
         <div className="grid grid-cols-2 gap-2" aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="h-12 animate-pulse rounded bg-elevated" />
+            <Skeleton key={index} className="h-12" />
           ))}
         </div>
       ) : (
