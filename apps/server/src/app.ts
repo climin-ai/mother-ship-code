@@ -1,0 +1,63 @@
+import { Hono } from 'hono';
+import { ApiError } from '@mothership/shared';
+import { config } from './config.js';
+import { defaultRateLimit } from './middleware/rate-limit.js';
+import { sameOriginGuard } from './middleware/same-origin.js';
+import { createAuthRoutes } from './routes/auth.routes.js';
+import { createSystemRoutes } from './routes/system.routes.js';
+import { createWorkspaceRoutes } from './routes/workspaces.routes.js';
+
+/**
+ * The Hono application, separated from the listener so tests can exercise it
+ * without binding a port.
+ *
+ * Every error leaves through `onError` in the standardized envelope from
+ * docs/API.md §1.3.
+ */
+export function createApp(): Hono {
+  const app = new Hono();
+
+  // Hardening headers (docs/AUTH_SECURITY.md §4). Fonts and assets are
+  // same-origin, so no external hosts are ever allowlisted.
+  app.use('*', async (c, next) => {
+    await next();
+    c.header(
+      'Content-Security-Policy',
+      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    );
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Referrer-Policy', 'no-referrer');
+  });
+
+  app.use('/api/v1/*', sameOriginGuard);
+  app.use('/api/v1/*', defaultRateLimit);
+
+  app.onError((error, c) => {
+    if (error instanceof ApiError) {
+      return c.json(error.toBody(), error.status as 400);
+    }
+
+    console.error('[unhandled]', error);
+    return c.json(
+      {
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: config.isProduction ? 'Unexpected server error' : error.message,
+        },
+      },
+      500,
+    );
+  });
+
+  app.notFound((c) => c.json({ error: { code: 'NOT_FOUND', message: 'Route not found' } }, 404));
+
+  // Public liveness — no SQLite query, no host metadata (docs/API.md §3.7).
+  app.get('/api/v1/health', (c) => c.json({ status: 'ok' }));
+
+  app.route('/api/v1/auth', createAuthRoutes());
+  app.route('/api/v1/system', createSystemRoutes());
+  app.route('/api/v1/workspaces', createWorkspaceRoutes());
+
+  return app;
+}

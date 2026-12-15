@@ -1,0 +1,10 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+
+# pnpm 12 blocks lifecycle scripts unless explicitly allowed. Only these two
+# dependencies legitimately need them: better-sqlite3 compiles its native
+# binding, and esbuild downloads its platform binary.
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

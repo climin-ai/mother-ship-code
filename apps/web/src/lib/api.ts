@@ -1,0 +1,157 @@
+import type {
+  ApiErrorBody,
+  AuthMeResponse,
+  Paginated,
+  PermissionMode,
+  ProviderDto,
+  SessionDto,
+  WorkspaceDto,
+} from '@mothership/shared';
+
+/**
+ * Typed fetch wrapper for `/api/v1` (ARCHITECTURE.md §4.1).
+ *
+ * - `credentials: 'include'` so the HTTP-only session cookie travels with every call.
+ * - Non-2xx responses are normalized into `ApiClientError` carrying the server's
+ *   standardized `{ error: { code, message, details } }` envelope.
+ */
+export class ApiClientError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly details?: Record<string, unknown>;
+
+  constructor(status: number, body: ApiErrorBody | null, fallback: string) {
+    super(body?.error.message ?? fallback);
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.code = body?.error.code ?? 'INTERNAL_ERROR';
+    this.details = body?.error.details;
+  }
+
+  get isUnauthorized(): boolean {
+    return this.status === 401;
+  }
+}
+
+const BASE_PATH = '/api/v1';
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_PATH}${path}`, {
+      ...init,
+      headers,
+      credentials: 'include',
+    });
+  } catch {
+    throw new ApiClientError(0, null, 'Network request failed');
+  }
+
+  const raw = await response.text();
+  let body: unknown = null;
+
+  if (raw.length > 0) {
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      body = null;
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiClientError(
+      response.status,
+      body as ApiErrorBody | null,
+      `Request failed with status ${response.status}`,
+    );
+  }
+
+  return body as T;
+}
+
+const get = <T>(path: string): Promise<T> => request<T>(path);
+const post = <T>(path: string, body?: unknown): Promise<T> =>
+  request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+const patch = <T>(path: string, body?: unknown): Promise<T> =>
+  request<T>(path, { method: 'PATCH', body: body === undefined ? undefined : JSON.stringify(body) });
+const del = <T>(path: string): Promise<T> => request<T>(path, { method: 'DELETE' });
+
+export interface CreateWorkspaceInput {
+  repo_url: string;
+  github_pat?: string;
+  default_permission_mode?: PermissionMode;
+}
+
+export interface UpdateWorkspaceInput {
+  github_pat?: string | null;
+  default_permission_mode?: PermissionMode;
+}
+
+export interface CreateSessionInput {
+  workspace_id: string;
+  provider_id?: string;
+  title?: string;
+  model_id?: string;
+  mode?: SessionDto['mode'];
+  reasoning_effort?: string;
+  permission_mode?: PermissionMode;
+}
+
+export interface SystemInfo {
+  hostname: string;
+  ssd: { used_bytes: number; total_bytes: number };
+}
+
+export const api = {
+  auth: {
+    me: () => get<AuthMeResponse>('/auth/me'),
+    login: (password: string) =>
+      post<{ authenticated: true; role: 'admin' }>('/auth/login', { password }),
+    logout: () => post<{ authenticated: false }>('/auth/logout'),
+  },
+
+  system: {
+    health: () => get<{ status: 'ok' }>('/health'),
+    info: () => get<SystemInfo>('/system'),
+  },
+
+  workspaces: {
+    list: (query: { q?: string; limit?: number; offset?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (query.q) params.set('q', query.q);
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      if (query.offset !== undefined) params.set('offset', String(query.offset));
+      const suffix = params.size > 0 ? `?${params.toString()}` : '';
+      return get<Paginated<WorkspaceDto>>(`/workspaces${suffix}`);
+    },
+    create: (input: CreateWorkspaceInput) => post<WorkspaceDto>('/workspaces', input),
+    update: (id: string, input: UpdateWorkspaceInput) =>
+      patch<WorkspaceDto>(`/workspaces/${encodeURIComponent(id)}`, input),
+    remove: (id: string, purgeFiles = false) =>
+      del<{ deleted: true; id: string; files_purged: boolean }>(
+        `/workspaces/${encodeURIComponent(id)}${purgeFiles ? '?purge_files=true' : ''}`,
+      ),
+  },
+
+  providers: {
+    list: () => get<Paginated<ProviderDto>>('/providers'),
+  },
+
+  sessions: {
+    list: (query: { workspace_id?: string; q?: string; limit?: number; offset?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (query.workspace_id) params.set('workspace_id', query.workspace_id);
+      if (query.q) params.set('q', query.q);
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      if (query.offset !== undefined) params.set('offset', String(query.offset));
+      const suffix = params.size > 0 ? `?${params.toString()}` : '';
+      return get<Paginated<SessionDto>>(`/sessions${suffix}`);
+    },
+    create: (input: CreateSessionInput) => post<SessionDto>('/sessions', input),
+  },
+};

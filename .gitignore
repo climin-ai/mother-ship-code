@@ -16,6 +16,10 @@ build/
 *.pem
 *.key
 
+# Runtime state (local dev volumes)
+.data/
+workspaces/
+
 # SQLite (WAL mode artifacts)
 *.db
 *.db-shm

@@ -1,0 +1,152 @@
+import { z } from 'zod';
+
+/**
+ * A workspace slug is exactly one directory segment under WORKSPACES_DIR and is
+ * the only value that determines a repository path (PRD.md §4, docs/DATABASE.md §2.2).
+ */
+export const WORKSPACE_SLUG_PATTERN = /^[a-z0-9_-]+$/;
+
+export const workspaceSlugSchema = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(WORKSPACE_SLUG_PATTERN, 'slug must match ^[a-z0-9_-]+$');
+
+/**
+ * VPS filesystem permission modes, ordered from narrowest to widest.
+ * Only the two workspace-scoped modes are provisioned by default; the elevated
+ * modes require explicit operator provisioning (docs/AUTH_SECURITY.md §3).
+ */
+export const PERMISSION_MODES = [
+  'workspace_jail',
+  'read_only',
+  'extended_path',
+  'full_ssd',
+] as const;
+export const permissionModeSchema = z.enum(PERMISSION_MODES);
+export type PermissionMode = z.infer<typeof permissionModeSchema>;
+
+export const PERMISSION_MODE_LABELS: Record<PermissionMode, string> = {
+  workspace_jail: 'Workspace Jail',
+  read_only: 'Read-Only SSD',
+  extended_path: 'Extended VPS Path',
+  full_ssd: 'Full VPS SSD',
+};
+
+/** Modes that are provisioned and selectable in the composer. */
+export const DEFAULT_AVAILABLE_PERMISSION_MODES: readonly PermissionMode[] = [
+  'workspace_jail',
+  'read_only',
+];
+
+export const SESSION_MODES = ['build', 'plan', 'next', 'ask'] as const;
+export const sessionModeSchema = z.enum(SESSION_MODES);
+export type SessionMode = z.infer<typeof sessionModeSchema>;
+
+export const SESSION_MODE_LABELS: Record<SessionMode, string> = {
+  build: 'Build',
+  plan: 'Plan',
+  next: 'Run /next',
+  ask: 'Ask',
+};
+
+/** Git branch names are validated with Git's own rules (docs/AUTH_SECURITY.md §5). */
+export const BRANCH_NAME_PATTERN = /^(?!\/)(?!.*\.\.)(?!.*\/$)[A-Za-z0-9._\/-]{1,120}$/;
+
+export const branchNameSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(BRANCH_NAME_PATTERN, 'invalid git branch name');
+
+/** GitHub HTTPS clone URL. SSH remotes are out of scope for v1. */
+export const repoUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine((value) => /^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/i.test(value), {
+    message: 'repo_url must be a GitHub HTTPS repository URL',
+  });
+
+export const workspaceCreateSchema = z
+  .object({
+    repo_url: repoUrlSchema,
+    github_pat: z.string().trim().min(1).optional(),
+    default_permission_mode: permissionModeSchema.optional(),
+  })
+  .strict();
+
+export const workspaceUpdateSchema = z
+  .object({
+    github_pat: z.string().trim().min(1).nullable().optional(),
+    default_permission_mode: permissionModeSchema.optional(),
+  })
+  .strict();
+
+/** Public workspace shape. The PAT is only ever exposed as a boolean. */
+export interface WorkspaceDto {
+  id: string;
+  name: string;
+  slug: string;
+  repo_url: string;
+  default_branch: string;
+  local_path: string;
+  has_github_pat: boolean;
+  default_permission_mode: PermissionMode;
+  has_plan_md: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const sessionCreateSchema = z
+  .object({
+    workspace_id: z.string().min(1),
+    provider_id: z.string().min(1).optional(),
+    title: z.string().trim().min(1).max(120).optional(),
+    model_id: z.string().trim().min(1).optional(),
+    mode: sessionModeSchema.optional(),
+    reasoning_effort: z.enum(['default', 'minimal', 'low', 'medium', 'high', 'max']).optional(),
+    permission_mode: permissionModeSchema.optional(),
+  })
+  .strict();
+
+export const sessionUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    provider_id: z.string().min(1).optional(),
+    model_id: z.string().trim().min(1).optional(),
+    mode: sessionModeSchema.optional(),
+    reasoning_effort: z.enum(['default', 'minimal', 'low', 'medium', 'high', 'max']).optional(),
+    permission_mode: permissionModeSchema.optional(),
+  })
+  .strict();
+
+export interface SessionDto {
+  id: string;
+  workspace_id: string;
+  provider_id: string | null;
+  title: string;
+  model_id: string;
+  mode: SessionMode;
+  reasoning_effort: string;
+  permission_mode: PermissionMode;
+  total_tokens: number;
+  total_cost_usd: number;
+  last_activity_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One unchecked `- [ ]` task parsed out of a repository's PLAN.md. */
+export interface PlanSlice {
+  phase: string;
+  title: string;
+  verify_command?: string;
+}
+
+export interface PlanSummary {
+  has_plan_md: boolean;
+  next_slice: PlanSlice | null;
+  completed_count: number;
+  total_count: number;
+}

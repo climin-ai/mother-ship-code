@@ -1,0 +1,171 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * DESIGN.md §2 — solid HEX only. No gradients, no transparency, no blur.
+ * Dark is the default theme; `.dark` on <html> activates the dark values and
+ * light mode is the base `:root` set.
+ */
+@layer base {
+  :root {
+    /* Light mode (DESIGN.md §2) */
+    --bg-base: #f8f9fa;
+    --bg-sidebar: #f1f3f5;
+    --bg-surface: #ffffff;
+    --bg-elevated: #e9ecef;
+    --border-default: #dee2e6;
+    --border-strong: #adb5bd;
+
+    --primary: #8e132d;
+    --primary-hover: #750f25;
+    --primary-surface: #f9e6ea;
+    --primary-text: #8e132d;
+
+    --secondary-bg: #e8effb;
+    --secondary-border: #b6ccf2;
+    --secondary-text: #1d407a;
+
+    --text-primary: #111318;
+    --text-secondary: #495057;
+    --text-muted: #6c757d;
+
+    --success-bg: #e6f6f0;
+    --success-border: #a7e3ce;
+    --success-text: #0f6e4e;
+
+    --warning-bg: #fef4e5;
+    --warning-border: #f7d49c;
+    --warning-text: #9a5b06;
+
+    --error-bg: #fdecec;
+    --error-border: #f5b7b7;
+    --error-text: #b42318;
+
+    --focus-ring: #1d407a;
+    --backdrop: #f8f9fa;
+    --shadow-popover: 0 8px 24px #ced4da;
+    --shadow-drawer: 0 16px 40px #adb5bd;
+
+    color-scheme: light;
+  }
+
+  .dark {
+    /* Dark mode (DESIGN.md §2, default) */
+    --bg-base: #0a0b0d;
+    --bg-sidebar: #111215;
+    --bg-surface: #16181d;
+    --bg-elevated: #1c1f26;
+    --border-default: #23262e;
+    --border-strong: #343844;
+
+    --primary: #8e132d;
+    --primary-hover: #a81837;
+    --primary-surface: #260e14;
+    --primary-text: #e85a76;
+
+    --secondary-bg: #15233d;
+    --secondary-border: #254173;
+    --secondary-text: #7ba7f0;
+
+    --text-primary: #e4e4e7;
+    --text-secondary: #a1a1aa;
+    --text-muted: #71717a;
+
+    --success-bg: #0f2920;
+    --success-border: #1d5441;
+    --success-text: #34d399;
+
+    --warning-bg: #2b1e0a;
+    --warning-border: #664615;
+    --warning-text: #f59e0b;
+
+    --error-bg: #2d0e14;
+    --error-border: #7f1d1d;
+    --error-text: #f87171;
+
+    --focus-ring: #7ba7f0;
+    --backdrop: #000000;
+    --shadow-popover: 0 8px 24px #000000;
+    --shadow-drawer: 0 16px 40px #000000;
+
+    color-scheme: dark;
+  }
+
+  * {
+    @apply border-line;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-base font-sans text-body text-ink antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* DESIGN.md §7 — always-visible focus ring, never removed. */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--primary-surface);
+    color: var(--primary-text);
+  }
+
+  /* Solid, matte scrollbars — no translucency. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--bg-base);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 9999px;
+    border: 2px solid var(--bg-base);
+  }
+}
+
+@layer utilities {
+  /* Structural label used by section headers and badges. */
+  .label-micro {
+    @apply font-sans text-micro uppercase tracking-[0.06em] text-ink-secondary;
+  }
+
+  .sr-only-focusable:not(:focus):not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

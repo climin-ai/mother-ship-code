@@ -1,0 +1,11 @@
+/**
+ * @mothership/shared — the single source of truth for validation and types
+ * shared by the Hono server and the React SPA.
+ *
+ * No runtime side effects: importing this package must never touch the
+ * filesystem, network or environment.
+ */
+export * from './tools.schema.js';
+export * from './provider.schema.js';
+export * from './workspace.schema.js';
+export * from './errors.schema.js';

@@ -1,0 +1,130 @@
+import { z } from 'zod';
+
+/**
+ * The agent is locked to exactly six tools (PRD.md §4). Tool argument names are
+ * part of the public contract with the model and must never be renamed.
+ */
+export const TOOL_NAMES = [
+  'list_files',
+  'read_file',
+  'write_file',
+  'search_code',
+  'run_command',
+  'git_diff',
+] as const;
+
+export const toolNameSchema = z.enum(TOOL_NAMES);
+export type ToolName = z.infer<typeof toolNameSchema>;
+
+/**
+ * Hard safety caps. Every limit is expressed in bytes with 1 KB = 1024 bytes and
+ * stops at the first applicable limit, reporting truncation (PRD.md §4).
+ */
+export const TOOL_LIMITS = {
+  /** read_file: cap the returned slice so one file cannot flood the context window. */
+  READ_FILE_MAX_LINES: 500,
+  READ_FILE_MAX_BYTES: 50 * 1024,
+  /** search_code: ripgrep must finish fast and return few hits. */
+  SEARCH_CODE_TIMEOUT_MS: 5_000,
+  SEARCH_CODE_MAX_MATCHES: 50,
+  /** run_command: a shell call can never block a VPS for a minute. */
+  RUN_COMMAND_TIMEOUT_MS: 60_000,
+  RUN_COMMAND_MAX_OUTPUT_BYTES: 20 * 1024,
+  /** git_diff: the LLM only ever sees a small diff. */
+  GIT_DIFF_MAX_BYTES: 50 * 1024,
+  /** list_files: bounded traversal. */
+  LIST_FILES_MAX_DEPTH: 10,
+  LIST_FILES_MAX_ENTRIES: 2_000,
+} as const;
+
+/** Directory entries the traversal tools always skip. */
+export const IGNORED_PATH_SEGMENTS = ['.git', 'node_modules'] as const;
+
+/**
+ * Paths that can never be written through either file or shell tools, in every
+ * permission mode (PRD.md §4, docs/AUTH_SECURITY.md §3).
+ */
+export const PROTECTED_PATH_SEGMENTS = ['.git', '.env'] as const;
+
+export const listFilesArgsSchema = z
+  .object({
+    path: z.string().optional(),
+    maxDepth: z.number().int().min(1).max(TOOL_LIMITS.LIST_FILES_MAX_DEPTH).optional(),
+  })
+  .strict();
+
+export const readFileArgsSchema = z
+  .object({
+    path: z.string().min(1),
+    startLine: z.number().int().min(1).optional(),
+    endLine: z.number().int().min(1).optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.startLine === undefined ||
+      value.endLine === undefined ||
+      value.endLine >= value.startLine,
+    { message: 'endLine must be greater than or equal to startLine', path: ['endLine'] },
+  );
+
+export const writeFileArgsSchema = z
+  .object({
+    path: z.string().min(1),
+    content: z.string(),
+  })
+  .strict();
+
+export const searchCodeArgsSchema = z
+  .object({
+    query: z.string().min(1),
+    path: z.string().optional(),
+  })
+  .strict();
+
+export const runCommandArgsSchema = z
+  .object({
+    command: z.string().min(1),
+    cwd: z.string().optional(),
+  })
+  .strict();
+
+export const gitDiffArgsSchema = z
+  .object({
+    staged: z.boolean().optional(),
+  })
+  .strict();
+
+/** Map of tool name → its validated argument schema. */
+export const toolArgsSchemas = {
+  list_files: listFilesArgsSchema,
+  read_file: readFileArgsSchema,
+  write_file: writeFileArgsSchema,
+  search_code: searchCodeArgsSchema,
+  run_command: runCommandArgsSchema,
+  git_diff: gitDiffArgsSchema,
+} as const satisfies Record<ToolName, z.ZodTypeAny>;
+
+export type ListFilesArgs = z.infer<typeof listFilesArgsSchema>;
+export type ReadFileArgs = z.infer<typeof readFileArgsSchema>;
+export type WriteFileArgs = z.infer<typeof writeFileArgsSchema>;
+export type SearchCodeArgs = z.infer<typeof searchCodeArgsSchema>;
+export type RunCommandArgs = z.infer<typeof runCommandArgsSchema>;
+export type GitDiffArgs = z.infer<typeof gitDiffArgsSchema>;
+
+/**
+ * Structured result returned to the model instead of throwing. A blocked or
+ * failing tool never crashes the HTTP stream (ARCHITECTURE.md §4.2).
+ */
+export interface ToolResult {
+  ok: boolean;
+  /** Short human/model readable summary. */
+  output: string;
+  /** Set when output was cut by a cap. */
+  truncated?: boolean;
+  /** Process exit code, for run_command. */
+  exitCode?: number;
+  /** Machine-readable refusal reason, for blocked calls. */
+  blocked?: 'sandbox_violation' | 'protected_path' | 'read_only' | 'approval_required';
+}
+

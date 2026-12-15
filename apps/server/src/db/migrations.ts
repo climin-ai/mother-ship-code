@@ -1,0 +1,283 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../config.js';
+import type { Db } from './client.js';
+
+/**
+ * Idempotent startup migrations, applied in foreign-key dependency order
+ * (docs/DATABASE.md §7). Every statement is `IF NOT EXISTS`, so booting an
+ * existing database is a no-op and no migration ledger table is needed.
+ */
+const MIGRATIONS: readonly { id: string; sql: string }[] = [
+  {
+    id: '001_create_providers',
+    sql: `
+      CREATE TABLE IF NOT EXISTS providers (
+        id                 TEXT PRIMARY KEY,
+        name               TEXT NOT NULL UNIQUE,
+        slug               TEXT NOT NULL UNIQUE,
+        base_url           TEXT NOT NULL,
+        api_key_encrypted  TEXT DEFAULT NULL,
+        default_model      TEXT NOT NULL,
+        is_default         INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+        created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted_at         TEXT DEFAULT NULL
+      );
+    `,
+  },
+  {
+    id: '002_create_workspaces',
+    sql: `
+      CREATE TABLE IF NOT EXISTS workspaces (
+        id                       TEXT PRIMARY KEY,
+        name                     TEXT NOT NULL,
+        slug                     TEXT NOT NULL UNIQUE,
+        repo_url                 TEXT NOT NULL,
+        default_branch           TEXT NOT NULL DEFAULT 'main',
+        local_path               TEXT NOT NULL UNIQUE,
+        github_pat_encrypted     TEXT DEFAULT NULL,
+        default_permission_mode  TEXT NOT NULL DEFAULT 'workspace_jail'
+                                   CHECK (default_permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd')),
+        has_plan_md              INTEGER NOT NULL DEFAULT 0 CHECK (has_plan_md IN (0, 1)),
+        created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted_at               TEXT DEFAULT NULL
+      );
+    `,
+  },
+  {
+    id: '003_create_sessions',
+    sql: `
+      CREATE TABLE IF NOT EXISTS sessions (
+        id                TEXT PRIMARY KEY,
+        workspace_id      TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        provider_id       TEXT REFERENCES providers(id) ON DELETE SET NULL,
+        title             TEXT NOT NULL DEFAULT 'New session',
+        model_id          TEXT NOT NULL,
+        mode              TEXT NOT NULL DEFAULT 'build' CHECK (mode IN ('build', 'plan', 'next', 'ask')),
+        reasoning_effort  TEXT NOT NULL DEFAULT 'max'
+                            CHECK (reasoning_effort IN ('default', 'minimal', 'low', 'medium', 'high', 'max')),
+        permission_mode   TEXT NOT NULL DEFAULT 'workspace_jail'
+                            CHECK (permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd')),
+        total_tokens      INTEGER NOT NULL DEFAULT 0 CHECK (total_tokens >= 0),
+        total_cost_usd    REAL NOT NULL DEFAULT 0.0 CHECK (total_cost_usd >= 0.0),
+        last_activity_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted_at        TEXT DEFAULT NULL
+      );
+    `,
+  },
+  {
+    id: '004_create_messages',
+    sql: `
+      CREATE TABLE IF NOT EXISTS messages (
+        id          TEXT PRIMARY KEY,
+        session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        role        TEXT NOT NULL CHECK (role IN ('system', 'user', 'assistant')),
+        content     TEXT NOT NULL,
+        parts_json  TEXT DEFAULT NULL,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `,
+  },
+  {
+    id: '005_create_runs',
+    sql: `
+      CREATE TABLE IF NOT EXISTS runs (
+        id                 TEXT PRIMARY KEY,
+        session_id         TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        provider_id        TEXT REFERENCES providers(id) ON DELETE SET NULL,
+        model_id           TEXT NOT NULL,
+        status             TEXT NOT NULL DEFAULT 'running'
+                             CHECK (status IN ('running', 'completed', 'aborted', 'failed')),
+        input_tokens       INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+        output_tokens      INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+        cache_read_tokens  INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+        context_tokens     INTEGER DEFAULT NULL CHECK (context_tokens >= 0),
+        context_limit      INTEGER DEFAULT NULL CHECK (context_limit > 0),
+        tokens_per_sec     REAL NOT NULL DEFAULT 0.0 CHECK (tokens_per_sec >= 0.0),
+        cost_usd           REAL NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0),
+        duration_ms        INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+        error_code         TEXT DEFAULT NULL,
+        created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `,
+  },
+  {
+    id: '006_create_tool_calls',
+    sql: `
+      CREATE TABLE IF NOT EXISTS tool_calls (
+        id              TEXT PRIMARY KEY,
+        run_id          TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        tool_name       TEXT NOT NULL
+                          CHECK (tool_name IN ('list_files', 'read_file', 'write_file', 'search_code', 'run_command', 'git_diff')),
+        args_json       TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'running'
+                          CHECK (status IN ('running', 'success', 'error', 'blocked')),
+        exit_code       INTEGER DEFAULT NULL,
+        output_preview  TEXT DEFAULT NULL,
+        duration_ms     INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+        created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `,
+  },
+  {
+    id: '007_create_pull_requests',
+    sql: `
+      CREATE TABLE IF NOT EXISTS pull_requests (
+        id            TEXT PRIMARY KEY,
+        workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        session_id    TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+        branch_name   TEXT NOT NULL,
+        commit_sha    TEXT NOT NULL,
+        pr_number     INTEGER DEFAULT NULL,
+        pr_url        TEXT DEFAULT NULL,
+        title         TEXT NOT NULL,
+        status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'merged', 'closed')),
+        created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `,
+  },
+  {
+    id: '008_create_indexes',
+    sql: `
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_providers_single_default
+        ON providers(is_default) WHERE is_default = 1 AND deleted_at IS NULL;
+
+      CREATE INDEX IF NOT EXISTS idx_workspaces_active
+        ON workspaces(deleted_at, updated_at DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active
+        ON sessions(workspace_id, deleted_at, last_activity_at DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_sessions_title
+        ON sessions(title) WHERE deleted_at IS NULL;
+
+      CREATE INDEX IF NOT EXISTS idx_messages_session_created
+        ON messages(session_id, created_at ASC);
+
+      CREATE INDEX IF NOT EXISTS idx_runs_session_created
+        ON runs(session_id, created_at DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_tool_calls_run_created
+        ON tool_calls(run_id, created_at ASC);
+
+      CREATE INDEX IF NOT EXISTS idx_pull_requests_workspace
+        ON pull_requests(workspace_id, created_at DESC);
+    `,
+  },
+];
+
+export const MIGRATION_IDS = MIGRATIONS.map((migration) => migration.id);
+
+/**
+ * Apply every migration inside one transaction so a partial schema can never be
+ * committed. SQLite DDL is transactional, so this is safe to re-run on boot.
+ */
+export function runMigrations(db: Db): void {
+  const apply = db.transaction(() => {
+    for (const migration of MIGRATIONS) {
+      db.exec(migration.sql);
+    }
+  });
+
+  apply();
+}
+
+/**
+ * First-boot seed data (docs/DATABASE.md §7). Providers are inserted
+ * idempotently so Fireworks Nexus and Climin AI Gateway are available on the
+ * very first login. The demo workspace is only seeded when its checkout already
+ * exists on disk.
+ */
+export function seedDatabase(db: Db): void {
+  const now = new Date().toISOString();
+
+  const insertProvider = db.prepare(`
+    INSERT OR IGNORE INTO providers
+      (id, name, slug, base_url, default_model, is_default, created_at, updated_at)
+    VALUES
+      (@id, @name, @slug, @base_url, @default_model, @is_default, @created_at, @updated_at)
+  `);
+
+  const seed = db.transaction(() => {
+    insertProvider.run({
+      id: 'prov_fireworks',
+      name: 'Fireworks Nexus',
+      slug: 'fireworks',
+      base_url: config.defaultProviderUrl,
+      default_model: config.defaultModel,
+      is_default: 1,
+      created_at: now,
+      updated_at: now,
+    });
+
+    insertProvider.run({
+      id: 'prov_climin',
+      name: 'Climin AI Gateway',
+      slug: 'climin',
+      base_url: 'https://api.climin.ai/v1',
+      default_model: 'climin/auto-fast',
+      is_default: 0,
+      created_at: now,
+      updated_at: now,
+    });
+
+    insertProvider.run({
+      id: 'prov_custom',
+      name: 'Custom OpenAI API',
+      slug: 'custom',
+      base_url: 'https://api.openai.com/v1',
+      default_model: 'gpt-4o',
+      is_default: 0,
+      created_at: now,
+      updated_at: now,
+    });
+
+    // Optional development seed: only when the demo checkout is already on disk.
+    const demoSlug = 'mother-ship-code';
+    const demoPath = path.resolve(config.workspacesDir, demoSlug);
+
+    if (fs.existsSync(path.join(demoPath, '.git'))) {
+      db.prepare(
+        `
+        INSERT OR IGNORE INTO workspaces
+          (id, name, slug, repo_url, default_branch, local_path, default_permission_mode, has_plan_md, created_at, updated_at)
+        VALUES
+          (@id, @name, @slug, @repo_url, @default_branch, @local_path, 'workspace_jail', 1, @created_at, @updated_at)
+      `,
+      ).run({
+        id: 'ws_mothership',
+        name: demoSlug,
+        slug: demoSlug,
+        repo_url: 'https://github.com/climin-ai/mother-ship-code',
+        default_branch: 'main',
+        local_path: demoPath,
+        created_at: now,
+        updated_at: now,
+      });
+
+      db.prepare(
+        `
+        INSERT OR IGNORE INTO sessions
+          (id, workspace_id, provider_id, title, model_id, mode, reasoning_effort, permission_mode, created_at, updated_at)
+        VALUES
+          (@id, 'ws_mothership', 'prov_fireworks', 'vps-sandbox-audit', @model_id, 'build', 'max', 'workspace_jail', @created_at, @updated_at)
+      `,
+      ).run({
+        id: 'sess_init_01',
+        model_id: config.defaultModel,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+  });
+
+  seed();
+}

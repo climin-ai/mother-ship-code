@@ -1,0 +1,167 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { WorkspaceDto } from '@mothership/shared';
+import { ApiClientError, api, type SystemInfo } from '@/lib/api';
+
+/**
+ * UI shell state (ARCHITECTURE.md §4.1).
+ *
+ * One lightweight context owns everything that is not streaming chat state:
+ * open workspace tabs, the active workspace, sidebar collapse, the slide-over
+ * drawer and the clone modal. Server data stays plain typed fetches.
+ */
+export type DrawerKind = 'context' | 'files' | null;
+
+interface WorkspaceStoreValue {
+  workspaces: WorkspaceDto[];
+  activeWorkspace: WorkspaceDto | null;
+  system: SystemInfo | null;
+  healthy: boolean;
+  loading: boolean;
+  error: string | null;
+  sidebarCollapsed: boolean;
+  drawer: DrawerKind;
+  cloneModalOpen: boolean;
+  refresh: () => Promise<void>;
+  selectWorkspace: (id: string) => void;
+  closeWorkspace: (id: string) => void;
+  addWorkspace: (workspace: WorkspaceDto) => void;
+  toggleSidebar: () => void;
+  setDrawer: (drawer: DrawerKind) => void;
+  setCloneModalOpen: (open: boolean) => void;
+}
+
+const WorkspaceStoreContext = createContext<WorkspaceStoreValue | null>(null);
+
+interface WorkspaceProviderProps {
+  children: ReactNode;
+  /** Called when any request comes back 401 so the shell can drop to /login. */
+  onUnauthorized: () => void;
+}
+
+export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProviderProps) {
+  const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [system, setSystem] = useState<SystemInfo | null>(null);
+  const [healthy, setHealthy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [drawer, setDrawer] = useState<DrawerKind>(null);
+  const [cloneModalOpen, setCloneModalOpen] = useState(false);
+
+  const handleFailure = useCallback(
+    (caught: unknown): void => {
+      if (caught instanceof ApiClientError && caught.isUnauthorized) {
+        onUnauthorized();
+        return;
+      }
+      setError(caught instanceof Error ? caught.message : 'Something went wrong');
+    },
+    [onUnauthorized],
+  );
+
+  const refresh = useCallback(async (): Promise<void> => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const [list, info] = await Promise.all([api.workspaces.list({ limit: 100 }), api.system.info()]);
+
+      setWorkspaces(list.data);
+      setSystem(info);
+      setHealthy(true);
+
+      setActiveWorkspaceId((current) => {
+        if (current && list.data.some((workspace) => workspace.id === current)) return current;
+        return list.data[0]?.id ?? null;
+      });
+    } catch (caught) {
+      handleFailure(caught);
+    } finally {
+      setLoading(false);
+    }
+  }, [handleFailure]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const selectWorkspace = useCallback((id: string) => {
+    setActiveWorkspaceId(id);
+  }, []);
+
+  const closeWorkspace = useCallback((id: string) => {
+    setActiveWorkspaceId((current) => (current === id ? null : current));
+  }, []);
+
+  const addWorkspace = useCallback((workspace: WorkspaceDto) => {
+    setWorkspaces((current) => [workspace, ...current.filter((item) => item.id !== workspace.id)]);
+    setActiveWorkspaceId(workspace.id);
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((current) => !current);
+  }, []);
+
+  const activeWorkspace = useMemo(
+    () => workspaces.find((workspace) => workspace.id === activeWorkspaceId) ?? null,
+    [workspaces, activeWorkspaceId],
+  );
+
+  const value = useMemo<WorkspaceStoreValue>(
+    () => ({
+      workspaces,
+      activeWorkspace,
+      system,
+      healthy,
+      loading,
+      error,
+      sidebarCollapsed,
+      drawer,
+      cloneModalOpen,
+      refresh,
+      selectWorkspace,
+      closeWorkspace,
+      addWorkspace,
+      toggleSidebar,
+      setDrawer,
+      setCloneModalOpen,
+    }),
+    [
+      workspaces,
+      activeWorkspace,
+      system,
+      healthy,
+      loading,
+      error,
+      sidebarCollapsed,
+      drawer,
+      cloneModalOpen,
+      refresh,
+      selectWorkspace,
+      closeWorkspace,
+      addWorkspace,
+      toggleSidebar,
+    ],
+  );
+
+  return <WorkspaceStoreContext.Provider value={value}>{children}</WorkspaceStoreContext.Provider>;
+}
+
+export function useWorkspaceStore(): WorkspaceStoreValue {
+  const value = useContext(WorkspaceStoreContext);
+
+  if (!value) {
+    throw new Error('useWorkspaceStore must be used inside <WorkspaceProvider>');
+  }
+
+  return value;
+}

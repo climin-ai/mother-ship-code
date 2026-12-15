@@ -1,0 +1,154 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ApiError } from '@mothership/shared';
+import { config } from '../config.js';
+
+/**
+ * Git operations against the VPS SSD (ARCHITECTURE.md §3.1, §3.3).
+ *
+ * Every call goes through `execFile` with an argument array — never a shell
+ * string — so a repository name or PAT can never be interpreted as shell syntax
+ * (docs/AUTH_SECURITY.md §5).
+ */
+
+const CLONE_TIMEOUT_MS = 180_000;
+const GIT_TIMEOUT_MS = 60_000;
+const MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+
+export interface GitResult {
+  stdout: string;
+  stderr: string;
+}
+
+function runGit(args: string[], options: { cwd?: string; timeoutMs?: number } = {}): Promise<GitResult> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      args,
+      {
+        cwd: options.cwd,
+        timeout: options.timeoutMs ?? GIT_TIMEOUT_MS,
+        maxBuffer: MAX_BUFFER_BYTES,
+        // Never let a missing credential turn into an interactive prompt that
+        // hangs the HTTP request.
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          reject(
+            new ApiError('UPSTREAM_ERROR', `git ${args[0] ?? ''} failed: ${stderr.trim() || error.message}`, {
+              exit_code: typeof error.code === 'number' ? error.code : null,
+            }),
+          );
+          return;
+        }
+        resolve({ stdout, stderr });
+      },
+    );
+  });
+}
+
+/**
+ * Authenticate an HTTPS Git call without persisting the PAT anywhere.
+ *
+ * The token is passed as a one-shot `http.extraheader` config value, so it never
+ * lands in `.git/config`, never appears in the remote URL, and never reaches disk.
+ */
+function authConfigArgs(githubPat?: string | null): string[] {
+  if (!githubPat) return [];
+  const basic = Buffer.from(`x-access-token:${githubPat}`, 'utf8').toString('base64');
+  return ['-c', `http.extraheader=Authorization: Basic ${basic}`];
+}
+
+/**
+ * Canonical path-jail for workspace filesystem access. A workspace root must sit
+ * strictly inside WORKSPACES_DIR and may never be the root itself.
+ */
+export function assertInsideWorkspaces(target: string): string {
+  const root = path.resolve(config.workspacesDir);
+  const resolved = path.resolve(target);
+
+  if (resolved === root || !resolved.startsWith(root + path.sep)) {
+    throw new ApiError('SANDBOX_VIOLATION', `Path escapes ${root}`, { path: resolved });
+  }
+
+  return resolved;
+}
+
+export interface CloneRepositoryInput {
+  repoUrl: string;
+  slug: string;
+  localPath: string;
+  githubPat?: string | null;
+}
+
+export interface CloneRepositoryResult {
+  defaultBranch: string;
+}
+
+/**
+ * Clone a repository into `${WORKSPACES_DIR}/<slug>` and report its checked-out
+ * branch. The caller is responsible for the duplicate-slug check.
+ */
+export async function cloneRepository(input: CloneRepositoryInput): Promise<CloneRepositoryResult> {
+  const localPath = assertInsideWorkspaces(input.localPath);
+
+  if (fs.existsSync(localPath)) {
+    throw new ApiError('CONFLICT', 'Workspace directory already exists on the VPS', {
+      local_path: localPath,
+    });
+  }
+
+  fs.mkdirSync(path.dirname(localPath), { recursive: true });
+
+  try {
+    await runGit(
+      [...authConfigArgs(input.githubPat), 'clone', '--no-tags', input.repoUrl, localPath],
+      { timeoutMs: CLONE_TIMEOUT_MS },
+    );
+  } catch (error) {
+    // Never leave a half-written checkout behind for a retry to collide with.
+    fs.rmSync(localPath, { recursive: true, force: true });
+    throw error;
+  }
+
+  return { defaultBranch: await detectDefaultBranch(localPath) };
+}
+
+/** The branch HEAD points at after clone, e.g. `main`. */
+export async function detectDefaultBranch(localPath: string): Promise<string> {
+  const { stdout } = await runGit(['symbolic-ref', '--short', 'HEAD'], { cwd: localPath });
+  const branch = stdout.trim();
+  return branch.length > 0 ? branch : 'main';
+}
+
+/** `/next` mode is only offered for repositories that ship a PLAN.md at the root. */
+export function detectPlanMd(localPath: string): boolean {
+  return fs.existsSync(path.join(localPath, 'PLAN.md'));
+}
+
+/** Remove a cloned checkout after a soft delete with `?purge_files=true`. */
+export function purgeWorkspaceFiles(localPath: string): boolean {
+  const resolved = assertInsideWorkspaces(localPath);
+
+  if (!fs.existsSync(resolved)) return false;
+
+  fs.rmSync(resolved, { recursive: true, force: true });
+  return true;
+}
+
+/** Verify a local checkout still exists before any tool touches it. */
+export function workspaceCheckoutExists(localPath: string): boolean {
+  return fs.existsSync(path.join(localPath, '.git'));
+}
+
+export const git = {
+  run: runGit,
+  cloneRepository,
+  detectDefaultBranch,
+  detectPlanMd,
+  purgeWorkspaceFiles,
+  workspaceCheckoutExists,
+  assertInsideWorkspaces,
+};
