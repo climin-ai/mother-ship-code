@@ -9,6 +9,7 @@ import { TopWorkspaceBar } from '@/components/layout/TopWorkspaceBar';
 import { LeftSidebar } from '@/components/layout/LeftSidebar';
 import { WorkspaceSubHeader } from '@/components/layout/WorkspaceSubHeader';
 import { AgentWorkspace } from '@/components/canvas/AgentWorkspace';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { WorkspaceDetails } from '@/components/canvas/WorkspaceDetails';
 import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
@@ -67,7 +68,9 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
             </div>
           ) : activeSession ? (
             // Keyed so switching sessions starts a clean streaming thread.
-            <AgentWorkspace key={activeSession.id} />
+            <ErrorBoundary key={activeSession.id} scope="The conversation view">
+              <AgentWorkspace />
+            </ErrorBoundary>
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <WorkspaceDetails />

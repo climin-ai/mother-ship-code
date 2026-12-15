@@ -116,7 +116,30 @@ nothing re-rendered. History is now fetched before the canvas mounts and passed 
 error boundary React unmounted the tree — clicking the control lost the whole session view. The
 label moved inside the group.
 
-### 5.3 Observation, not fixed
+### 5.3 A single render error blanked the app — now contained
+
+The menu bug (§5.2) was one trigger; the reason it was catastrophic is that the
+app had **no error boundary**. React unmounts the root when a render throws and
+nothing catches it, so one bad component erased the whole interface with no
+message and no way back except a reload.
+
+Reproduced deliberately, after the label fix: the throw was re-introduced and the
+control clicked. The page went to **4 nodes and an empty body** — the app was
+gone, with only a console error.
+
+Fixed with `apps/web/src/components/ErrorBoundary.tsx`, mounted twice: around the
+whole app (last resort) and around the conversation canvas, keyed by session so
+switching sessions clears a failed view. The fallback names the surface, shows the
+error message, and offers **Try again** and **Reload**; the crash is logged as
+`[ui] <scope> crashed` with the component stack.
+
+Verified with the same deliberate throw still in place: the sidebar, session list
+and workspace stayed usable, and the canvas showed
+"This view could not be rendered — The conversation view hit an error…" plus the
+real message. With the label fix restored, the menu opens with four options and
+the console is clean.
+
+### 5.4 Observation, not fixed
 
 Switching the composer to **Ask** does not update `sessions.mode`; the mode travels with each chat
 request, which is what the server enforces. The run was correctly read-only, but a reload returns
