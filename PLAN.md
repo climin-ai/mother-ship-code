@@ -263,7 +263,7 @@
   * **Files:** `apps/server/src/routes/chat.routes.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/prompts.ts`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/components/canvas/AgentWorkspace.tsx`
   * **Verify:** mock LLM in `ask` mode requests `write_file`: the tool result is `blocked` and no file exists. In a repo with `PLAN.md`, clicking the button submits a run whose system prompt (captured by the mock) contains the first unchecked task and its `Verify` command.
 
-- [ ] **A7 Restore conversation history after reload or session switch** ([ran + read], HIGH)
+- [x] **A7 Restore conversation history after reload or session switch** ([ran + read], HIGH)
   * **Problem:** `AgentWorkspace` is `key={activeSession.id}` and calls `useChat({ transport })` with no `messages`, so a fresh mount is empty. Simulating a reloaded tab (sending only the new prompt) gave the model 2 messages (system + prompt). Assistant turns are saved with `parts_json = null` (final text only), so even a hydrated history would lose tool calls and tool results.
   * **Build:**
     1. Persist the full assistant `UIMessage` (all parts) in `messages.parts_json` using `result.toUIMessageStream({ originalMessages: input.uiMessages, onFinish: ({ messages }) => … })`. Keep `content` as the plain-text copy for search and export.

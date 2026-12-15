@@ -305,16 +305,6 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
 
     addSessionUsage(input.session.id, params.inputTokens + params.outputTokens, 0);
 
-    if (params.text.trim().length > 0) {
-      insertMessage({
-        id: randomUUID(),
-        session_id: input.session.id,
-        role: 'assistant',
-        content: params.text,
-        parts_json: null,
-      });
-    }
-
     discardRunApprovals(runId);
   };
 
@@ -376,5 +366,27 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     },
   });
 
-  input.writer.merge(result.toUIMessageStream({ sendReasoning: true }));
+  /**
+   * A7: persist the assistant turn with every part, not just its final text.
+   * Without the tool-call parts a replayed thread loses the cards that make the
+   * execution legible, and the next turn cannot see what the agent already did.
+   */
+  input.writer.merge(
+    result.toUIMessageStream({
+      sendReasoning: true,
+      originalMessages: input.uiMessages,
+      onFinish: ({ messages }) => {
+        const assistant = [...messages].reverse().find((message) => message.role === 'assistant');
+        if (!assistant) return;
+
+        insertMessage({
+          id: randomUUID(),
+          session_id: input.session.id,
+          role: 'assistant',
+          content: messageText(assistant),
+          parts_json: JSON.stringify(assistant.parts),
+        });
+      },
+    }),
+  );
 }

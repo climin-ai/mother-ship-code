@@ -18,6 +18,27 @@ import { FloatingComposer } from '@/components/composer/FloatingComposer';
  * The component is mounted with `key={session.id}` by its parent so switching
  * sessions starts a clean thread.
  */
+/** A stored row as a UIMessage. Rows without parts predate A7 and are text-only. */
+function toUIMessage(row: {
+  id: string;
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  parts_json: string | null;
+}): UIMessage {
+  if (row.parts_json) {
+    try {
+      const parts = JSON.parse(row.parts_json) as UIMessage['parts'];
+      if (Array.isArray(parts) && parts.length > 0) {
+        return { id: row.id, role: row.role, parts };
+      }
+    } catch {
+      // Fall through to the text-only shape.
+    }
+  }
+
+  return { id: row.id, role: row.role, parts: [{ type: 'text', text: row.content }] };
+}
+
 export function AgentWorkspace() {
   const { activeWorkspace } = useWorkspaceStore();
   const {
@@ -86,7 +107,7 @@ export function AgentWorkspace() {
     [],
   );
 
-  const { messages, sendMessage, status, stop } = useChat({
+  const { messages, sendMessage, setMessages, status, stop } = useChat({
     transport,
     onError: (caught) => {
       const message =
@@ -106,6 +127,35 @@ export function AgentWorkspace() {
   });
 
   const streaming = status === 'streaming' || status === 'submitted';
+
+  /**
+   * A7: the thread is restored from SQLite on mount. The component is keyed by
+   * session id, so this runs once per session; a reload or a tab switch lands on
+   * the conversation instead of an empty canvas.
+   */
+  const hydratedSessionRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const sessionId = activeSession?.id;
+    if (!sessionId || hydratedSessionRef.current === sessionId) return;
+
+    hydratedSessionRef.current = sessionId;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const detail = await api.sessions.get(sessionId);
+        if (cancelled || detail.messages.length === 0) return;
+        setMessages(detail.messages.map(toUIMessage));
+      } catch {
+        // History is a convenience; a failure must not block a new prompt.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSession?.id, setMessages]);
 
   // Real throughput comes from SQLite once the run is recorded, not from a guess.
   useEffect(() => {
