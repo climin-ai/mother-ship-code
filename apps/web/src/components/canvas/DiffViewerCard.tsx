@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, ChevronRight, GitPullRequest, Loader2 } from 'lucide-react';
 import { ApiClientError, api } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import { cn, diffCount } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useToast } from '@/store/toast-store';
 import { useSessionStore } from '@/store/session-store';
@@ -50,6 +50,7 @@ export function DiffViewerCard() {
   const lines = useMemo(() => (diff?.diff ?? '').split('\n'), [diff?.diff]);
 
   const filesChanged = diff?.files_changed ?? 0;
+  const summaryCounts = diffCount(diff?.additions ?? 0, diff?.deletions ?? 0);
   const canShip = Boolean(diff?.snapshot_id) && !diff?.truncated && branch.trim().length > 0;
 
   if (!activeWorkspace) return null;
@@ -123,9 +124,11 @@ export function DiffViewerCard() {
         />
         <span className="text-ui font-medium text-ink">Changed files</span>
         <span className="font-mono text-code text-ink-secondary">{filesChanged}</span>
-        <span className="font-mono text-code text-emerald-text">+{diff?.additions ?? 0}</span>
-        {(diff?.deletions ?? 0) > 0 ? (
-          <span className="font-mono text-code text-cherry-text">−{diff?.deletions}</span>
+        {summaryCounts.added ? (
+          <span className="font-mono text-code text-emerald-text">{summaryCounts.added}</span>
+        ) : null}
+        {summaryCounts.removed ? (
+          <span className="font-mono text-code text-cherry-text">{summaryCounts.removed}</span>
         ) : null}
         <span className="flex-1" />
         {diffLoading ? (
@@ -136,41 +139,47 @@ export function DiffViewerCard() {
       {expanded ? (
         <div className="border-t border-line">
           <ul className="divide-y divide-line">
-            {(diff?.files ?? []).map((file) => (
-              <li key={file.path} className="flex items-center gap-2 px-3 py-1.5">
-                <span
-                  className={cn(
-                    'w-4 shrink-0 text-center font-mono text-micro',
-                    file.status === 'A'
-                      ? 'text-emerald-text'
-                      : file.status === 'D'
-                        ? 'text-cherry-text'
-                        : 'text-amber-text',
-                  )}
-                >
-                  {file.status}
-                </span>
-                <span
-                  className="min-w-0 flex-1 truncate font-mono text-code text-ink"
-                  title={file.path}
-                >
-                  {file.path}
-                </span>
-                {file.collapsed ? (
-                  <span className="shrink-0 rounded border border-line bg-base px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
-                    lockfile collapsed
+            {(diff?.files ?? []).map((file) => {
+              const counts = diffCount(file.additions, file.deletions);
+
+              return (
+                <li key={file.path} className="flex items-center gap-2 px-3 py-1.5">
+                  <span
+                    className={cn(
+                      'w-4 shrink-0 text-center font-mono text-micro',
+                      file.status === 'A'
+                        ? 'text-emerald-text'
+                        : file.status === 'D'
+                          ? 'text-cherry-text'
+                          : 'text-amber-text',
+                    )}
+                  >
+                    {file.status}
                   </span>
-                ) : null}
-                <span className="shrink-0 font-mono text-code text-emerald-text">
-                  +{file.additions}
-                </span>
-                {file.deletions > 0 ? (
-                  <span className="shrink-0 font-mono text-code text-cherry-text">
-                    −{file.deletions}
+                  <span
+                    className="min-w-0 flex-1 truncate font-mono text-code text-ink"
+                    title={file.path}
+                  >
+                    {file.path}
                   </span>
-                ) : null}
-              </li>
-            ))}
+                  {file.collapsed ? (
+                    <span className="shrink-0 rounded border border-line bg-base px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+                      lockfile collapsed
+                    </span>
+                  ) : null}
+                  {counts.added ? (
+                    <span className="shrink-0 font-mono text-code text-emerald-text">
+                      {counts.added}
+                    </span>
+                  ) : null}
+                  {counts.removed ? (
+                    <span className="shrink-0 font-mono text-code text-cherry-text">
+                      {counts.removed}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
 
           {diff?.truncated ? (

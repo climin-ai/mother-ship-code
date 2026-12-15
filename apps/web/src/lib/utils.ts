@@ -114,3 +114,23 @@ export function latestCompletedRun(runs: unknown): RunTelemetry | null {
   }
   return null;
 }
+
+/**
+ * Diff counts as rendered: additions and deletions, each hidden when zero.
+ *
+ * This lives in one place because the same rule is needed in the summary bar and
+ * in every per-file row. When it was duplicated inline, a fix applied to one and
+ * silently missed the other, which is how a stray "-0" survived a review.
+ */
+export function diffCount(
+  additions: number,
+  deletions: number,
+): { added: string | null; removed: string | null } {
+  const added = additions > 0 ? `+${additions}` : null;
+  const removed = deletions > 0 ? `−${deletions}` : null;
+
+  // A changed file always has one side; keep something readable if both are 0.
+  if (added === null && removed === null) return { added: '+0', removed: null };
+
+  return { added, removed };
+}
