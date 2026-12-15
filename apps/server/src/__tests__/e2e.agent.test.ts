@@ -40,8 +40,26 @@ type Step =
       args: Record<string, unknown>;
       prompt: number;
       completion: number;
+      /**
+       * D6: replaces the default usage payload so partial metadata can be
+       * replayed. `null` omits the usage chunk entirely.
+       */
+      usage?: Record<string, number> | null;
     }
-  | { kind: 'text'; text: string; prompt: number; completion: number; chunkDelayMs?: number };
+  | {
+      kind: 'text';
+      text: string;
+      prompt: number;
+      completion: number;
+      chunkDelayMs?: number;
+      /**
+       * D6: replaces the default usage payload so partial metadata can be
+       * replayed. `null` omits the usage chunk entirely.
+       */
+      usage?: Record<string, number> | null;
+    }
+  /** D6: the provider fails this call, so the turn errors after earlier steps. */
+  | { kind: 'fail' };
 
 /** The script the mock provider replays, one entry per model call. */
 let script: Step[] = [];
@@ -69,19 +87,43 @@ function chunk(delta: unknown, finishReason: string | null, usage?: unknown): st
   })}\n\n`;
 }
 
-function usageChunk(prompt: number, completion: number): string {
+function usageChunk(usage: Record<string, number>): string {
   return `data: ${JSON.stringify({
     id: 'chatcmpl-e2e',
     object: 'chat.completion.chunk',
     created: 1_700_000_000,
     model: 'mock-model',
     choices: [],
-    usage: {
-      prompt_tokens: prompt,
-      completion_tokens: completion,
-      total_tokens: prompt + completion,
-    },
+    usage,
   })}\n\n`;
+}
+
+/**
+ * The usage payload for a step, unless the script overrides it.
+ *
+ * `usage: null` means the provider reports no usage at all — the case a real
+ * gateway produces when it drops the usage chunk.
+ */
+function usageFor(step: {
+  prompt: number;
+  completion: number;
+  usage?: Record<string, number> | null;
+}): Record<string, number> | null {
+  if (step.usage === null) return null;
+
+  return (
+    step.usage ?? {
+      prompt_tokens: step.prompt,
+      completion_tokens: step.completion,
+      total_tokens: step.prompt + step.completion,
+    }
+  );
+}
+
+/** Write the usage chunk when the step has one. */
+function writeUsage(response: http.ServerResponse, step: Parameters<typeof usageFor>[0]): void {
+  const usage = usageFor(step);
+  if (usage) response.write(usageChunk(usage));
 }
 
 const provider = http.createServer((request, response) => {
@@ -105,6 +147,13 @@ function respond(response: http.ServerResponse, body: string): void {
 
   const step = script[Math.min(callCount, script.length - 1)];
   callCount += 1;
+
+  if (step?.kind === 'fail') {
+    // A 400 is not retried by the SDK, so the failure is deterministic.
+    response.writeHead(400, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { message: 'upstream exploded' } }));
+    return;
+  }
 
   response.writeHead(200, {
     'content-type': 'text/event-stream',
@@ -137,7 +186,7 @@ function respond(response: http.ServerResponse, body: string): void {
       ),
     );
     response.write(chunk({}, 'tool_calls'));
-    response.write(usageChunk(step.prompt, step.completion));
+    writeUsage(response, step);
     response.end('data: [DONE]\n\n');
     return;
   }
@@ -146,7 +195,7 @@ function respond(response: http.ServerResponse, body: string): void {
 
   const finish = (): void => {
     response.write(chunk({}, 'stop'));
-    response.write(usageChunk(step.prompt, step.completion));
+    writeUsage(response, step);
     response.end('data: [DONE]\n\n');
   };
 
@@ -521,6 +570,459 @@ describe('e2e agent run', () => {
       .get() as { n: number };
     expect(stuck.n).toBe(0);
   });
+});
+
+/**
+ * D6: completed-step usage must survive cancellation and upstream failure, be
+ * counted exactly once, and never be reported as a cost the server cannot
+ * support.
+ */
+describe('D6 completed-step usage and reported limits', () => {
+  /** Wait for a condition instead of sleeping a fixed time. */
+  async function waitUntil(condition: () => boolean, label: string, timeoutMs = 10_000) {
+    const deadline = Date.now() + timeoutMs;
+
+    for (;;) {
+      if (condition()) return;
+      if (Date.now() > deadline) throw new Error(`${label} never happened`);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
+  /**
+   * Each D6 test acts as its own client: the chat limiter is per client IP, and
+   * the rest of the suite shares one bucket.
+   */
+  let clientIp = 0;
+  function chat(sessionId: string, text: string, signal?: AbortSignal): Promise<Response> {
+    clientIp += 1;
+
+    return api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, text),
+      headers: { 'x-forwarded-for': `10.9.0.${clientIp}` },
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  /** The `run_command` description the model actually received on the last call. */
+  function sentRunCommandDescription(): string {
+    const body = requestBodies.at(-1) as { tools?: unknown } | undefined;
+    const tools = Array.isArray(body?.tools) ? body.tools : [];
+
+    for (const entry of tools) {
+      if (!entry || typeof entry !== 'object') continue;
+
+      const fn = (entry as { function?: { name?: unknown; description?: unknown } }).function;
+      if (fn?.name === 'run_command' && typeof fn.description === 'string') return fn.description;
+    }
+
+    return '';
+  }
+
+  it('records a successful single-step run', async () => {
+    script = [{ kind: 'text', text: 'One step.', prompt: 40, completion: 8 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const response = await chat(sessionId, 'Do one thing');
+    await readStream(response);
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('completed');
+    expect(run.input_tokens).toBe(40);
+    expect(run.output_tokens).toBe(8);
+    expect(run.context_tokens).toBe(48);
+  });
+
+  it('counts a multi-step run exactly once', async () => {
+    script = [
+      { kind: 'tool', name: 'list_files', args: {}, prompt: 100, completion: 10 },
+      { kind: 'text', text: 'Two steps.', prompt: 150, completion: 20 },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Two steps please'));
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('completed');
+    // 100 + 150, not 500: the aggregate is never added to the steps that built it.
+    expect(run.input_tokens).toBe(250);
+    expect(run.output_tokens).toBe(30);
+  });
+
+  it('keeps the usage of completed steps when the run is cancelled', async () => {
+    script = [
+      { kind: 'tool', name: 'list_files', args: {}, prompt: 100, completion: 10 },
+      { kind: 'text', text: 'never finishes', prompt: 200, completion: 30, chunkDelayMs: 1_500 },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const controller = new AbortController();
+
+    const response = await chat(sessionId, 'Start a long two-step job', controller.signal);
+    expect(response.status).toBe(200);
+
+    const reader = response.body?.getReader();
+    const pump = (async () => {
+      for (;;) {
+        const { done } = await reader!.read();
+        if (done) return;
+      }
+    })().catch(() => undefined);
+
+    // The second model call only starts once the first step has finished, so this
+    // is a deterministic signal that step one's usage exists.
+    await waitUntil(() => callCount >= 2, 'the second model call');
+    controller.abort();
+    await pump;
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('aborted');
+    expect(run.input_tokens).toBe(100);
+    expect(run.output_tokens).toBe(10);
+  });
+
+  it('keeps the usage of completed steps when the provider fails', async () => {
+    script = [
+      { kind: 'tool', name: 'list_files', args: {}, prompt: 120, completion: 12 },
+      { kind: 'fail' },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Fail after a step'));
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('failed');
+    expect(run.error_code).toBe('UPSTREAM_ERROR');
+    expect(run.input_tokens).toBe(120);
+    expect(run.output_tokens).toBe(12);
+  });
+
+  it('records nothing when cancellation lands before any usage exists', async () => {
+    script = [{ kind: 'text', text: 'thinking', prompt: 60, completion: 10, chunkDelayMs: 1_500 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const controller = new AbortController();
+
+    const response = await chat(sessionId, 'Cancel immediately', controller.signal);
+
+    const reader = response.body?.getReader();
+    await reader?.read();
+    controller.abort();
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('aborted');
+    expect(run.input_tokens).toBe(0);
+    expect(run.output_tokens).toBe(0);
+    // D6-R2: no usage was reported, so the window is unknown — not a zero.
+    expect(run.context_tokens).toBeNull();
+  });
+
+  it('tolerates missing and partial provider usage metadata', async () => {
+    // Only the completion count is reported: the input side must read as 0, not NaN.
+    script = [
+      { kind: 'text', text: 'Partial.', prompt: 0, completion: 7, usage: { completion_tokens: 7 } },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Report partial usage'));
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('completed');
+    expect(run.input_tokens).toBe(0);
+    expect(run.output_tokens).toBe(7);
+    expect(Number.isFinite(Number(run.context_tokens))).toBe(true);
+  });
+
+  it('reports cost as unavailable rather than as a genuine zero', async () => {
+    script = [{ kind: 'text', text: 'Priced?', prompt: 30, completion: 6 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'What did that cost?'));
+    await settledRun(sessionId);
+
+    const detail = (await (await api(`/api/v1/sessions/${sessionId}`)).json()) as {
+      session: { total_cost_usd: number | null };
+      runs: Array<{ cost_usd: number | null; cost_status: string }>;
+    };
+
+    // The column is NOT NULL DEFAULT 0.0, so a bare 0 would read as "free".
+    expect(runRow(sessionId)?.cost_usd).toBe(0);
+    expect(detail.session.total_cost_usd).toBeNull();
+    expect(detail.runs[0]?.cost_usd).toBeNull();
+    expect(detail.runs[0]?.cost_status).toBe('unavailable');
+  });
+
+  it('states the configured command timeout in the instructions', async () => {
+    script = [{ kind: 'text', text: 'Noted.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'How long may I run?'));
+
+    // The e2e deployment leaves RUN_COMMAND_TIMEOUT_SECONDS at its 60 s default,
+    // and both the prompt and the tool description must quote it.
+    expect(lastSystemPrompt()).toContain('60s timeout');
+    expect(sentRunCommandDescription()).toContain('60s timeout');
+  });
+
+  /** The session row, so the accumulated totals can be asserted directly. */
+  function sessionRow(sessionId: string): Record<string, unknown> | undefined {
+    return db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as
+      Record<string, unknown> | undefined;
+  }
+
+  it('preserves a total-only report without inventing a split', async () => {
+    script = [
+      { kind: 'text', text: 'Total only.', prompt: 0, completion: 0, usage: { total_tokens: 93 } },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Report only a total'));
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('completed');
+    // No split is invented…
+    expect(run.input_tokens).toBe(0);
+    expect(run.output_tokens).toBe(0);
+    // …the window cannot be derived…
+    expect(run.context_tokens).toBeNull();
+    // …and the consumption is still kept for the session.
+    expect(sessionRow(sessionId)?.total_tokens).toBe(93);
+  });
+
+  it('records nothing, but completes, when the provider reports no usage at all', async () => {
+    script = [{ kind: 'text', text: 'No usage.', prompt: 0, completion: 0, usage: null }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Report nothing'));
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('completed');
+    expect(run.input_tokens).toBe(0);
+    expect(run.output_tokens).toBe(0);
+    expect(run.context_tokens).toBeNull();
+    expect(sessionRow(sessionId)?.total_tokens).toBe(0);
+  });
+
+  it('keeps completion-only usage without inventing the input side', async () => {
+    script = [
+      { kind: 'text', text: 'C.', prompt: 0, completion: 0, usage: { completion_tokens: 7 } },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Completion only'));
+
+    const run = await settledRun(sessionId);
+    expect(run.input_tokens).toBe(0);
+    expect(run.output_tokens).toBe(7);
+    expect(run.context_tokens).toBeNull();
+    expect(sessionRow(sessionId)?.total_tokens).toBe(7);
+  });
+
+  it('keeps input-only usage without inventing the output side', async () => {
+    script = [{ kind: 'text', text: 'I.', prompt: 0, completion: 0, usage: { prompt_tokens: 20 } }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Input only'));
+
+    const run = await settledRun(sessionId);
+    expect(run.input_tokens).toBe(20);
+    expect(run.output_tokens).toBe(0);
+    expect(run.context_tokens).toBeNull();
+    expect(sessionRow(sessionId)?.total_tokens).toBe(20);
+  });
+
+  it('keeps an explicitly reported zero as a zero window', async () => {
+    script = [
+      {
+        kind: 'text',
+        text: 'Zero.',
+        prompt: 0,
+        completion: 0,
+        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Report a zero'));
+
+    const run = await settledRun(sessionId);
+    expect(run.input_tokens).toBe(0);
+    expect(run.output_tokens).toBe(0);
+    // Reported, so the ring is a known zero rather than unavailable.
+    expect(run.context_tokens).toBe(0);
+    expect(sessionRow(sessionId)?.total_tokens).toBe(0);
+  });
+
+  it('keeps total-only usage when the run is cancelled', async () => {
+    script = [
+      {
+        kind: 'tool',
+        name: 'list_files',
+        args: {},
+        prompt: 0,
+        completion: 0,
+        usage: { total_tokens: 93 },
+      },
+      { kind: 'text', text: 'never finishes', prompt: 0, completion: 0, chunkDelayMs: 1_500 },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const controller = new AbortController();
+    const response = await chat(sessionId, 'Cancel after a total-only step', controller.signal);
+
+    const reader = response.body?.getReader();
+    const pump = (async () => {
+      for (;;) {
+        const { done } = await reader!.read();
+        if (done) return;
+      }
+    })().catch(() => undefined);
+
+    await waitUntil(() => callCount >= 2, 'the second model call');
+    controller.abort();
+    await pump;
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('aborted');
+    expect(run.input_tokens).toBe(0);
+    expect(run.output_tokens).toBe(0);
+    expect(run.context_tokens).toBeNull();
+    expect(sessionRow(sessionId)?.total_tokens).toBe(93);
+  });
+
+  it('keeps total-only usage when the provider fails', async () => {
+    script = [
+      {
+        kind: 'tool',
+        name: 'list_files',
+        args: {},
+        prompt: 0,
+        completion: 0,
+        usage: { total_tokens: 93 },
+      },
+      { kind: 'fail' },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Fail after a total-only step'));
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('failed');
+    expect(run.input_tokens).toBe(0);
+    expect(run.output_tokens).toBe(0);
+    expect(run.context_tokens).toBeNull();
+    expect(sessionRow(sessionId)?.total_tokens).toBe(93);
+  });
+
+  it('never double counts between the run and the session totals', async () => {
+    script = [
+      { kind: 'tool', name: 'list_files', args: {}, prompt: 100, completion: 10 },
+      { kind: 'text', text: 'Breakdown.', prompt: 150, completion: 20 },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Count this once'));
+
+    const run = await settledRun(sessionId);
+    const runTotal = Number(run.input_tokens) + Number(run.output_tokens);
+
+    expect(runTotal).toBe(280);
+    expect(sessionRow(sessionId)?.total_tokens).toBe(runTotal);
+
+    // A second, total-only run adds its own consumption once.
+    script = [
+      { kind: 'text', text: 'Total.', prompt: 0, completion: 0, usage: { total_tokens: 93 } },
+    ];
+    callCount = 0;
+    await readStream(await chat(sessionId, 'And this once'));
+
+    expect(sessionRow(sessionId)?.total_tokens).toBe(280 + 93);
+  });
+
+  it('reports the same run telemetry in the session detail and the export', async () => {
+    script = [{ kind: 'text', text: 'Telemetry.', prompt: 30, completion: 6 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    await readStream(await chat(sessionId, 'Check the telemetry'));
+    await settledRun(sessionId);
+
+    const detail = (await (await api(`/api/v1/sessions/${sessionId}`)).json()) as {
+      session: { total_tokens: number; total_cost_usd: number | null };
+      runs: Array<Record<string, unknown>>;
+    };
+    const exported = (await (await api(`/api/v1/sessions/${sessionId}/export`)).json()) as {
+      session: { total_tokens: number; total_cost_usd: number | null };
+      runs: Array<Record<string, unknown>>;
+    };
+
+    const fields = [
+      'input_tokens',
+      'output_tokens',
+      'cache_read_tokens',
+      'context_tokens',
+      'cost_usd',
+      'cost_status',
+    ];
+
+    expect(exported.session.total_tokens).toBe(detail.session.total_tokens);
+    expect(exported.session.total_cost_usd).toBe(detail.session.total_cost_usd);
+    expect(exported.runs).toHaveLength(detail.runs.length);
+
+    for (const field of fields) {
+      expect(exported.runs[0]?.[field]).toStrictEqual(detail.runs[0]?.[field]);
+    }
+
+    // The context ring is a real occupancy here: the single step's window.
+    expect(detail.runs[0]?.context_tokens).toBe(36);
+  });
+
+  /**
+   * D6-R2a: a finished step with no usage ends the previous window, so a stale
+   * occupancy from an earlier step must not survive it. Driven through the real
+   * SDK so the empty callback is whatever the SDK actually produces.
+   */
+  for (const [label, usage] of [
+    ['an omitted usage chunk', null],
+    ['an empty usage object', {}],
+  ] as const) {
+    it(`clears the window when the final step has ${label}`, async () => {
+      script = [
+        { kind: 'tool', name: 'list_files', args: {}, prompt: 100, completion: 10 },
+        { kind: 'text', text: 'No usage here.', prompt: 0, completion: 0, usage },
+      ];
+      callCount = 0;
+
+      const sessionId = await createSession();
+      await readStream(await chat(sessionId, 'Finish with no usage'));
+
+      const run = await settledRun(sessionId);
+      expect(run.status).toBe('completed');
+      // The first step's consumption survives…
+      expect(run.input_tokens).toBe(100);
+      expect(run.output_tokens).toBe(10);
+      // …but its window does not: the current occupancy is unknown.
+      expect(run.context_tokens).toBeNull();
+      expect(sessionRow(sessionId)?.total_tokens).toBe(110);
+    });
+  }
 });
 
 /**

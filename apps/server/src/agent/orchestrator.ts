@@ -37,6 +37,7 @@ import {
 import { createApproval, discardRunApprovals } from './approvals.js';
 import { config } from '../config.js';
 import { buildSystemPrompt, runCommandToolDescription, shellAvailability } from './prompts.js';
+import { createUsageMeter, type UsageTotals } from './usage.js';
 import {
   deploymentBlockedReason,
   requiresApproval,
@@ -291,6 +292,14 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
    * D3: the description the model sees follows the same decision the prompt does
    * — deployment policy, then mode, then permission.
    */
+  /**
+   * D6: the configured command timeout, stated as the operator set it.
+   *
+   * `run_command` enforces `config.runCommandTimeoutMs`, so the instruction and
+   * the tool description must quote the same number instead of a fixed 60 s.
+   */
+  const commandTimeoutSeconds = Math.max(1, Math.round(config.runCommandTimeoutMs / 1000));
+
   const shell = shellAvailability({
     runCommandEnabled: config.runCommandEnabled,
     mode: input.mode,
@@ -303,10 +312,17 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     sessionId: input.session.id,
     writer: input.writer,
     timing: toolTiming,
-    runCommandDescription: runCommandToolDescription(shell),
+    runCommandDescription: runCommandToolDescription(shell, commandTimeoutSeconds),
   });
   const reasoningOption = toProviderReasoningEffort(input.reasoningEffort);
   const modelMessages = await convertToModelMessages(input.uiMessages);
+
+  /**
+   * D6: completed-step usage. `streamText` only reports `totalUsage` once the
+   * turn finishes, so the meter accumulates each finished step's usage instead —
+   * an aborted or failed turn keeps the tokens its finished steps already spent.
+   */
+  const usageMeter = createUsageMeter();
 
   /**
    * Exactly one finaliser runs per turn. `streamText`'s `onFinish` never fires
@@ -317,11 +333,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
 
   const finalise = (params: {
     status: 'completed' | 'aborted' | 'failed';
-    inputTokens: number;
-    outputTokens: number;
-    cacheReadTokens: number;
-    /** Tokens in the window after the last step; defaults to the totals. */
-    contextTokens?: number;
+    usage: UsageTotals;
     text: string;
   }): void => {
     if (finalised) return;
@@ -332,13 +344,14 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     completeRun({
       id: runId,
       status: params.status,
-      input_tokens: params.inputTokens,
-      output_tokens: params.outputTokens,
-      cache_read_tokens: params.cacheReadTokens,
-      context_tokens: params.contextTokens ?? params.inputTokens + params.outputTokens,
-      tokens_per_sec: runThroughput(params.outputTokens, durationMs, toolTiming.ms),
-      // Cost estimation needs a price table the specification does not define,
-      // so this reports 0 rather than inventing rates.
+      input_tokens: params.usage.inputTokens,
+      output_tokens: params.usage.outputTokens,
+      cache_read_tokens: params.usage.cacheReadTokens,
+      context_tokens: params.usage.contextTokens,
+      tokens_per_sec: runThroughput(params.usage.outputTokens, durationMs, toolTiming.ms),
+      // D6: the column is a deferred placeholder, not a measured cost. The API
+      // reports it as unavailable until a price table exists, so a stored 0 can
+      // never be rendered as a genuine $0.00.
       cost_usd: 0,
       duration_ms: durationMs,
       error_code:
@@ -349,7 +362,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
             : null,
     });
 
-    addSessionUsage(input.session.id, params.inputTokens + params.outputTokens, 0);
+    addSessionUsage(input.session.id, params.usage.totalTokens, 0);
 
     discardRunApprovals(runId);
   };
@@ -357,15 +370,9 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   input.abortSignal.addEventListener(
     'abort',
     () => {
-      // Partial token usage is not available once the stream is cut, so the run
-      // records its duration and the fact it was aborted.
-      finalise({
-        status: 'aborted',
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheReadTokens: 0,
-        text: '',
-      });
+      // D6: the steps that finished before Stop still spent tokens, so they are
+      // recorded instead of being discarded.
+      finalise({ status: 'aborted', usage: usageMeter.totals(), text: '' });
     },
     { once: true },
   );
@@ -379,6 +386,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
       planSlice: input.planSlice ?? null,
       mode: input.mode,
       runCommandEnabled: config.runCommandEnabled,
+      commandTimeoutSeconds,
     }),
     messages: modelMessages,
     tools,
@@ -390,24 +398,31 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
       : {}),
     onError: ({ error }) => {
       // An upstream failure never reaches `onFinish`, so the run would stay
-      // `running` forever without this.
+      // `running` forever without this. D6: the steps that already finished are
+      // kept, because the operator paid for them.
       console.error('[agent] upstream error', error);
-      finalise({ status: 'failed', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, text: '' });
+      finalise({ status: 'failed', usage: usageMeter.totals(), text: '' });
+    },
+    onStepFinish: ({ usage }) => {
+      // D6: one finished step, counted once. This is the only place tokens are
+      // accumulated, so `onFinish` cannot add the same usage a second time.
+      usageMeter.record(usage);
     },
     onFinish: ({ text, usage, totalUsage, finishReason }) => {
+      /**
+       * D6-R2b: the aggregate is handed to `totals()` as a fallback, not recorded
+       * as a step. `totals()` uses it only when no step reported anything, so a
+       * provider that omits per-step usage still contributes its consumption
+       * without inventing a context occupancy — and finished steps are never
+       * counted twice.
+       */
       finalise({
         status: input.abortSignal.aborted
           ? 'aborted'
           : finishReason === 'error'
             ? 'failed'
             : 'completed',
-        // A3: `usage` is the LAST step only. `totalUsage` is the sum across every
-        // step, which is what the run row, the session totals and tok/s mean.
-        inputTokens: totalUsage.inputTokens ?? 0,
-        outputTokens: totalUsage.outputTokens ?? 0,
-        cacheReadTokens: totalUsage.cachedInputTokens ?? 0,
-        // The context window holds the last request plus its output.
-        contextTokens: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
+        usage: usageMeter.totals(totalUsage ?? usage),
         text,
       });
     },

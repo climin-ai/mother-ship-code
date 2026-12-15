@@ -191,7 +191,7 @@
   * Files: `apps/server/src/services/diff.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `docs/API.md`
   * **Verify:** `pnpm --filter @mothership/server test:e2e`
 
-- [ ] **D6 Preserve completed-step usage and report configured limits**
+- [x] **D6 Preserve completed-step usage and report configured limits**
   * Priority: Medium
   * Build: Keep completed-step token usage after cancellation or upstream failure without double counting, use the configured command timeout in agent instructions, and distinguish unavailable pricing from a real zero-dollar cost.
   * Files: `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/prompts.ts`, `apps/web/src/components/canvas/AgentFeed.tsx`

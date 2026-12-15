@@ -143,7 +143,8 @@ export interface SessionDto {
   reasoning_effort: string;
   permission_mode: PermissionMode;
   total_tokens: number;
-  total_cost_usd: number;
+  /** `null` while model pricing is unavailable; a number, including a genuine 0, once priced. */
+  total_cost_usd: number | null;
   last_activity_at: string;
   created_at: string;
   updated_at: string;

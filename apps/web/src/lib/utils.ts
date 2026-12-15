@@ -29,6 +29,16 @@ export function formatUsd(value: number | null | undefined): string {
   return `$${value.toFixed(2)}`;
 }
 
+/**
+ * D6: a reported cost, or the word for its absence.
+ *
+ * `null` means no price is known for this model — which is not the same fact as
+ * a free run. A genuine zero still renders as `$0.00`.
+ */
+export function formatCost(value: number | null | undefined): string {
+  return value === null || value === undefined ? 'unavailable' : formatUsd(value);
+}
+
 /** `12400000000` → `12.4 GB`. Disk counts arrive as integer bytes. */
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '—';

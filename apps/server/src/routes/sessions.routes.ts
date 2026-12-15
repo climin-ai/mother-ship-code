@@ -20,6 +20,7 @@ import {
   listSessions,
   softDeleteSession,
   sumCacheReadTokens,
+  toRunDto,
   toSessionDto,
   updateSession,
 } from '../db/queries.js';
@@ -131,7 +132,8 @@ export function createSessionRoutes(): Hono {
         parts_json: message.parts_json,
         created_at: message.created_at,
       })),
-      runs: listRecentRuns(id),
+      // D6: cost is reported with its availability, not as a bare zero.
+      runs: listRecentRuns(id).map(toRunDto),
     });
   });
 
@@ -228,7 +230,7 @@ export function createSessionRoutes(): Hono {
       exported_at: new Date().toISOString(),
       session: toSessionDto(session),
       messages: listMessagesBySession(id),
-      runs: listRecentRuns(id, 1000),
+      runs: listRecentRuns(id, 1000).map(toRunDto),
       tool_calls: listToolCallsBySession(id),
     };
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffCount } from '../utils';
+import { diffCount, formatCost } from '../utils';
 
 /**
  * Regression for the stray "-0" in diff counts.
@@ -33,5 +33,25 @@ describe('diffCount', () => {
 
     expect(removed).toBe('−7');
     expect(removed).not.toContain('-');
+  });
+});
+
+/**
+ * D6: an unavailable price is not a zero price. The API reports `null` while no
+ * price table exists, and the drawer must not render that as `$0.00`.
+ */
+describe('formatCost', () => {
+  it('says unavailable when no price is known', () => {
+    expect(formatCost(null)).toBe('unavailable');
+    expect(formatCost(undefined)).toBe('unavailable');
+  });
+
+  it('renders a genuine zero as a real amount', () => {
+    expect(formatCost(0)).toBe('$0.00');
+  });
+
+  it('renders a known cost', () => {
+    expect(formatCost(0.042)).toBe('$0.04');
+    expect(formatCost(0.0042)).toBe('$0.0042');
   });
 });

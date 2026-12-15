@@ -432,7 +432,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
         "reasoning_effort": "max",
         "permission_mode": "workspace_jail",
         "total_tokens": 578785,
-        "total_cost_usd": 0.042,
+        "total_cost_usd": null,
         "last_activity_at": "2026-12-14T11:30:00.000Z"
       }
     ],
@@ -467,17 +467,19 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Success Response (`200 OK`):**
   ```json
   {
-    "session": { "id": "sess_init_01", "title": "vps-sandbox-audit", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "total_tokens": 578785, "total_cost_usd": 0.042, "cache_read_tokens": 4400 },
+    "session": { "id": "sess_init_01", "title": "vps-sandbox-audit", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "total_tokens": 578785, "total_cost_usd": null, "cache_read_tokens": 4400 },
     "messages": [
       { "id": "550e8400-e29b-41d4-a716-446655440003", "role": "user", "content": "/next", "created_at": "2026-12-14T11:25:00.000Z" }
     ],
     "runs": [
-      { "id": "550e8400-e29b-41d4-a716-446655440004", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "status": "completed", "input_tokens": 12000, "output_tokens": 600, "cache_read_tokens": 2400, "context_tokens": 12600, "context_limit": 128000, "tokens_per_sec": 1284.5, "cost_usd": 0.014, "duration_ms": 2150 }
+      { "id": "550e8400-e29b-41d4-a716-446655440004", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "status": "completed", "input_tokens": 12000, "output_tokens": 600, "cache_read_tokens": 2400, "context_tokens": 12600, "context_limit": 128000, "tokens_per_sec": 1284.5, "cost_usd": null, "cost_status": "unavailable", "duration_ms": 2150 }
     ]
   }
   ```
 * **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 * **Telemetry:** Include session-wide `cache_read_tokens` summed over runs, independent of recent-run pagination. The ring uses the latest completed run for the selected model and provider. Divide `context_tokens` by `context_limit`. Show missing usage or capacity as unavailable and never use cumulative session consumption for this ratio.
+* **Usage shapes:** A provider may report a complete input/output breakdown, a bare `total_tokens`, or nothing at all. Preserve whatever is reported and invent nothing. `input_tokens` and `output_tokens` carry only the reported split. The session total carries the consumption — the breakdown when it is complete, otherwise the reported total. `context_tokens` is `null` whenever the last step's input/output split is missing: never a cumulative total, and never a stand-in zero. An explicitly reported zero is `0`.
+* **Cost:** `sessions.total_cost_usd` and `runs.cost_usd` are `NOT NULL DEFAULT 0.0`, so the stored value cannot distinguish "not calculated" from "free". Report `cost_usd` as `null` with `cost_status: "unavailable"` while no price table exists, and render that as unavailable — never as `$0.00`. A genuine zero is reported as `0` with `cost_status: "known"`. Full pricing calculations remain deferred. `GET /api/v1/sessions/:id/export` uses the same run shape.
 
 #### `PATCH /api/v1/sessions/:id`
 * **Purpose:** Rename a session or update `mode`, `provider_id`, `model_id`, `reasoning_effort` or `permission_mode`. Apply §3.4 model selection. Changing `provider_id` alone selects the new provider's `default_model`.

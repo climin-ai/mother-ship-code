@@ -1,4 +1,6 @@
+import { costReport, MODEL_PRICING_DEFERRED } from '@mothership/shared';
 import type {
+  CostStatus,
   PermissionMode,
   ProviderDto,
   SessionDto,
@@ -104,7 +106,13 @@ export function toSessionDto(row: SessionRow): SessionDto {
     reasoning_effort: row.reasoning_effort,
     permission_mode: row.permission_mode,
     total_tokens: row.total_tokens,
-    total_cost_usd: row.total_cost_usd,
+    // D6: `total_cost_usd` is NOT NULL DEFAULT 0.0, so the stored value is a
+    // deferred placeholder until a price table exists. Reporting it as `$0.00`
+    // would claim a cost the server cannot support, so it stays unavailable.
+    total_cost_usd: costReport({
+      storedCostUsd: row.total_cost_usd,
+      pricingAvailable: !MODEL_PRICING_DEFERRED,
+    }).cost_usd,
     last_activity_at: row.last_activity_at,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -593,6 +601,28 @@ export function listRecentRuns(sessionId: string, limit = 20): RunRow[] {
       `SELECT * FROM runs WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     )
     .all(sessionId, limit);
+}
+
+/** A run as the API reports it: the stored cost replaced by an honest status. */
+export type RunDto = Omit<RunRow, 'cost_usd'> & {
+  cost_usd: number | null;
+  cost_status: CostStatus;
+};
+
+/**
+ * D6: distinguish "no price is known" from "this run genuinely cost nothing".
+ *
+ * The column is `NOT NULL DEFAULT 0.0`, so the stored value alone cannot tell
+ * the two apart. `cost_status` makes the difference explicit instead of letting
+ * a deferred calculation surface as a confident `$0.00`.
+ */
+export function toRunDto(row: RunRow): RunDto {
+  const cost = costReport({
+    storedCostUsd: row.cost_usd,
+    pricingAvailable: !MODEL_PRICING_DEFERRED,
+  });
+
+  return { ...row, cost_usd: cost.cost_usd, cost_status: cost.cost_status };
 }
 
 /** Session-wide cache reads, independent of the recent-run page (docs/API.md §3.4). */

@@ -1,6 +1,6 @@
 import { CircleNotch, DownloadSimple } from '@phosphor-icons/react';
 import { api } from '@/lib/api';
-import { cn, formatCount, formatUsd, latestCompletedRun } from '@/lib/utils';
+import { cn, formatCost, formatCount, latestCompletedRun } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { SlideOverDrawer } from '@/components/drawers/SlideOverDrawer';
@@ -45,7 +45,8 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
       value: usagePercent !== null ? `${usagePercent.toFixed(1)}%` : 'unavailable',
     },
     { label: 'Cache Tokens', value: formatCount(session?.cache_read_tokens ?? 0) },
-    { label: 'Total Cost', value: formatUsd(session?.total_cost_usd ?? 0) },
+    // D6: `null` means no price is known, which is not the same as a free run.
+    { label: 'Total Cost', value: formatCost(session?.total_cost_usd) },
   ];
 
   return (

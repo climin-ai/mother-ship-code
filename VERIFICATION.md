@@ -1338,3 +1338,191 @@ is unchanged.
 * Nothing is force-pushed by the application, and a conflicting remote commit is
   never overwritten.
 * D2.1 restrictions, the six tools, the migration and Phase C status are untouched.
+
+---
+
+## 23. D6 — completed-step usage and configured limits (15 Dec 2026)
+
+### Root causes
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| 1 | `finalise` was called with `inputTokens: 0, outputTokens: 0` from both the abort listener and `onError`. `streamText` only reports `totalUsage` when a turn finishes, so a cancelled or failed turn recorded zeros and discarded every token its finished steps had already spent | `createUsageMeter()` accumulates each finished step in `onStepFinish`, and the abort and error paths finalise from that meter. The run row and the session totals both come from it |
+| 2 | The aggregate and the per-step figures were separate sources, so adding them would double count | The meter is the only accumulator. `onFinish` records the aggregate **only when no step reported usage**, never on top of real steps |
+| 3 | `prompts.ts` hardcoded `60s timeout` in the tool contract and in `runCommandToolDescription`, while `run_command` enforces `config.runCommandTimeoutMs` | Both quote `commandTimeoutSeconds`, derived from the configured timeout. A deployment set to 45 s or 600 s now tells the model the truth |
+| 4 | `cost_usd` is `NOT NULL DEFAULT 0.0`, so the deferred calculation stored `0` and the drawer rendered `$0.00` — asserting a cost the server cannot support | `costReport()` reports `cost_usd: null` with `cost_status: 'unavailable'` while `MODEL_PRICING_DEFERRED` is set, and a genuine zero once priced. `toRunDto` applies it to runs, `toSessionDto` to sessions, and `formatCost()` renders "unavailable" rather than `$0.00`. Full pricing calculations stay deferred |
+
+### Regression evidence
+
+| Scenario | Result |
+| :--- | :--- |
+| Successful single-step run | 40 / 8 recorded, context 48 |
+| Successful multi-step run | 250 / 30 — exactly the sum, never 500 / 60 |
+| Cancellation after a completed step | `aborted`, 100 / 10 kept |
+| Upstream failure after a completed step | `failed` + `UPSTREAM_ERROR`, 120 / 12 kept |
+| Cancellation before any usage | `aborted`, 0 / 0 / context 0 |
+| Partial usage metadata (completion only) | input 0, output 7, no `NaN` |
+| Missing / negative / fractional counts | clamped to non-negative integers (unit) |
+| Aggregate passed as a fallback | totals unchanged, no double count (unit) |
+| Default 60 s timeout | prompt and `run_command` description both state `60s timeout` (e2e) |
+| Custom 45 s and 600 s timeouts | stated verbatim, default absent (unit) |
+| Disabled shell | no timeout advertised at all (unit); the existing D2.1 e2e still passes |
+| Cost while pricing is deferred | `session.total_cost_usd` and `runs[0].cost_usd` are `null`, `cost_status` `unavailable`, while the stored column still holds `0` |
+| Genuine zero once priced | `cost_usd: 0`, `cost_status: 'known'`, rendered `$0.00` (unit) |
+| Mutation: zeroed abort/error finalisers | cancellation and failure tests fail (`expected +0 to be 100` / `120`) |
+| Mutation: aggregate recorded on top of steps | single-step, multi-step and partial tests fail (80 vs 40, 500 vs 250, 14 vs 7) |
+| Mutation: hardcoded 60 s in the prompt | custom-timeout tests fail |
+| Mutation: `MODEL_PRICING_DEFERRED = false` | cost tests fail (`expected +0 to be null`) |
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **301 server + 54 web** |
+| `pnpm --filter @mothership/server test:e2e` | **39 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 31 completed, 16 pending, `next_slice` = E1 |
+
+### Remaining limitations
+
+* **No live provider verification.** Usage is exercised against a scripted local
+  provider that emits OpenAI-compatible usage chunks; a provider that reports no
+  usage at all still records zeros, which is honest but not measurable.
+* Cost is reported as unavailable everywhere because no price table exists. The
+  `cost_usd` column still stores `0`, so a direct database read cannot tell
+  "not calculated" from "free" — only the API carries the distinction.
+* `context_tokens` for a cancelled run describes the last **finished** step, so a
+  cancelled turn does not show the partial window of the step that was cut.
+* The D6 e2e tests act as separate client IPs because the chat limiter is 30
+  requests per minute per client; that is test isolation, not a bypass.
+* D2.1 restrictions, the six-tool architecture, the D5 migration and Phase C are
+  untouched.
+
+---
+
+## 24. D6 final corrections — usage shapes, occupancy and cost (15 Dec 2026)
+
+### Root causes
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R1a | The meter only read `inputTokens`/`outputTokens`, so a provider that reports `total_tokens` alone (a gateway that omits the split) contributed nothing, and the session total silently lost the turn | `StepUsageLike` gained `totalTokens`. A step's **consumption** is the breakdown when it is complete, otherwise the reported total. `input_tokens`/`output_tokens` still carry only what was reported — no split is invented |
+| R1b | `record()` counted every callback, including an empty one, as a reported step. That invented a zero **and** suppressed the aggregate fallback | A step counts only when at least one field carries a finite number. An explicitly reported `0` still counts; `{}` and `undefined` do not |
+| R1c | The session total was `inputTokens + outputTokens`, so a total-only turn added nothing | The meter accumulates `totalTokens` (consumption) and `addSessionUsage` uses it. Steps are the only accumulator, so the aggregate is never added on top |
+| R2 | `contextTokens` was a number defaulting to the input+output sum, so an unknown window became `0` (a measured empty context) and the aggregate fallback could substitute cumulative consumption | `UsageTotals.contextTokens` is `number | null`. It is derived only from the last step's **complete** input/output breakdown; a partial breakdown yields `null`, an explicit `0/0` yields `0`, and the aggregate fallback always yields `null` because an aggregate is cumulative. The nullable `runs.context_tokens` column already supports this |
+| R3 | `costReport` returned `0`/`known` for `null`, `undefined`, `NaN`, `Infinity` and negative values, turning a corrupt figure into a confident free run | With pricing available, anything that is not a finite non-negative number is `null`/`unavailable`. A genuine `0` stays `0`/`known`, positive values pass through, and `-0` is normalised to `0` |
+
+### Regression evidence
+
+| Scenario | Result |
+| :--- | :--- |
+| Provider reports only `total_tokens: 93` | run `0 / 0`, `context_tokens` `null`, session total `93` (unit + e2e) |
+| Empty step callback, then a valid aggregate | aggregate applied (`80 / 12`), not suppressed (unit) |
+| Completely missing usage (`usage: null`) | run completes, `0 / 0`, `context_tokens` `null`, session `0` (e2e) |
+| Completion-only / input-only | `0 / 7` and `20 / 0`, `context_tokens` `null`, session `7` / `20` (e2e) |
+| Explicitly reported zero | `0 / 0`, `context_tokens` **`0`** — a known window, not unavailable (unit + e2e) |
+| Multiple steps with partial metadata | `100 / 17`, consumption `210`, window `null` because the last step had no breakdown (unit) |
+| Cancellation after total-only usage | `aborted`, `0 / 0`, window `null`, session `93` (e2e) |
+| Upstream failure after total-only usage | `failed`, `0 / 0`, window `null`, session `93` (e2e) |
+| No double counting | two-step run `280` = run `input+output`; a second total-only run adds `93` once (`373`) (e2e) |
+| Session detail vs export | identical `total_tokens`, `total_cost_usd` and every run field (e2e) |
+| Cost: missing, `NaN`, `Infinity`, negative | `null` / `unavailable` (unit) |
+| Cost: genuine zero / positive | `0` / `known` / `$0.00` and the value preserved; `-0` normalised (unit) |
+| Mutation A: empty callback counts as reported | empty-callback and aggregate-fallback tests fail |
+| Mutation B: cumulative total used as occupancy | multi-step (`510` vs `230`), total-only and partial-breakdown tests fail |
+| Mutation C: `total_tokens` ignored | total-only unit tests and all three total-only e2e tests fail (`expected +0 to be 93`) |
+| Mutation D: corrupt cost reported as a known zero | `expected { cost_usd: +0, cost_status: 'known' } to deeply equal { cost_usd: null, … }` |
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **308 server + 54 web** |
+| `pnpm --filter @mothership/server test:e2e` | **48 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 31 completed, 16 pending, `next_slice` = E1 |
+
+### Remaining limitations
+
+* **No live provider verification.** Usage shapes are exercised against a
+  scripted local provider that emits OpenAI-compatible chunks; a real gateway
+  that reports `total_tokens` alone is modelled, not contacted.
+* A total-only run records `0 / 0` on the run row, because the `runs` table has
+  no total column and inventing a split is forbidden. The consumption survives in
+  the session total, so a per-run token figure is unavailable for that shape.
+* `context_tokens` stays `null` for a total-only provider, so the Context Ring
+  reads "unavailable" rather than showing a number it cannot support.
+* Cost is still reported as unavailable everywhere because `MODEL_PRICING_DEFERRED`
+  remains enabled and no price table exists.
+* D2.1 restrictions, the six-tool architecture, the D5 shipping behaviour, the
+  D5 migration and Phase C are untouched.
+
+---
+
+## 25. D6 final review — stale occupancy and the aggregate fallback (15 Dec 2026)
+
+### Root causes
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R2a | `record()` returned early on an empty callback **before** touching `contextTokens`, so an earlier step's window survived a later step that reported nothing. The ring then described a request that was no longer the latest one | An empty callback now sets `contextTokens = null` before returning. The step counter and every accumulated figure — input, output, cache, consumption — are untouched |
+| R2b | `onFinish` recorded `totalUsage ?? usage` as a synthetic step and then called `totals()` with no argument, which made an aggregate-only run depend on the meter's fallback path being reachable through `record()` | `onFinish` passes the aggregate straight to `totals(totalUsage ?? usage)`. `totals(fallback)` already consumes it only when no step reported, and never derives occupancy from a cumulative aggregate. Abort and error finalisers are unchanged |
+
+### Regression evidence
+
+| Scenario | Result |
+| :--- | :--- |
+| Step 1 `100 / 10`, step 2 empty object | consumption `110`, `contextTokens` `null`, `steps` 1 (unit) |
+| Step 1 `100 / 10`, step 2 omitted usage | consumption `110`, `contextTokens` `null`, cache preserved (unit) |
+| Step 1 `100 / 10`, step 2 all-`undefined` fields | `contextTokens` `null`, consumption `110` (unit) |
+| A real step after the cleared window | window restored (`33`), consumption `143`, `steps` 2 (unit) |
+| **Real SDK**, final step with an omitted usage chunk | run `100 / 10`, `context_tokens` `null`, session `110` (e2e) |
+| **Real SDK**, final step with an empty usage object | run `100 / 10`, `context_tokens` `null`, session `110` (e2e) |
+| **Orchestrator wiring**: empty step callback, aggregate `80 / 12` | `addSessionUsage(session, 92, 0)`, `input_tokens` 80, `output_tokens` 12, `context_tokens` `null` |
+| **Orchestrator wiring**: no step callback, aggregate `80 / 12` | consumption `92`, `context_tokens` `null` |
+| **Orchestrator wiring**: step `100 / 10`, aggregate `180 / 22` | run stays `100 / 10`, window `110`, session `110` — the aggregate is not added |
+| **Orchestrator wiring**: steps `100 / 10` + `150 / 20`, aggregate `250 / 30` | run `250 / 30`, window `170`, session `280` |
+| **Orchestrator wiring**: step `100 / 10` then an empty step | window `null`, consumption `110` |
+| Mutation E: empty callback returns before clearing | three meter tests, the wiring test and both e2e cases fail (`expected 110 to be null`) |
+| Mutation F: aggregate fallback dropped in `onFinish` | both aggregate wiring tests fail (`expected last "spy" call to have been called with [ 'sess-usage', 92, +0 ]`) |
+
+The wiring tests drive the orchestrator's real `onStepFinish`/`onFinish` callbacks
+with `streamText` stubbed; the meter, finaliser, prompt builder and cost reporting
+are the production modules.
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **317 server + 54 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 31 completed, 16 pending, `next_slice` = E1 |
+
+### Remaining limitations
+
+* **No live provider verification.** The empty-final-step cases are driven through
+  the real SDK against the scripted provider, but a real gateway that omits the
+  usage chunk for the last step is modelled, not contacted.
+* An empty final step now reports "unavailable" for the Context Ring even when an
+  earlier step in the same run had a known window. That is the honest answer —
+  the ring describes the latest request — but it means a provider that drops the
+  final usage chunk never fills the ring for that run.
+* The aggregate fallback still cannot produce occupancy, by design: a cumulative
+  total is never a window. Aggregate-only providers therefore report
+  `context_tokens: null`.
+* R1 and R3 behaviour is unchanged and still covered by §24.
+* D2.1 restrictions, the six-tool architecture, the D5 shipping behaviour, the
+  D5 migration and Phase C are untouched.

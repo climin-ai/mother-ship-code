@@ -20,6 +20,7 @@ function prompt(options: {
   runCommandEnabled: boolean;
   mode?: SessionMode;
   permissionMode?: PermissionMode;
+  commandTimeoutSeconds?: number;
 }): string {
   return buildSystemPrompt({
     workspaceName: 'demo',
@@ -27,6 +28,7 @@ function prompt(options: {
     permissionMode: options.permissionMode ?? 'workspace_jail',
     mode: options.mode,
     runCommandEnabled: options.runCommandEnabled,
+    commandTimeoutSeconds: options.commandTimeoutSeconds ?? 60,
   });
 }
 
@@ -126,6 +128,7 @@ describe('system prompt — shell guidance matrix', () => {
       permissionMode: 'workspace_jail',
       mode: 'next',
       runCommandEnabled: false,
+      commandTimeoutSeconds: 60,
       planSlice: { phase: 'Phase D', title: 'D3 Document approval' },
     });
 
@@ -257,26 +260,66 @@ describe('system prompt — dependency mechanics when the shell is disabled', ()
 
 describe('runCommandToolDescription', () => {
   it('describes the tool when it is available', () => {
-    expect(runCommandToolDescription(AVAILABLE)).toMatch(/^Run a shell command/);
+    expect(runCommandToolDescription(AVAILABLE, 60)).toMatch(/^Run a shell command/);
   });
 
   it('names the deployment policy when it is withheld there', () => {
-    expect(runCommandToolDescription(DISABLED_BY_DEPLOYMENT)).toMatch(
+    expect(runCommandToolDescription(DISABLED_BY_DEPLOYMENT, 60)).toMatch(
       /disabled on this deployment/i,
     );
   });
 
   it('names the mode when it is withheld there', () => {
-    expect(runCommandToolDescription(DISABLED_BY_MODE)).toMatch(/Ask and Plan mode/i);
+    expect(runCommandToolDescription(DISABLED_BY_MODE, 60)).toMatch(/Ask and Plan mode/i);
   });
 
   it('names the permission when it is withheld there', () => {
-    expect(runCommandToolDescription(DISABLED_BY_PERMISSION)).toMatch(/Read-Only SSD/i);
+    expect(runCommandToolDescription(DISABLED_BY_PERMISSION, 60)).toMatch(/Read-Only SSD/i);
   });
 
   it('always says not to call it when unavailable', () => {
     for (const availability of [DISABLED_BY_DEPLOYMENT, DISABLED_BY_MODE, DISABLED_BY_PERMISSION]) {
-      expect(runCommandToolDescription(availability)).toMatch(/do not call this tool/i);
+      expect(runCommandToolDescription(availability, 60)).toMatch(/do not call this tool/i);
     }
+  });
+});
+
+/**
+ * D6: the instruction must quote the timeout the tool enforces, not a fixed 60 s.
+ * `run_command` reads `config.runCommandTimeoutMs`, which the operator may raise.
+ */
+describe('D6 configured command timeout', () => {
+  it('states the default 60 s when the deployment leaves it alone', () => {
+    const text = prompt({ runCommandEnabled: true });
+
+    expect(text).toContain('60s timeout');
+    expect(text).not.toMatch(/\b(45|300)s timeout/);
+  });
+
+  it('states a custom timeout instead of the default', () => {
+    const text = prompt({ runCommandEnabled: true, commandTimeoutSeconds: 45 });
+
+    expect(text).toContain('45s timeout');
+    expect(text).not.toContain('60s timeout');
+  });
+
+  it('states the maximum the operator may configure', () => {
+    expect(prompt({ runCommandEnabled: true, commandTimeoutSeconds: 600 })).toContain(
+      '600s timeout',
+    );
+  });
+
+  it('quotes the same value in the tool description', () => {
+    expect(runCommandToolDescription(AVAILABLE, 45)).toContain('45s timeout');
+    expect(runCommandToolDescription(AVAILABLE, 600)).toContain('600s timeout');
+  });
+
+  it('advertises no timeout at all when the shell is disabled', () => {
+    for (const availability of [DISABLED_BY_DEPLOYMENT, DISABLED_BY_MODE, DISABLED_BY_PERMISSION]) {
+      expect(runCommandToolDescription(availability, 60)).not.toMatch(/timeout/i);
+    }
+
+    const text = prompt({ runCommandEnabled: false });
+    expect(text).not.toMatch(/\d+s timeout/);
   });
 });

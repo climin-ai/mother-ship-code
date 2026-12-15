@@ -81,7 +81,7 @@ Stores chat/coding sessions nested under a workspace (shown in the left sidebar)
 | `reasoning_effort` | `TEXT` | `NOT NULL DEFAULT 'max' CHECK (reasoning_effort IN ('default', 'minimal', 'low', 'medium', 'high', 'max'))` | Selected reasoning effort level. |
 | `permission_mode` | `TEXT` | `NOT NULL DEFAULT 'workspace_jail' CHECK (permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd'))` | Active VPS SSD permission mode. |
 | `total_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (total_tokens >= 0)` | Cumulative tokens used in this session for reporting, separate from the current context window. |
-| `total_cost_usd` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (total_cost_usd >= 0.0)` | Cumulative estimated session cost in USD. |
+| `total_cost_usd` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (total_cost_usd >= 0.0)` | Cumulative estimated session cost in USD. Deferred pricing leaves the stored `0.0` meaning "not calculated"; the API reports it as `null` until a price table exists. |
 | `last_activity_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Timestamp of most recent message or run. |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
@@ -113,10 +113,10 @@ Stores telemetry and execution metrics for every streaming agent turn (`POST /ap
 | `input_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (input_tokens >= 0)` | Prompt tokens consumed. |
 | `output_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (output_tokens >= 0)` | Completion tokens generated. |
 | `cache_read_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0)` | Cached prompt tokens read. |
-| `context_tokens` | `INTEGER` | `DEFAULT NULL CHECK (context_tokens >= 0)` | Tokens occupying the last model request's context, including its generated output. |
+| `context_tokens` | `INTEGER` | `DEFAULT NULL CHECK (context_tokens >= 0)` | Tokens occupying the last model request's context, including its generated output. `NULL` when the provider reported no complete input/output breakdown for the last step — never a cumulative total and never a stand-in zero. |
 | `context_limit` | `INTEGER` | `DEFAULT NULL CHECK (context_limit > 0)` | Model context capacity in tokens when known. |
 | `tokens_per_sec` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (tokens_per_sec >= 0.0)` | Measured throughput (`tok/s` pill). |
-| `cost_usd` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0)` | Estimated run cost in USD. |
+| `cost_usd` | `REAL` | `NOT NULL DEFAULT 0.0 CHECK (cost_usd >= 0.0)` | Estimated run cost in USD. Deferred pricing leaves the stored `0.0` meaning "not calculated"; the API reports `cost_usd: null` with `cost_status: "unavailable"`. |
 | `duration_ms` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (duration_ms >= 0)` | Total wall-clock duration in milliseconds. |
 | `error_code` | `TEXT` | `DEFAULT NULL` | Standardized error code if `status = 'failed'`. |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Run start timestamp (UTC). |

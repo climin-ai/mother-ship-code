@@ -16,6 +16,11 @@ export interface PromptContext {
   mode?: SessionMode;
   /** D2.1: whether this deployment allows shell execution at all. */
   runCommandEnabled: boolean;
+  /**
+   * D6: the operator-configured `run_command` timeout in whole seconds. The
+   * instruction must quote the value the tool actually enforces.
+   */
+  commandTimeoutSeconds: number;
 }
 
 /**
@@ -63,8 +68,12 @@ function shellUnavailableSentence(reason: ShellUnavailableReason): string {
   }
 }
 
-const SHELL_ENABLED_LINE =
-  '- run_command { command, cwd? }  Run a shell command. 60s timeout, 20 KB output cap.';
+/**
+ * D6: the timeout is the configured one, so the model is never told 60 s on a
+ * deployment that enforces 300 s (or the reverse).
+ */
+const shellEnabledLine = (timeoutSeconds: number): string =>
+  `- run_command { command, cwd? }  Run a shell command. ${timeoutSeconds}s timeout, 20 KB output cap.`;
 
 const SHELL_DISABLED_LINE = (reason: ShellUnavailableReason): string =>
   `- run_command  UNAVAILABLE: ${shellUnavailableSentence(reason)} Every call is refused.`;
@@ -119,7 +128,7 @@ function dependencyGuidance(availability: ShellAvailability): string {
   ].join('\n');
 }
 
-const TOOL_CONTRACT = (availability: ShellAvailability): string =>
+const TOOL_CONTRACT = (availability: ShellAvailability, timeoutSeconds: number): string =>
   `
 You are Mothership Code, an autonomous coding agent running on a Linux VPS.
 
@@ -130,7 +139,7 @@ You have six tools and no others:
 - read_file { path, startLine?, endLine? }  Read a file. Returns at most 500 lines or 50 KB.
 - write_file { path, content }  Create or overwrite a file. Parent directory must exist.
 - search_code { query, path? }  ripgrep search. At most 50 matches.
-${availability.available ? SHELL_ENABLED_LINE : SHELL_DISABLED_LINE(availability.reason)}
+${availability.available ? shellEnabledLine(timeoutSeconds) : SHELL_DISABLED_LINE(availability.reason)}
 - git_diff { staged? }  Show the unified diff against HEAD.
 
 Rules you must follow:
@@ -205,10 +214,16 @@ function permissionGuidance(
 /**
  * D2.1 / D3: the registered tool description must match the effective
  * capability, so the model is not offered a tool it cannot use.
+ *
+ * D6: when the shell is available the description quotes the configured timeout,
+ * so the model plans around the limit the tool actually enforces.
  */
-export function runCommandToolDescription(availability: ShellAvailability): string {
+export function runCommandToolDescription(
+  availability: ShellAvailability,
+  timeoutSeconds: number,
+): string {
   return availability.available
-    ? 'Run a shell command inside the workspace. 60s timeout, 20 KB output cap.'
+    ? `Run a shell command inside the workspace. ${timeoutSeconds}s timeout, 20 KB output cap.`
     : `Unavailable here: ${shellUnavailableSentence(availability.reason)} Do not call this tool.`;
 }
 
@@ -231,7 +246,7 @@ export function buildSystemPrompt(context: PromptContext): string {
   });
 
   const sections = [
-    TOOL_CONTRACT(availability),
+    TOOL_CONTRACT(availability, context.commandTimeoutSeconds),
     `Workspace: ${context.workspaceName} (branch ${context.defaultBranch}).`,
     `Permission mode: ${context.permissionMode}. ${permissionGuidance(context.permissionMode, availability)}`,
   ];
