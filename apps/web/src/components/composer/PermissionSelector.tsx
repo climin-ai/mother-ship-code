@@ -56,14 +56,13 @@ export function PermissionSelector({
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="start" side="top" className="min-w-[248px]">
-        <DropdownMenuLabel className="text-micro text-ink-secondary">
-          VPS SSD Permission
-        </DropdownMenuLabel>
-
         <DropdownMenuRadioGroup
           value={value}
           onValueChange={(next) => onChange(next as PermissionMode)}
         >
+          <DropdownMenuLabel className="text-micro text-ink-secondary">
+            VPS SSD Permission
+          </DropdownMenuLabel>
           {PERMISSION_MODES.map((mode) => {
             const available = DEFAULT_AVAILABLE_PERMISSION_MODES.includes(mode);
 
