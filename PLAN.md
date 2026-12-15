@@ -197,7 +197,7 @@
   * **Files:** `apps/server/src/config.ts`, `apps/server/src/agent/tools/run-command.ts`, `apps/server/src/agent/tools/__tests__/tools.test.ts`
   * **Verify:** new test sets `process.env.MOTHERSHIP_ENCRYPTION_KEY = 'x'` and `NODE_ENV=production`, runs `env` through `executeRunCommand`, and asserts the output contains no `MOTHERSHIP_`, `NODE_ENV` or `PORT`. `pnpm --filter server test` passes. Re-run the mock-LLM `env | grep -c '^MOTHERSHIP_'` scenario: result `0`.
 
-- [ ] **A2 Fix the PR shipping flow** (`diff.service.ts`, [ran against a local bare remote, GitHub API stubbed], HIGH for the demo)
+- [x] **A2 Fix the PR shipping flow** (`diff.service.ts`, [ran against a local bare remote, GitHub API stubbed], HIGH for the demo)
   * **Problem 1 (stacked PRs):** after PR #1 the checkout stays on `feat-one`. PR #2 was sent with `base: "feat-one"` (observed bases `["main","feat-one"]`) because `base` is `current.branch`.
   * **Problem 2 (failed push strands the repo):** with the remote unreachable, `checkout -b` and `commit` had already run. The repo stayed on the new branch with the change committed locally, the working tree looked clean (so the UI hid the PR button), and a retry returned "Nothing to ship".
   * **Build:**

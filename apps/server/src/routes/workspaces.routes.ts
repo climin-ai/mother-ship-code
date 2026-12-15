@@ -279,6 +279,8 @@ export function createWorkspaceRoutes(): Hono {
       commitMessage: body.commit_message,
       prTitle: body.pr_title,
       prBody: body.pr_body ?? 'Automated PR shipped via Mothership Code.',
+      // A2: PRs always target the workspace's default branch, never the checkout.
+      baseBranch: existing.default_branch,
     });
 
     const recordId = randomUUID();

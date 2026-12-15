@@ -248,6 +248,8 @@ export interface ShipPullRequestInput {
   commitMessage: string;
   prTitle: string;
   prBody: string;
+  /** The workspace's default branch. PRs always target this, never the checkout. */
+  baseBranch: string;
 }
 
 export interface ShippedPullRequest {
@@ -288,38 +290,88 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
 
   const [, owner, name] = repo;
 
-  await runGit(['checkout', '-b', input.branchName], { cwd: input.root });
+  /**
+   * A2: every mutating step is tracked so a failure can restore the checkout.
+   * Without this, a failed push left the repo on the new branch with the change
+   * committed, the working tree looking clean, and a retry reporting
+   * "Nothing to ship".
+   */
+  const originalBranch = current.branch;
+  const reviewedPaths = current.files.map((file) => file.path);
 
-  // Stage only the reviewed paths — never `git add -A`.
-  await runGit(['add', '--', ...current.files.map((file) => file.path)], { cwd: input.root });
+  let created = false;
+  let committed = false;
+  let pushed = false;
+  let commitSha = '';
 
-  await runGit(
-    [
-      '-c',
-      `user.name=${BOT_NAME}`,
-      '-c',
-      `user.email=${BOT_EMAIL}`,
-      'commit',
-      '-m',
-      input.commitMessage,
-    ],
-    { cwd: input.root },
-  );
+  try {
+    await runGit(['checkout', '-b', input.branchName], { cwd: input.root });
+    created = true;
 
-  const { stdout: shaOut } = await runGit(['rev-parse', 'HEAD'], { cwd: input.root });
-  const commitSha = shaOut.trim();
+    // Stage only the reviewed paths — never `git add -A`.
+    await runGit(['add', '--', ...reviewedPaths], { cwd: input.root });
 
-  const basic = Buffer.from(`x-access-token:${input.githubPat}`, 'utf8').toString('base64');
-  await runGit(
-    [
-      '-c',
-      `http.extraheader=Authorization: Basic ${basic}`,
-      'push',
-      'origin',
-      `HEAD:refs/heads/${input.branchName}`,
-    ],
-    { cwd: input.root, timeoutMs: 120_000 },
-  );
+    await runGit(
+      [
+        '-c',
+        `user.name=${BOT_NAME}`,
+        '-c',
+        `user.email=${BOT_EMAIL}`,
+        'commit',
+        '-m',
+        input.commitMessage,
+      ],
+      { cwd: input.root },
+    );
+    committed = true;
+
+    const { stdout: shaOut } = await runGit(['rev-parse', 'HEAD'], { cwd: input.root });
+    commitSha = shaOut.trim();
+
+    const basic = Buffer.from(`x-access-token:${input.githubPat}`, 'utf8').toString('base64');
+    await runGit(
+      [
+        '-c',
+        `http.extraheader=Authorization: Basic ${basic}`,
+        'push',
+        'origin',
+        `HEAD:refs/heads/${input.branchName}`,
+      ],
+      { cwd: input.root, timeoutMs: 120_000 },
+    );
+    pushed = true;
+  } catch (error) {
+    if (committed) {
+      // Return the change to the index so the same snapshot can be retried.
+      await runGit(['reset', '--soft', 'HEAD~1'], { cwd: input.root }).catch(() => undefined);
+    }
+
+    if (created) {
+      await runGit(['checkout', originalBranch], { cwd: input.root }).catch(() => undefined);
+      await runGit(['branch', '-D', input.branchName], { cwd: input.root }).catch(() => undefined);
+    }
+
+    if (pushed) {
+      // Best effort: free the name so a retry can reuse it.
+      const basic = Buffer.from(`x-access-token:${input.githubPat}`, 'utf8').toString('base64');
+      await runGit(
+        [
+          '-c',
+          `http.extraheader=Authorization: Basic ${basic}`,
+          'push',
+          'origin',
+          '--delete',
+          input.branchName,
+        ],
+        { cwd: input.root, timeoutMs: 60_000 },
+      ).catch(() => undefined);
+    }
+
+    throw error;
+  }
+
+  // Success: leave the checkout on the default branch so the next diff is clean.
+  await runGit(['checkout', input.baseBranch], { cwd: input.root }).catch(() => undefined);
 
   const response = await fetch(`https://api.github.com/repos/${owner}/${name}/pulls`, {
     method: 'POST',
@@ -333,7 +385,9 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
     body: JSON.stringify({
       title: input.prTitle,
       head: input.branchName,
-      base: current.branch,
+      // A2: the default branch, never the checkout. Using current.branch stacked
+      // the second PR on top of the first feature branch.
+      base: input.baseBranch,
       body: input.prBody,
     }),
   });
