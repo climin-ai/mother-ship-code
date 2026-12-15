@@ -141,6 +141,25 @@ Audit log of every sandboxed invocation of the 6 agent tools during a run.
 ### 2.7 `pull_requests`
 Records branches, commits, and GitHub PRs shipped from Mothership Code.
 
+#### `pull_requests` recovery columns (D5)
+
+A row is written when a push succeeds. `pr_number` and `pr_url` stay NULL until
+GitHub returns the pull request, so a row with NULL means pushed with the pull
+request pending.
+
+`snapshot_id` records the reviewed snapshot that produced the commit. It is the
+durable half of recovery: after a restart the in-process state is gone, and a
+retry is authorised only when the stored snapshot, workspace, branch and commit
+match the request **and** the remote branch still points at that commit. Rows
+written before this column existed have `snapshot_id = NULL` and can never
+authorise recovery; they require a fresh review.
+
+Migration `010_add_pr_snapshot_id` adds the column behind a `PRAGMA table_info`
+guard, because the migration runner re-executes every statement on each startup.
+It is a single `ALTER TABLE ... ADD COLUMN`: existing rows keep their values
+(`NULL`), fresh databases get the column, and repeated runs are no-ops.
+
+
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Unique PR record ID. |
@@ -150,6 +169,7 @@ Records branches, commits, and GitHub PRs shipped from Mothership Code.
 | `commit_sha` | `TEXT` | `NOT NULL` | Git commit hash pushed to remote. |
 | `pr_number` | `INTEGER` | `DEFAULT NULL` | GitHub PR number (e.g., `42`). |
 | `pr_url` | `TEXT` | `DEFAULT NULL` | Live GitHub Pull Request URL. |
+| `snapshot_id` | `TEXT` | `DEFAULT NULL` | Reviewed snapshot bound to this commit (D5 recovery). `NULL` on legacy rows and on rows written before the review completed. |
 | `title` | `TEXT` | `NOT NULL` | Pull Request title. |
 | `status` | `TEXT` | `NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'merged', 'closed'))` | PR state. |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |

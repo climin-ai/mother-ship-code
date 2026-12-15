@@ -850,3 +850,491 @@ The pnpm guidance now states the approval mechanism explicitly: this project use
 repository already uses, follow it, and never add a second competing configuration beside it.
 Operator authorization and the rest of the safeguards are unchanged. One focused assertion was added
 (44 prompt cases now).
+
+---
+
+## 15. D5 — Reviewed changes match the shipped commit (15 Dec 2026)
+
+* **Task:** D5 — Guarantee reviewed changes match the shipped commit.
+* **Revision:** `712eb2b` (D3 committed locally).
+
+### Root causes found
+
+| # | Defect | Consequence |
+| :--- | :--- | :--- |
+| 1 | `git commit` commits the whole index | A file staged before shipping entered the commit, unreviewed |
+| 2 | Rollback used `reset --soft` + `add` | The operator's index (including partial staging) was not restored |
+| 3 | A failed PR left the tree clean on the base branch | Retrying returned "Nothing to ship"; the pushed branch had no PR and no recovery path |
+| 4 | No reconciliation before creating a PR | A retry could open a duplicate PR |
+| 5 | A push timeout was treated as a failure | A commit already accepted by the remote could be thrown away |
+| 6 | No concurrency guard | Two submissions could interleave in one workspace |
+| 7 | `git add` refused deleted reviewed paths | A deletion could never ship (`pathspec did not match any files`) |
+
+### Implementation
+
+* **Review integrity.** Unrelated staged paths are refused before anything is mutated. After
+  staging, the index path set must equal the reviewed set; after the commit, the commit's path set
+  must equal it too. Renames are compared with `--no-renames` so a rename is a delete plus an add,
+  exactly as the review lists it.
+* **Index preservation.** The index is captured as a tree (`git write-tree`) and restored with
+  `read-tree` after `reset --mixed HEAD~1`, so partially staged work survives a failure byte for
+  byte.
+* **Stage tracking.** Failures are reported with `stage`, `branch_name`, `commit_sha`, `snapshot_id`
+  and `retryable`. A failure before the push restores the branch and the index; a failure after it
+  keeps the branch.
+* **Recovery.** A successful push writes a `pull_requests` row with `pr_number` NULL (no schema
+  change) and records the snapshot in process. A retry with the same `snapshot_id` verifies the
+  remote still points at the recorded commit and finishes the PR without committing or pushing.
+* **Idempotency.** Before creating a PR the service looks up an open PR from the branch into the
+  workspace default branch: the same commit is reused (`reconciled: true`), a different commit is a
+  conflict requiring a fresh review.
+* **Concurrency.** A per-workspace in-flight guard returns `409` for a second submission.
+* **Frontend.** A failed PR renders the branch and abbreviated commit with a retry action that
+  re-sends the reviewed snapshot; the payload is kept only when the branch is already pushed.
+
+### Regression coverage (`ship.service.test.ts`, 18 cases)
+
+| Area | Cases |
+| :--- | :--- |
+| Review integrity | exact reviewed files; added/deleted/renamed; collapsed lockfile; stale snapshot; changed HEAD; unrelated staged file (left staged); truncated review; concurrent submission |
+| Recovery before push | push failure restores branch, local branch and exact index; commit failure (failing hook) keeps the change; nothing-to-ship |
+| Recovery after push | branch kept with retry details; retry without a second commit; PR created but response lost (reconciled); existing PR for a different commit; remote branch moved; timed-out push; default branch as PR base |
+| Assertions | commit tree equals the review; no unreviewed path; credentials never in the error payload |
+
+Mutations: removing the unrelated-staged guard fails 1 case; removing PR reconciliation fails 2.
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **228 server + 34 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 30 completed, 17 pending, `next_slice` = D6 |
+
+### Remaining limitations
+
+* **No live GitHub verification.** Every case uses a local bare remote and a stubbed API. Real PR
+  creation, PAT scopes and rate limits are deferred to `R2`, and this record does not claim
+  otherwise.
+* **Recovery state is in process.** The snapshot→commit binding for a retry lives in memory; the
+  durable `pull_requests` row records the branch and commit but has no snapshot column. After a
+  restart a retry is refused and a fresh review is required. Making it durable needs an approved
+  schema addition (a snapshot column or a pending status), which was not requested.
+* **Database-write failure after a successful PR** is not simulated; the branch and PR would exist
+  while the row stayed pending, and a retry would reconcile the existing PR.
+* A push that the remote rejects for permissions is reported as a push failure with retryable true;
+  the operator still has to fix the PAT.
+* D2.1 deployment restrictions are untouched and still enforced.
+---
+
+## 16. D5 review corrections (15 Dec 2026)
+
+### Corrections and root causes
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R1 | The snapshot bound paths only; the index and commit were compared by path | The snapshot binds workspace, original HEAD, and each file's **path, status, git blob OID and mode**. The staged and committed change sets are verified against it, the commit parent must equal the reviewed HEAD, and the verified **SHA** is pushed rather than HEAD |
+| R2 | `return finishShip(...)` released the lock in `finally` before the promise settled | Both paths `await` finalization inside the guard, so the lock covers PR lookup, creation, reconciliation and recording |
+| R3 | A failed `ls-remote` was treated as "not pushed" and rolled back | Four outcomes: matches / absent / different / unknown. Only **absent** rolls back; unknown and different preserve the commit and return a recoverable conflict |
+| R4 | Rollback reset `HEAD~1` and restored the index before moving HEAD; failures were swallowed | Rollback resets to the **captured HEAD**, restores the captured index tree, checks out the original branch, and **verifies** HEAD and branch afterwards. A review mismatch is re-thrown as 409, not a push failure |
+| R5 | The card hid itself on a clean tree, and recovery lived only in memory | Recovery renders with a clean tree, is stored per workspace in `sessionStorage` with defensive parsing, and is cleared on success. Display-only: the server re-validates |
+| R6 | `shipFailure` spread the inner error details | Details come from an explicit allowlist (`stage`, `branch_name`, `commit_sha`, `snapshot_id`, `retryable`, plus safe `pr_url` and relative paths). No stderr, upstream body, header, credential or absolute path |
+| R7 | A DB failure after the push had no recovery; a pending row for another commit could be reused | Insert and update failures return a recoverable `record` error; a pending row is reused **only when its commit matches**; created PRs are checked against the pushed SHA |
+| R8 | Coverage for consecutive PRs was lost when the suite was split | Consecutive ships are covered again, and test names describe the simulated failure |
+| R9 | A global replace put the reconciled wording on three unrelated `201` responses; the nullable note sat outside its section | Only the PR endpoint documents reconciliation; the note lives under `pull_requests` |
+
+### Mutation evidence
+
+| Protection removed | Failing test |
+| :--- | :--- |
+| Lock awaited inside the guard | `holds the lock through the pull request lookup` → "expected 'Nothing to ship…' to contain 'already running'" |
+| Unknown treated as absent | `preserves the commit and branch when the remote cannot be checked` |
+| Error allowlist | `never leaks git stderr or the credential` → sentinel found in the payload |
+| Commit tree verification | `rejects content changed by a hook between staging and the commit` |
+
+### Shipping and recovery states
+
+`validate → prepare → stage → commit → push → pull_request → record`
+
+* **validate**: stale snapshot, truncated review, unrelated staged paths, content or mode mismatch, wrong parent → `409`, nothing mutated or fully rolled back.
+* **stage / commit**: failure → rollback, verify, `502` with `stage` and `retryable: true`.
+* **push**: confirmed absent → rollback and `502`; unknown → no rollback, `409` retryable; different → no rollback, `409` not retryable.
+* **pull_request**: unknown or rejected → `502` retryable with branch and SHA; existing PR for another commit → `409` not retryable.
+* **record**: insert or update failure → `502` retryable; a retry reconciles the PR and finishes the record.
+
+### Database persistence decision
+
+No schema change was made. The nullable `pull_requests.pr_number` records "pushed, PR pending", which is enough for in-process retries and audit.
+
+**Proposed smallest amendment for restart-safe recovery (not implemented, awaiting approval):**
+
+```sql
+-- migration 00X_add_pr_snapshot_id
+ALTER TABLE pull_requests ADD COLUMN snapshot_id TEXT DEFAULT NULL;
+```
+
+Write the reviewed `snapshot_id` when the push succeeds and compare it on a retry. One nullable column, an idempotent `ALTER TABLE`, no table rebuild, no enum change, with `docs/DATABASE.md` updated first. Without it, a retry after a restart is refused and a fresh review is required — the safe default.
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **244 server + 38 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+### Remaining risks
+
+* **No live GitHub verification.** Local bare remotes and a stubbed API only; real PR creation is deferred to `R2`.
+* Recovery is in-process unless the proposed column is approved; a restart requires a fresh review.
+* A push rejected for permissions is reported retryable; the operator still fixes the PAT.
+* `hash-object --path` applies clean filters, so a repository with unusual filters could report a spurious mismatch — it fails closed.
+* D2.1 restrictions, the six tools and Phase C status are untouched.
+
+---
+
+## 17. D5 second review corrections (15 Dec 2026)
+
+### Corrections and root causes
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R10 | The preview ran `git diff` while the snapshot read the file again, so a change between them could give two different previews the same id; a failed diff produced an empty, shippable preview; paths were parsed without `-z` | Each file is read **once**: sha256, blob OID and mode come from those bytes, the diff is generated, and the file is re-hashed; a change during the review is a 409. Diff failures are classified (timeout, buffer, unexpected exit, `--no-index` stderr) and refuse the review. `git status -z` handles spaces and Unicode |
+| R11 | A commit SHA was treated as proof of a push, so a verification failure entered remote reconciliation | `pushAttempted` is tracked; before it, the path is a pure pre-push rollback with no reconciliation and no pending state. A verification failure stays a 409 |
+| R12 | The UI only modelled "PR failed", and a workspace switch could write one workspace's recovery into another | `shipFailureFrom` maps push/pull_request/record/rollback states with their messages and actions; a workspace ref guards writes; a new review clears stale success; a network failure during a retry keeps the confirmed recovery |
+| R13 | Recovery was in-process only, so a restart lost it | **Approved** column `pull_requests.snapshot_id`, added behind a `PRAGMA table_info` guard. Recovery requires matching workspace, branch, snapshot and commit, and the remote must still point at the commit. Legacy NULL rows never authorise |
+| R14 | A created PR without a head SHA was accepted; URLs were not checked; rollback failures were dropped when rethrowing a conflict; review failures carried git stderr | Head SHA must equal the verified commit; URLs must match the repository; conflicts carry `rollback: incomplete`; the index tree is verified after rollback; review failures are sanitized |
+| R15 | The "timeout" test simulated a 422 PR response; several states were untested | Genuine push timeouts via an injected timeout (before and after the remote accepts), four remote outcomes, partial staging, pre-push verification, unverifiable PR, restart recovery, migration re-runs, record-stage mapping |
+
+### Schema amendment
+
+```sql
+ALTER TABLE pull_requests ADD COLUMN snapshot_id TEXT DEFAULT NULL;
+```
+
+Applied by `addColumnIfMissing()` inside the existing migration transaction, guarded by
+`PRAGMA table_info(pull_requests)`, because the runner re-executes every statement on each startup.
+Existing rows keep `NULL`, a fresh database gets the column, and repeated runs are no-ops (asserted).
+
+### Recovery behaviour
+
+* **Before a restart:** an in-process record finishes the PR after a failed call, without a second
+  commit or push.
+* **After a restart:** the row is the authority. A retry is accepted only when the stored
+  `snapshot_id`, workspace, branch and commit match the request **and** `ls-remote` still returns
+  that commit. A legacy `NULL` snapshot falls through to a normal review, which finds a clean tree
+  and refuses — never an unauthorised PR.
+* **Unknown push outcome:** no rollback, commit and branch preserved, `409` retryable.
+* **Initial record write failing:** the branch is pushed and the recovery identity is kept; the retry
+  inserts the row and opens the PR.
+
+### Regression and mutation evidence
+
+| Evidence | Result |
+| :--- | :--- |
+| Genuine push timeout before the remote accepts | rollback, no pending state, `502` without a commit SHA |
+| Genuine push timeout after the remote accepts | commit kept, PR opened, no second push |
+| Verification failure with an unreachable remote | `409` `stage: validate`, zero pending, zero PR — proves no reconciliation ran |
+| Partially staged file | index keeps the staged half, worktree keeps the unstaged half |
+| Created PR without a head SHA | rejected, recovery preserved, retryable |
+| Restart recovery | in-process state cleared, row used, PR finished, one commit on the branch |
+| Legacy NULL snapshot row | refused, no PR |
+| Migrations run three times | one `snapshot_id` column, rows intact |
+| Mutations (previous round, still valid) | lock released early, unknown-as-absent, error-detail leak, commit verification removed — each fails its test |
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **251 server + 41 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 30 completed, 17 pending, `next_slice` = D6 |
+
+### Remaining limitations
+
+* **No live GitHub verification.** Local bare remotes and a stubbed API only; real PR creation remains
+  deferred to `R2`.
+* The R10 timing race is closed by construction (single read plus a re-hash) but is not driven by a
+  deterministic injection test; the failure paths of the diff classifier are unit-tested.
+* A failed rollback combined with a review conflict is reported with `rollback: incomplete` but is
+  not simulated end to end (forcing `checkout` to fail is not reachable from a fixture).
+* `hash-object`-equivalent OIDs are computed for the SHA-1 object format; a SHA-256 repository fails
+  closed at ship time.
+* D2.1 restrictions, the six tools and Phase C status are untouched.
+
+---
+
+## 18. D5 third review corrections (15 Dec 2026)
+
+### Corrections and root causes
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R16 | The preview ran `git diff` on the worktree while the snapshot read the file separately, so an A → B → A change during the diff produced a preview of B bound to a snapshot of A | The diff is generated from the **captured bytes**: both sides are written as `a/<path>` and `b/<path>` in a scratch directory and diffed with `--no-index --src-prefix= --dst-prefix=`, so the headers are repository-relative and the worktree is never read. The re-read guard was removed because it was the fragile part |
+| R17 | `runGitRaw` collapsed non-numeric process codes to exit 1, so a buffer overflow looked like a `--no-index` difference | `GitRawResult.failure` distinguishes `timeout`, `buffer` and `spawn`; `isDiffFailure` rejects any non-null failure, accepts exit 1 only for `--no-index`, and rejects stderr output |
+| R18 | `api.ts` reports a transport failure as `ApiClientError(0)`, which the card did not treat as a network failure | `isNetworkFailure()` recognises status 0; the card preserves the confirmed recovery and payload through repeated offline retries |
+| R19A | The insert-failure path returned before the checkout, so a recovered retry left the feature branch checked out | `finishShip` verifies the checkout is on the base branch after success and reports a recoverable `record` error (with the PR URL) if it cannot restore it |
+| R19B | An unknown push later confirmed absent was refused as "review again" even though the verified commit was preserved locally | The exact recorded commit is re-pushed **only after** the local branch is confirmed to still point at it; a missing local branch or a failed re-push is reported, never a blind retry |
+| R20 | `attachPullRequestPr` updated by id and only checked `changes`, so it could overwrite a finalized row | The update targets `id = ? AND pr_number IS NULL`; a missing row, a row holding a different PR, or zero affected rows are failures; the same PR is an idempotent success |
+| R21 | Hydration could race the save effect, a delayed response could update another workspace, and stored state was loosely validated | A workspace ref guards writes and delayed responses; stored recovery must have a known stage, a payload with the same branch, and a valid GitHub PR URL; the panel says "Push status unknown" for uncertain pushes and offers stage-specific actions |
+
+### Regression evidence
+
+| Case | Result |
+| :--- | :--- |
+| A → B → A during review | the diff is generated from the captured bytes (deterministic: worktree holds B, preview describes A) |
+| Buffer overflow reported as exit 1 | rejected by `isDiffFailure` |
+| Timeout / spawn failure / unexpected exit / stderr | rejected |
+| Genuine `--no-index` difference | accepted |
+| Status-0 `ApiClientError` | recognised as a network failure |
+| Offline retries | confirmed recovery and payload survive |
+| Recovered insert failure | checkout back on the default branch; a later unrelated PR succeeds |
+| Unknown push then confirmed absent | commit re-pushed after verification, PR finished, base branch restored |
+| Attach: missing / finalized / duplicate | throws, throws, idempotent |
+| Stored recovery: unknown stage, branch mismatch, non-GitHub link | rejected |
+| PR link validation | only `https://github.com/<owner>/<repo>/pull/<n>` renders |
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **263 server + 47 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 30 completed, 17 pending, `next_slice` = D6 |
+
+### Remaining limitations
+
+* **No live GitHub verification.** Local bare remotes and a stubbed API only; real PR creation stays deferred to `R2`.
+* The A → B → A race is proven at the diff-construction seam, not by driving a concurrent writer through the HTTP endpoint.
+* A failed checkout combined with a successful PR is reported as a recoverable `record` error; it is not simulated end to end.
+* The browser UI is unit-tested at the pure-helper level (mapping, storage, validation); the rendered states were not driven in a browser this round.
+* When the initial database write fails *and* the process restarts, there is no record to recover from — the pushed commit remains on the branch and the operator must review again. This is the documented restart limitation.
+* OIDs assume the SHA-1 object format; a SHA-256 repository fails closed.
+* D2.1 restrictions, the six tools and Phase C status are untouched.
+
+---
+
+## 19. D5 fourth review corrections (15 Dec 2026)
+
+### Corrections and root causes
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R22 | The captured-preview reader used `path.join(root, path)` and read it without checking where it really pointed | Every reviewed file is `lstat`ed, symlinks are `realpath`ed and must stay inside the repository **and** outside protected paths, and only regular files are read. Escaping, sibling and protected symlinks and special files are refused; tracked deletions are handled without a read |
+| R23 | `headContent` returned `null` for every failed `git show`, so an incomplete review still got a snapshot; baselines were read with `HEAD:` and decoded as UTF-8 | The baseline is read from the **captured HEAD** via `ls-tree` + `cat-file` with binary-safe output. Absence is a fact from `ls-tree` and is legitimate only for additions; timeout, buffer, spawn, unexpected exit and non-regular tree entries fail the review. Mode-only changes are synthesized as `old mode` / `new mode` |
+| R24 | `finishShip` only looked for *pending* rows, so a retry after a recorded PR inserted a second row | The record is resolved by workspace + branch + commit + snapshot regardless of state; a finalized row is reused and the PR step is skipped. Only the checkout remains on retry, and it is verified |
+| R25 | Any absent remote was re-pushed, including a confirmed push whose branch had been deleted | `pushConfirmed` distinguishes an initially unknown push from a confirmed one. Only an unconfirmed push may be re-pushed after verifying the local branch still holds the commit; a confirmed branch that was deleted or moved is a conflict, never recreated or force-pushed. Durable rows are always confirmed |
+| R26 | The hydration effect set the workspace ref before the save effect ran, so the save effect could delete stored recovery using the initial empty state | Persistence is gated on `hydratedFor === workspaceId`; a workspace ref still guards delayed responses; labels distinguish "Push status unknown" (uncertain) from "Remote branch moved" and "Branch pushed" (confirmed) |
+
+### Independent regression scenarios
+
+| Scenario | Result |
+| :--- | :--- |
+| Regular reviewed file | reviewed |
+| Symlink escaping the repository / into a sibling / to `.env` | refused (`SANDBOX_VIOLATION`) |
+| Tracked file replaced by a FIFO | refused (`CONFLICT`) |
+| Valid tracked deletion | reviewed without reading a file |
+| Modified or deleted file with an unreadable baseline | review refused (`CONFLICT`) |
+| Mode-only change | `old mode` / `new mode` in the preview |
+| Valid addition and deletion | reviewed |
+| Checkout failure after a recorded PR, then retry | one PR, one row, one commit, base restored, repeated retry idempotent |
+| Confirmed push whose branch was deleted | conflict, nothing re-pushed |
+| Confirmed push whose branch moved | conflict, remote untouched |
+| Restart with a finalized record and a deleted branch | conflict, nothing re-pushed |
+| Unknown initial push, then confirmed absent | verified commit re-pushed (existing test retained) |
+| Attach: missing / finalized / duplicate | throws / throws / idempotent |
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **277 server + 47 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 30 completed, 17 pending, `next_slice` = D6 |
+
+### Remaining limitations
+
+* **No live GitHub verification.** Local bare remotes and a stubbed API only; real PR creation stays deferred to `R2`.
+* A tracked symlink inside a repository is refused rather than reviewed (fails closed); repositories that depend on symlinked sources cannot be reviewed until that is designed.
+* The R26 hydration gate is enforced in the component and covered by the storage tests; the mounted render (reload, StrictMode remount, workspace switch) was not driven in a browser this round.
+* A confirmed push whose branch is deleted cannot be recovered automatically by design; the operator must review again.
+* OIDs assume the SHA-1 object format; a SHA-256 repository fails closed.
+* D2.1 restrictions, the six tools and Phase C status are untouched.
+
+---
+
+## 20. D5 fifth review corrections (15 Dec 2026)
+
+### Corrections and root causes
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R27 | A pending operation kept `pushConfirmed: false` after an uncertain push was later verified, so a deleted branch was treated as "never pushed" and re-pushed | The pending entry is flipped to confirmed **before** the PR step on a remote match, and immediately after a verified re-push. It is never set back to false. A confirmed branch that disappears is a `409` requiring a fresh review; a different remote commit never authorises a re-push |
+| R28 | The success link was bound to `diff?.snapshot_id`, which is null after a recovery on a clean tree, so a new review never cleared it and `Commit & Open PR` never returned | Success is bound to the **submitted `payload.snapshot_id`** for both initial shipping and recovery; `shouldClearShipped()` clears it when a different review appears |
+
+### Regression evidence
+
+| Scenario | Result |
+| :--- | :--- |
+| Unknown push → remote matches → PR fails → branch deleted → retry | `409`, nothing re-pushed, no PR |
+| Unknown push → verified re-push → PR fails → branch deleted → retry | `409`, nothing re-pushed, no PR |
+| Existing unknown-then-absent recovery | still re-pushes the verified commit (unchanged) |
+| Mutation: remove the confirmed transition before the PR step | the first sequence fails (`expected CONFLICT`) |
+| Mutation: remove the transition after a verified re-push | covered by the same single transition; the outer assignment is load-bearing for both |
+| Success bound to the submitted snapshot | a new snapshot clears the link (`shouldClearShipped` true) |
+| Same snapshot | link preserved (false) |
+| No success, or no new review | no change (false) |
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **279 server + 51 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 30 completed, 17 pending, `next_slice` = D6 |
+
+### Remaining limitations
+
+* **No live GitHub verification.** Local bare remotes and a stubbed API only; real PR creation stays deferred to `R2`.
+* R28 is covered at the rule and wiring level; the mounted StrictMode sequence (restore → retry → new diff → button returns) was not re-driven in a browser this round.
+* A confirmed push whose branch is deleted still requires a fresh review by design.
+* D2.1 restrictions, the six tools and Phase C status are untouched.
+
+---
+
+## 21. D5 R27 follow-up — conflicted operations (15 Dec 2026)
+
+### Root cause
+
+The pending operation only knew "confirmed" or not. A `different` remote outcome
+(the branch already held another commit) left it unconfirmed, so once that branch
+was deleted a later submission of the same request saw "absent + not confirmed"
+and re-pushed automatically — even though the server had already answered
+`retryable: false`.
+
+### Correction
+
+The boolean became an explicit state on the pending operation:
+
+| State | Meaning | Automatic re-push |
+| :--- | :--- | :--- |
+| `unknown` | the initial push outcome was never determined | allowed, after verified absence |
+| `confirmed` | the remote held our commit | never (a later absence means deletion) |
+| `conflicted` | the remote held a **different** commit | never, permanently |
+
+Transitions only move forward: `unknown → confirmed` on a match or a verified
+re-push, `unknown → conflicted` on a different remote commit. A subsequent absent
+remote never turns a conflicted operation back into an uncertain one. The rule is
+enforced server-side; the client's `retryable` flag plays no part.
+
+### Regression evidence
+
+| Scenario | Result |
+| :--- | :--- |
+| Initial push rejected by a different remote commit → branch deleted → same request | `409` non-retryable, **zero** pushes, branch stays absent, no PR, **zero** records |
+| Unknown push → retry observes a different commit → branch deleted → same request | `409` non-retryable, zero pushes, branch stays absent, no PR |
+| Existing unknown-then-absent recovery | still re-pushes the verified commit |
+| Mutation: remove the conflicted guard | both sequences fail (`expected undefined to be 'CONFLICT'` — the retry succeeded and re-pushed) |
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **281 server + 51 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 30 completed, 17 pending, `next_slice` = D6 |
+
+### Remaining limitations
+
+* **No live GitHub verification.** Local bare remotes and a stubbed API only.
+* A conflicted operation requires a fresh review; the local commit and operator
+  work are preserved on the branch.
+* Nothing is force-pushed, and a conflicting remote commit is never overwritten.
+* D2.1 restrictions, the six tools, the migration and Phase C status are untouched.
+
+---
+
+## 22. D5 R27 follow-up — conflicted guard before reconciliation (15 Dec 2026)
+
+### Root cause
+
+The conflicted state was only consulted *after* the remote was reconciled. Two
+paths therefore escaped it:
+
+* a conflicted operation whose remote became **unreachable** was classified as
+  `unknown` and answered `retryable: true`;
+* a conflicted operation whose remote later **matched** our commit fell through
+  to pull-request creation.
+
+### Correction
+
+An early server-side guard runs immediately after the pending operation is
+matched to the request, **before** `resolveRemoteOutcome`. A `conflicted`
+operation always returns `409` with `retryable: false` and requires a fresh
+review, whatever the remote looks like now. `unknown` and `confirmed` behaviour
+is unchanged.
+
+### Regression evidence
+
+| Scenario | Result |
+| :--- | :--- |
+| Conflicted → remote unreachable | `409` `retryable: false` (previously `true`), zero pushes, zero PRs |
+| Conflicted → remote forced onto our commit | `409` `retryable: false`, zero PR creation attempts, zero records |
+| Mutation: disable the guard | both sequences fail (the offline case becomes retryable; the matching case creates a PR) |
+| Unknown and confirmed recovery | unchanged (existing tests still pass) |
+
+### Results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **283 server + 51 web** |
+| `pnpm --filter @mothership/server test:e2e` | **31 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 30 completed, 17 pending, `next_slice` = D6 |
+
+### Remaining limitations
+
+* **No live GitHub verification.** Local bare remotes and a stubbed API only.
+* A conflicted operation requires a fresh review; the local commit and operator
+  work are preserved.
+* Nothing is force-pushed by the application, and a conflicting remote commit is
+  never overwritten.
+* D2.1 restrictions, the six tools, the migration and Phase C status are untouched.

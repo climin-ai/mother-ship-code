@@ -1,103 +1,41 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { config } from '../../config.js';
-import { runGit, runGitRaw } from '../git.service.js';
-import { getDiff, shipPullRequest, type ShipPullRequestInput } from '../diff.service.js';
+import { runGit } from '../git.service.js';
+import { getDiff } from '../diff.service.js';
 
 /**
- * A2: the PR shipping flow must always target the default branch, and a failed
- * push must leave the checkout exactly as it was so the operator can retry.
- *
- * A local bare repository stands in for GitHub; only the REST call is stubbed.
+ * The review preview. Shipping is covered by `ship.service.test.ts`, which needs
+ * a database row for the workspace and a URL-aware GitHub stub; the A2 assertions
+ * that used to live here moved there and were extended for D5.
  */
 const DEFAULT_BRANCH = 'main';
 
 let root: string;
-let bare: string;
-
-async function git(args: string[], cwd: string): Promise<void> {
-  await runGit(args, { cwd });
-}
-
-async function head(cwd: string): Promise<string> {
-  const { stdout } = await runGitRaw(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd });
-  return stdout.trim();
-}
 
 beforeEach(async () => {
   const base = path.resolve(
     config.workspacesDir,
-    `a2-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    `diff-${Date.now()}-${Math.random().toString(16).slice(2)}`,
   );
   root = path.join(base, 'proj');
-  bare = path.join(base, 'origin.git');
 
   await fs.mkdir(root, { recursive: true });
-  await fs.mkdir(bare, { recursive: true });
-
-  await git(['init', '--bare', '-q'], bare);
-  await git(['init', '-q', '-b', DEFAULT_BRANCH], root);
+  await runGit(['init', '-q', '-b', DEFAULT_BRANCH], { cwd: root });
   await fs.writeFile(path.join(root, 'README.md'), 'hello\n');
-  await git(['add', '-A'], root);
-  await git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], root);
-  await git(['remote', 'add', 'origin', bare], root);
-  await git(['push', '-q', 'origin', DEFAULT_BRANCH], root);
+  await runGit(['add', '-A'], { cwd: root });
+  await runGit(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], {
+    cwd: root,
+  });
 });
 
 afterEach(async () => {
-  vi.unstubAllGlobals();
   await fs.rm(path.dirname(root), { recursive: true, force: true });
 });
 
-function shipInput(snapshotId: string, branchName: string): ShipPullRequestInput {
-  return {
-    workspaceId: 'ws-a2',
-    root,
-    repoUrl: 'https://github.com/owner/name',
-    githubPat: 'ghp_test',
-    snapshotId,
-    branchName,
-    commitMessage: 'test commit',
-    prTitle: 'Test PR',
-    prBody: 'body',
-    baseBranch: DEFAULT_BRANCH,
-  } as ShipPullRequestInput;
-}
-
-describe('shipPullRequest', () => {
-  it('targets the default branch every time, even after a previous ship', async () => {
-    const bodies: Array<{ base?: string; head?: string }> = [];
-
-    vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
-      bodies.push(JSON.parse(init.body) as { base?: string; head?: string });
-      return new Response(
-        JSON.stringify({
-          number: bodies.length,
-          html_url: `https://github.com/o/n/pull/${bodies.length}`,
-        }),
-        { status: 201, headers: { 'content-type': 'application/json' } },
-      );
-    });
-
-    await fs.writeFile(path.join(root, 'README.md'), 'hello\nsecond\n');
-    const first = await getDiff('ws-a2', root);
-    await shipPullRequest(shipInput(first.snapshot_id as string, 'feat-one'));
-
-    // The checkout must be back on the default branch after shipping.
-    expect(await head(root)).toBe(DEFAULT_BRANCH);
-
-    await fs.writeFile(path.join(root, 'other.txt'), 'another\n');
-    const second = await getDiff('ws-a2', root);
-    await shipPullRequest(shipInput(second.snapshot_id as string, 'feat-two'));
-
-    expect(bodies).toHaveLength(2);
-    expect(bodies[0]?.base).toBe(DEFAULT_BRANCH);
-    // The regression: the second PR used to be based on "feat-one".
-    expect(bodies[1]?.base).toBe(DEFAULT_BRANCH);
-    expect(bodies[1]?.head).toBe('feat-two');
-  });
-
+describe('getDiff', () => {
   it('reviews .env.example but hides .env (B3)', async () => {
     await fs.writeFile(path.join(root, '.env.example'), 'API_KEY=\n');
     await fs.writeFile(path.join(root, '.env'), 'API_KEY=real-secret\n');
@@ -110,44 +48,126 @@ describe('shipPullRequest', () => {
     expect(paths).not.toContain('.env');
   });
 
-  it('rolls back to the original branch when the push fails', async () => {
-    await git(
-      ['remote', 'set-url', 'origin', path.join(path.dirname(root), 'does-not-exist.git')],
-      root,
-    );
+  it('binds the snapshot to the workspace, HEAD and file hashes', async () => {
+    await fs.writeFile(path.join(root, 'README.md'), 'hello\nchanged\n');
 
-    await fs.writeFile(path.join(root, 'README.md'), 'hello\nbroken push\n');
-    const diff = await getDiff('ws-a2', root);
+    const first = await getDiff('ws-1', root);
+    const second = await getDiff('ws-1', root);
+    const other = await getDiff('ws-2', root);
 
-    await expect(
-      shipPullRequest(shipInput(diff.snapshot_id as string, 'feat-broken')),
-    ).rejects.toThrow();
+    expect(first.snapshot_id).toBe(second.snapshot_id);
+    // A different workspace must not share a snapshot id.
+    expect(other.snapshot_id).not.toBe(first.snapshot_id);
+  });
 
-    // The change must still be shippable: on the original branch, still dirty.
-    expect(await head(root)).toBe(DEFAULT_BRANCH);
+  it('refuses to produce a snapshot when the preview is truncated', async () => {
+    // Larger than the 250 KB HTTP preview cap.
+    await fs.writeFile(path.join(root, 'huge.txt'), `${'x'.repeat(300 * 1024)}\n`);
 
-    const { stdout: status } = await runGitRaw(['status', '--porcelain'], { cwd: root });
-    expect(status).toContain('README.md');
+    const diff = await getDiff('ws-1', root);
 
-    const after = await getDiff('ws-a2', root);
-    expect(after.snapshot_id).not.toBeNull();
+    expect(diff.truncated).toBe(true);
+    expect(diff.snapshot_id).toBeNull();
+  });
+});
 
-    // (d) Once the remote is reachable again, the same branch name is reusable.
-    await git(['remote', 'set-url', 'origin', bare], root);
+describe('D5-R22 repository boundaries for reviewed files', () => {
+  it('reviews a regular file', async () => {
+    await fs.writeFile(path.join(root, 'ok.txt'), 'ok\n');
+    const diff = await getDiff('ws-1', root);
 
-    vi.stubGlobal(
-      'fetch',
-      async () =>
-        new Response(JSON.stringify({ number: 7, html_url: 'https://github.com/o/n/pull/7' }), {
-          status: 201,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    expect(diff.files.map((file) => file.path)).toContain('ok.txt');
+    expect(diff.snapshot_id).not.toBeNull();
+  });
 
-    const retried = await shipPullRequest(shipInput(after.snapshot_id as string, 'feat-broken'));
+  it('refuses a symlink that escapes the repository', async () => {
+    await fs.symlink('/etc/passwd', path.join(root, 'escape.txt'));
 
-    expect(retried.branch_name).toBe('feat-broken');
-    expect(retried.pr_number).toBe(7);
-    expect(await head(root)).toBe(DEFAULT_BRANCH);
+    await expect(getDiff('ws-1', root)).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+  });
+
+  it('refuses a symlink into a sibling directory', async () => {
+    const sibling = path.join(path.dirname(root), 'sibling');
+    await fs.mkdir(sibling, { recursive: true });
+    await fs.writeFile(path.join(sibling, 'secret.txt'), 'secret\n');
+    await fs.symlink(path.join(sibling, 'secret.txt'), path.join(root, 'sibling.txt'));
+
+    await expect(getDiff('ws-1', root)).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+  });
+
+  it('refuses a symlink that resolves to a protected file', async () => {
+    await fs.writeFile(path.join(root, '.env'), 'SECRET=1\n');
+    await fs.symlink(path.join(root, '.env'), path.join(root, 'env-link.txt'));
+
+    await expect(getDiff('ws-1', root)).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+  });
+
+  it('refuses a tracked file replaced by a special file', async () => {
+    // A FIFO in place of a tracked file: git reports a type change, and the
+    // review must refuse rather than block reading it.
+    await fs.rm(path.join(root, 'README.md'));
+    execFileSync('mkfifo', [path.join(root, 'README.md')]);
+
+    await expect(getDiff('ws-1', root)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('reviews a tracked deletion without reading a file', async () => {
+    await fs.rm(path.join(root, 'README.md'));
+    await runGit(['add', '-A'], { cwd: root });
+
+    const diff = await getDiff('ws-1', root);
+    const entry = diff.files.find((file) => file.path === 'README.md');
+
+    expect(entry?.status).toBe('D');
+    expect(entry?.hash).toBe('deleted');
+    expect(diff.diff).toContain('-hello');
+  });
+});
+
+describe('D5-R23 baseline retrieval', () => {
+  /** Removes a blob object so `git cat-file` fails while `ls-tree` still lists it. */
+  async function breakBaseline(relative: string): Promise<void> {
+    const oid = execFileSync('git', ['rev-parse', `HEAD:${relative}`], { cwd: root })
+      .toString()
+      .trim();
+    await fs.rm(path.join(root, '.git', 'objects', oid.slice(0, 2), oid.slice(2)), {
+      force: true,
+    });
+  }
+
+  it('refuses a modified file whose baseline cannot be read', async () => {
+    await breakBaseline('README.md');
+    await fs.writeFile(path.join(root, 'README.md'), 'hello\nchanged\n');
+
+    await expect(getDiff('ws-1', root)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('refuses a deleted file whose baseline cannot be read', async () => {
+    await breakBaseline('README.md');
+    await fs.rm(path.join(root, 'README.md'));
+
+    await expect(getDiff('ws-1', root)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('reports a mode-only change in the preview', async () => {
+    await fs.chmod(path.join(root, 'README.md'), 0o755);
+
+    const diff = await getDiff('ws-1', root);
+
+    expect(diff.diff).toContain('old mode 100644');
+    expect(diff.diff).toContain('new mode 100755');
+    // The mode is part of the snapshot, so a later chmod invalidates it.
+    expect(diff.snapshot_id).not.toBeNull();
+  });
+
+  it('still reviews valid additions and deletions', async () => {
+    await fs.writeFile(path.join(root, 'added.txt'), 'added\n');
+    await fs.rm(path.join(root, 'README.md'));
+
+    const diff = await getDiff('ws-1', root);
+    const statuses = Object.fromEntries(diff.files.map((file) => [file.path, file.status]));
+
+    expect(statuses['added.txt']).toBe('A');
+    expect(statuses['README.md']).toBe('D');
   });
 });

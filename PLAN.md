@@ -185,7 +185,7 @@
   * Files: `docs/TESTING.md`, `apps/server/src/agent/prompts.ts`, `pnpm-workspace.yaml`
   * **Verify:** `pnpm --filter @mothership/server test`
 
-- [ ] **D5 Guarantee reviewed changes match the shipped commit**
+- [x] **D5 Guarantee reviewed changes match the shipped commit**
   * Priority: High
   * Build: A failed PR request after a successful push can leave a remote branch with no PR, and unrelated staged files can enter the commit. Keep full `snapshot_id` validation, reject unrelated staged changes, retain branch and commit details when PR creation fails after a push, and reconcile existing PRs before retrying.
   * Files: `apps/server/src/services/diff.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `docs/API.md`

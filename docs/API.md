@@ -325,7 +325,15 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
 
 #### `POST /api/v1/workspaces/:id/pr` *(Maps to `pull_requests` table)*
-* **Purpose:** Require the combined preview’s `snapshot_id`. Before staging, recheck HEAD, the complete file list and all content hashes, including collapsed lockfiles. Reject stale or incomplete reviews. For a valid snapshot, create a feature branch, stage and commit only the reviewed changes, push using the encrypted PAT, open the PR and log it in `pull_requests`.
+* **Purpose:** Require the combined preview’s `snapshot_id`. Before staging, recheck HEAD, the complete file list and all content hashes, including collapsed lockfiles. Reject stale or incomplete reviews, and reject an index that holds staged paths outside the review. For a valid snapshot, create a feature branch, stage and commit only the reviewed changes, push using the encrypted PAT, open the PR and record it in `pull_requests`.
+* **D5 shipping contract:**
+  * A `pull_requests` row is written when the push succeeds, with `pr_number` and `pr_url` NULL. They are filled in when the PR exists, so NULL means pushed with the pull request pending.
+  * The commit is verified against the reviewed path set after staging and after the commit; a mismatch is `409` and nothing is pushed.
+  * Before creating a PR, an open PR from this branch into the workspace default branch is looked up. One that points at the same commit is reused (`200`, `reconciled: true`); one that points at a different commit is `409` with `retryable: false`.
+  * A failure before the push restores the original branch and the exact index. A failure after the push keeps the branch and returns the recovery fields below.
+  * `stage` is one of `validate`, `commit`, `push`, `pull_request` or `record`. `record` means the push (and possibly the PR) succeeded but persistence did not.
+  * `rollback: "incomplete"` appears when the checkout could not be fully restored; the listed `steps` name what failed.
+  * A retry with the same `snapshot_id` finishes the pull request without committing or pushing again, provided the remote branch still points at the recorded commit.
 * **Auth Required:** Yes (`admin`)
 * **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
 * **Request Body:**
@@ -339,7 +347,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
     "pr_body": "Automated PR shipped via Mothership Code."
   }
   ```
-* **Success Response (`201 Created`):**
+* **Success Response (`201 Created`, or `200 OK` when an existing PR was reconciled):**
   ```json
   {
     "id": "550e8400-e29b-41d4-a716-446655440002",
@@ -349,10 +357,27 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
     "pr_number": 42,
     "pr_url": "https://github.com/climin-ai/mother-ship-code/pull/42",
     "status": "open",
+    "reconciled": false,
     "created_at": "2026-12-15T14:00:00.000Z"
   }
   ```
-* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION` (missing PAT), `404 NOT_FOUND`, `409 CONFLICT` (review outdated or incomplete), `429 RATE_LIMITED`, `502 UPSTREAM_ERROR`.
+* **Recovery fields:** a `502` raised after a successful push carries safe details so the operator can finish the job without reviewing again. Credentials, authorization headers and server paths are never included.
+  ```json
+  {
+    "error": {
+      "code": "UPSTREAM_ERROR",
+      "message": "The branch was pushed but the pull request could not be created — retry to finish it",
+      "details": {
+        "stage": "pull_request",
+        "branch_name": "feat/vps-sandbox-jail",
+        "commit_sha": "<40 hex characters>",
+        "snapshot_id": "<reviewed-snapshot>",
+        "retryable": true
+      }
+    }
+  }
+  ```
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION` (missing PAT), `404 NOT_FOUND`, `409 CONFLICT` (review outdated, incomplete, unrelated staged changes, a concurrent ship, or a PR for a different commit), `429 RATE_LIMITED`, `502 UPSTREAM_ERROR` (push or PR failure, with the recovery fields above).
 
 #### `GET /api/v1/workspaces/:id/prs`
 * **Purpose:** List PRs recorded for this workspace in `pull_requests`. Use `idx_pull_requests_workspace` to fetch the newest records first by `created_at DESC`, with `id DESC` breaking ties.

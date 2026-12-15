@@ -18,7 +18,6 @@ import {
   findSessionById,
   findWorkspaceById,
   findWorkspaceBySlugOrPath,
-  insertPullRequest,
   insertWorkspace,
   listPullRequests,
   listWorkspaces,
@@ -281,33 +280,25 @@ export function createWorkspaceRoutes(): Hono {
       prBody: body.pr_body ?? 'Automated PR shipped via Mothership Code.',
       // A2: PRs always target the workspace's default branch, never the checkout.
       baseBranch: existing.default_branch,
+      // D5: recorded with the pull request for audit.
+      sessionId: body.session_id ?? null,
     });
 
-    const recordId = randomUUID();
-
-    insertPullRequest({
-      id: recordId,
-      workspace_id: id,
-      session_id: body.session_id ?? null,
-      branch_name: shipped.branch_name,
-      commit_sha: shipped.commit_sha,
-      pr_number: shipped.pr_number,
-      pr_url: shipped.pr_url,
-      title: body.pr_title,
-    });
-
+    // D5: the service writes the record (at push time, so a failed PR call is
+    // recoverable) and returns its id. A reconciled PR already existed, so 200.
     return c.json(
       {
-        id: recordId,
+        id: shipped.record_id,
         workspace_id: id,
         branch_name: shipped.branch_name,
         commit_sha: shipped.commit_sha,
         pr_number: shipped.pr_number,
         pr_url: shipped.pr_url,
         status: 'open' as const,
+        reconciled: shipped.reconciled,
         created_at: new Date().toISOString(),
       },
-      201,
+      shipped.reconciled ? 200 : 201,
     );
   });
 

@@ -1,6 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CaretRight, Check, CircleNotch, GitPullRequest } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
+import {
+  isNetworkFailure,
+  isPullRequestUrl,
+  shouldClearShipped,
+  loadShipRecovery,
+  saveShipRecovery,
+  shipFailureFrom,
+  type ShipRecovery,
+} from '@/lib/ship-recovery';
 import { cn, diffCount } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { toast } from '@/components/ui/toast';
@@ -16,6 +25,9 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * is exactly what ships.
  */
 type DiffLineKind = 'add' | 'del' | 'hunk' | 'meta';
+
+/** The exact body `POST /workspaces/:id/pr` accepts. */
+type ShipPayload = Parameters<typeof api.workspaces.createPr>[1];
 
 function classify(line: string): DiffLineKind {
   if (line.startsWith('@@')) return 'hunk';
@@ -45,6 +57,57 @@ export function DiffViewerCard() {
   const [shipping, setShipping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shipped, setShipped] = useState<{ number: number; url: string } | null>(null);
+  /**
+   * D5: a push that succeeded with a failed PR. The payload is kept so "Retry"
+   * finishes the pull request without reviewing or committing again.
+   */
+  const [recovery, setRecovery] = useState<ShipRecovery | null>(null);
+  const [lastPayload, setLastPayload] = useState<ShipPayload | null>(null);
+
+  /**
+   * D5-R5: recovery is scoped to the workspace that produced it and survives a
+   * diff refresh or a reload. It is display state only — the server re-validates
+   * the snapshot and the remote before doing anything.
+   */
+  const workspaceId = activeWorkspace?.id ?? null;
+  /** Which workspace the in-memory recovery belongs to, so a switch cannot
+   * write one workspace's recovery into another. */
+  const recoveryWorkspaceRef = useRef<string | null>(null);
+  /** D5-R26: persistence waits for hydration, so the initial empty state cannot
+   * delete a stored recovery. */
+  const [hydratedFor, setHydratedFor] = useState<string | null>(null);
+  /** The snapshot that produced the visible success, to clear it on a new review. */
+  const shippedSnapshotRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+
+    const stored = loadShipRecovery(window.sessionStorage, workspaceId);
+    recoveryWorkspaceRef.current = workspaceId;
+    setRecovery(stored?.recovery ?? null);
+    setLastPayload((stored?.payload as ShipPayload | undefined) ?? null);
+    setHydratedFor(workspaceId);
+  }, [workspaceId]);
+
+  useEffect(() => {
+    // Never save or clear before this workspace's recovery has been loaded.
+    if (!workspaceId || hydratedFor !== workspaceId) return;
+
+    saveShipRecovery(
+      window.sessionStorage,
+      workspaceId,
+      recovery && lastPayload ? { recovery, payload: lastPayload } : null,
+    );
+  }, [recovery, lastPayload, workspaceId, hydratedFor]);
+
+  // A new review replaces the previous success state, so a second PR can be
+  // started from the same mounted card.
+  useEffect(() => {
+    if (!shouldClearShipped(shippedSnapshotRef.current, diff?.snapshot_id ?? null)) return;
+
+    shippedSnapshotRef.current = null;
+    setShipped(null);
+  }, [diff?.snapshot_id]);
 
   const lines = useMemo(() => (diff?.diff ?? '').split('\n'), [diff?.diff]);
 
@@ -53,7 +116,7 @@ export function DiffViewerCard() {
   const canShip = Boolean(diff?.snapshot_id) && !diff?.truncated && branch.trim().length > 0;
 
   if (!activeWorkspace) return null;
-  if (!diffLoading && filesChanged === 0 && !shipped) {
+  if (!diffLoading && filesChanged === 0 && !shipped && !recovery) {
     return (
       <p
         dir="auto"
@@ -64,43 +127,67 @@ export function DiffViewerCard() {
     );
   }
 
-  async function ship(): Promise<void> {
-    if (!activeWorkspace || !diff?.snapshot_id || shipping) return;
+  async function ship(retryPayload?: ShipPayload): Promise<void> {
+    if (!activeWorkspace || shipping) return;
+
+    // D5-R21: a delayed response must never update another workspace's card.
+    const startedFor = activeWorkspace.id;
+
+    // A retry re-sends the reviewed snapshot; a first attempt builds it now.
+    const payload: ShipPayload | null =
+      retryPayload ??
+      (diff?.snapshot_id
+        ? {
+            ...(activeSession ? { session_id: activeSession.id } : {}),
+            snapshot_id: diff.snapshot_id,
+            branch_name: branch.trim(),
+            commit_message: commitMessage.trim() || prTitle.trim() || 'chore: apply agent changes',
+            pr_title: prTitle.trim() || commitMessage.trim() || 'Mothership Code changes',
+            pr_body: 'Automated PR shipped via Mothership Code.',
+          }
+        : null);
+
+    if (!payload) return;
 
     setShipping(true);
     setError(null);
 
     try {
-      const result = await api.workspaces.createPr(activeWorkspace.id, {
-        ...(activeSession ? { session_id: activeSession.id } : {}),
-        snapshot_id: diff.snapshot_id,
-        branch_name: branch.trim(),
-        commit_message: commitMessage.trim() || prTitle.trim() || 'chore: apply agent changes',
-        pr_title: prTitle.trim() || commitMessage.trim() || 'Mothership Code changes',
-        pr_body: 'Automated PR shipped via Mothership Code.',
-      });
+      const result = await api.workspaces.createPr(activeWorkspace.id, payload);
+
+      if (recoveryWorkspaceRef.current !== startedFor) return;
 
       setShipped({ number: result.pr_number, url: result.pr_url });
+      // Bind to the snapshot that was actually submitted: during a recovery the
+      // tree is clean, so `diff.snapshot_id` is null and would block the next PR.
+      shippedSnapshotRef.current = payload.snapshot_id;
+      setRecovery(null);
+      setLastPayload(null);
       await refreshDiff();
     } catch (caught) {
-      let message = 'Could not reach the VPS. Check the server and retry.';
+      if (recoveryWorkspaceRef.current !== startedFor) return;
 
-      if (caught instanceof ApiClientError) {
-        if (caught.status === 409) {
-          message =
-            'The working tree changed since this review. Refreshing the diff — review again.';
-          await refreshDiff();
-        } else if (caught.status === 403) {
-          message = 'This workspace has no GitHub PAT. Add one before shipping.';
-        } else if (caught.status === 502) {
-          message = 'GitHub rejected the push. Check the PAT has repo write access.';
-        } else {
-          message = caught.message;
-        }
+      const failure = shipFailureFrom(caught);
+
+      /**
+       * D5-R12: a temporary network failure while retrying must not discard a
+       * recovery the server has already confirmed. Only an API answer changes it.
+       */
+      if ((isNetworkFailure(caught) || !(caught instanceof ApiClientError)) && recovery) {
+        setError('Could not reach the VPS. The pushed branch is unchanged — retry again.');
+        toast.error('Could not reach the VPS. The pushed branch is unchanged — retry again.');
+        return;
       }
 
-      setError(message);
-      toast.error(message);
+      // Keep the payload only when the branch is already pushed.
+      setLastPayload(failure.recovery?.retryable ? payload : null);
+      setRecovery(failure.recovery);
+      setError(failure.message);
+      toast.error(failure.message);
+
+      if (caught instanceof ApiClientError && caught.status === 409 && !failure.recovery) {
+        await refreshDiff();
+      }
     } finally {
       setShipping(false);
     }
@@ -226,6 +313,51 @@ export function DiffViewerCard() {
             </div>
 
             {error ? <p className="text-[11px] leading-4 text-crimson-text">{error}</p> : null}
+
+            {recovery ? (
+              <div className="rounded-md border border-amber-border bg-amber-bg px-2.5 py-2 text-ui text-amber-text">
+                <p>
+                  {recovery.stage === 'push' && recovery.retryable
+                    ? 'Push status unknown'
+                    : recovery.stage === 'push'
+                      ? 'Remote branch moved'
+                      : 'Branch pushed'}{' '}
+                  · <span className="font-mono">{recovery.branchName}</span> @{' '}
+                  <span className="font-mono">{recovery.commitSha.slice(0, 7)}</span>
+                </p>
+                {recovery.prUrl && isPullRequestUrl(recovery.prUrl) ? (
+                  <a
+                    href={recovery.prUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-block text-ui font-semibold underline"
+                  >
+                    Open pull request
+                  </a>
+                ) : null}
+                {recovery.rollbackIncomplete ? (
+                  <p className="mt-1 text-ui">
+                    The workspace could not be fully restored — check the checkout.
+                  </p>
+                ) : null}
+                {recovery.retryable ? (
+                  <button
+                    type="button"
+                    onClick={() => void ship(lastPayload ?? undefined)}
+                    disabled={shipping || !lastPayload}
+                    className="mt-1.5 rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {shipping
+                      ? 'Retrying…'
+                      : recovery.stage === 'push'
+                        ? 'Retry verification'
+                        : recovery.stage === 'record'
+                          ? 'Save shipping record'
+                          : 'Retry pull request'}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-code text-ink-secondary">

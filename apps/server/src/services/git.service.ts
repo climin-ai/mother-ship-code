@@ -22,8 +22,21 @@ export interface GitResult {
   stderr: string;
 }
 
+/**
+ * Why a raw git call did not exit normally. `null` means git ran and exited.
+ *
+ * D5-R17: `execFile` reports a buffer overflow or a spawn failure with a *string*
+ * code, not a number. Collapsing those to exit code 1 made them indistinguishable
+ * from `git diff --no-index` finding a difference.
+ */
+export type GitProcessFailure = 'timeout' | 'buffer' | 'spawn' | null;
+
 export interface GitRawResult extends GitResult {
   exitCode: number;
+  /** True when the command was killed by the timeout, not exited normally. */
+  killed: boolean;
+  /** Explicit process-level failure, or null when git exited on its own. */
+  failure: GitProcessFailure;
 }
 
 /**
@@ -95,7 +108,22 @@ export function runGitRaw(
               ? 1
               : 0;
 
-        resolve({ stdout, stderr, exitCode });
+        // D5-R10/R17: a timeout, a buffer overflow or a spawn failure is not a
+        // diff result. Callers that interpret exit codes need to tell them apart.
+        const killed = Boolean(error && (error as { killed?: boolean }).killed);
+        const rawCode = (error as { code?: unknown } | null)?.code;
+
+        const failure: GitProcessFailure = !error
+          ? null
+          : killed
+            ? 'timeout'
+            : typeof rawCode === 'number'
+              ? null
+              : rawCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+                ? 'buffer'
+                : 'spawn';
+
+        resolve({ stdout, stderr, exitCode, killed, failure });
       },
     );
   });
@@ -232,3 +260,58 @@ export const git = {
   workspaceCheckoutExists,
   assertInsideWorkspaces,
 };
+
+export interface GitBufferResult {
+  stdout: Buffer;
+  stderr: string;
+  exitCode: number;
+  killed: boolean;
+  failure: GitProcessFailure;
+}
+
+/**
+ * D5-R23: binary-safe git output. Review baselines must be compared byte for
+ * byte; decoding to UTF-8 first would silently change the content.
+ */
+export function runGitBuffer(
+  args: string[],
+  options: { cwd?: string; timeoutMs?: number } = {},
+): Promise<GitBufferResult> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      args,
+      {
+        cwd: options.cwd,
+        timeout: options.timeoutMs ?? GIT_TIMEOUT_MS,
+        maxBuffer: MAX_BUFFER_BYTES,
+        env: gitEnv(),
+        encoding: 'buffer',
+      },
+      (error, stdout, stderr) => {
+        const rawCode = (error as { code?: unknown } | null)?.code;
+        const killed = Boolean(error && (error as { killed?: boolean }).killed);
+
+        const exitCode = typeof rawCode === 'number' ? rawCode : error ? 1 : 0;
+
+        const failure: GitProcessFailure = !error
+          ? null
+          : killed
+            ? 'timeout'
+            : typeof rawCode === 'number'
+              ? null
+              : rawCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+                ? 'buffer'
+                : 'spawn';
+
+        resolve({
+          stdout: Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout ?? ''),
+          stderr: Buffer.isBuffer(stderr) ? stderr.toString('utf8') : String(stderr ?? ''),
+          exitCode,
+          killed,
+          failure,
+        });
+      },
+    );
+  });
+}

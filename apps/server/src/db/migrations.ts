@@ -180,11 +180,28 @@ export const MIGRATION_IDS = MIGRATIONS.map((migration) => migration.id);
  * Apply every migration inside one transaction so a partial schema can never be
  * committed. SQLite DDL is transactional, so this is safe to re-run on boot.
  */
+/**
+ * D5: `ALTER TABLE ... ADD COLUMN` is not idempotent, and this runner re-executes
+ * every statement on each startup. The column is therefore added behind a
+ * `PRAGMA table_info` guard rather than as a plain migration statement.
+ */
+function addColumnIfMissing(db: Db, table: string, column: string, definition: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>;
+
+  if (columns.some((entry) => entry.name === column)) return;
+
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
 export function runMigrations(db: Db): void {
   const apply = db.transaction(() => {
     for (const migration of MIGRATIONS) {
       db.exec(migration.sql);
     }
+
+    // 010_add_pr_snapshot_id — the reviewed snapshot bound to a shipped commit.
+    // Legacy rows keep NULL, which can never authorise a recovery.
+    addColumnIfMissing(db, 'pull_requests', 'snapshot_id', 'TEXT DEFAULT NULL');
   });
 
   apply();

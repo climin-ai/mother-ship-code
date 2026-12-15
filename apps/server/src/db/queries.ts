@@ -790,6 +790,8 @@ export interface PullRequestRow {
   session_id: string | null;
   branch_name: string;
   commit_sha: string;
+  /** D5: the reviewed snapshot bound to this commit; NULL on legacy rows. */
+  snapshot_id: string | null;
   pr_number: number | null;
   pr_url: string | null;
   title: string;
@@ -804,6 +806,7 @@ export interface InsertPullRequestInput {
   session_id: string | null;
   branch_name: string;
   commit_sha: string;
+  snapshot_id: string | null;
   pr_number: number | null;
   pr_url: string | null;
   title: string;
@@ -813,11 +816,109 @@ export function insertPullRequest(input: InsertPullRequestInput): void {
   getDb()
     .prepare(
       `INSERT INTO pull_requests
-         (id, workspace_id, session_id, branch_name, commit_sha, pr_number, pr_url, title, status, created_at, updated_at)
+         (id, workspace_id, session_id, branch_name, commit_sha, snapshot_id, pr_number, pr_url, title, status, created_at, updated_at)
        VALUES
-         (@id, @workspace_id, @session_id, @branch_name, @commit_sha, @pr_number, @pr_url, @title, 'open', ${NOW}, ${NOW})`,
+         (@id, @workspace_id, @session_id, @branch_name, @commit_sha, @snapshot_id, @pr_number, @pr_url, @title, 'open', ${NOW}, ${NOW})`,
     )
     .run(input);
+}
+
+/**
+ * D5: the pending record for a pushed branch whose pull request has not been
+ * created yet. `pr_number` is NULL until GitHub returns one, which is what makes
+ * this recovery state possible without a schema change.
+ */
+export function findPendingPullRequest(
+  workspaceId: string,
+  branchName: string,
+): PullRequestRow | null {
+  const row = getDb()
+    .prepare(
+      `SELECT * FROM pull_requests
+        WHERE workspace_id = ? AND branch_name = ? AND pr_number IS NULL
+        ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(workspaceId, branchName) as PullRequestRow | undefined;
+
+  return row ?? null;
+}
+
+/** Attach the GitHub pull request to a record created at push time. */
+/**
+ * D5-R26: the record for a reviewed snapshot, pending or finalized. Used by the
+ * durable recovery path after a restart, where the in-process state is gone.
+ */
+export function findPullRequestBySnapshot(
+  workspaceId: string,
+  branchName: string,
+  snapshotId: string,
+): PullRequestRow | null {
+  const row = getDb()
+    .prepare(
+      `SELECT * FROM pull_requests
+        WHERE workspace_id = ? AND branch_name = ? AND snapshot_id = ?
+        ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(workspaceId, branchName, snapshotId) as PullRequestRow | undefined;
+
+  return row ?? null;
+}
+
+/**
+ * D5-R24: the record for a specific shipment, pending or already finalized.
+ *
+ * A retry after the PR was recorded (for example when only the checkout failed)
+ * must find this row instead of inserting a second one.
+ */
+export function findPullRequestForCommit(
+  workspaceId: string,
+  branchName: string,
+  commitSha: string,
+  snapshotId: string | null,
+): PullRequestRow | null {
+  const row = getDb()
+    .prepare(
+      `SELECT * FROM pull_requests
+        WHERE workspace_id = ? AND branch_name = ? AND commit_sha = ? AND snapshot_id IS ?
+        ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(workspaceId, branchName, commitSha, snapshotId) as PullRequestRow | undefined;
+
+  return row ?? null;
+}
+
+/**
+ * Attach the GitHub pull request to a record created at push time.
+ *
+ * D5-R20: the update must target the expected *pending* row.
+ * - A missing row is a persistence failure.
+ * - A row already holding the same PR is an idempotent success (a repeated retry).
+ * - A row already holding a different PR is never overwritten.
+ * - Zero affected rows means the recording step did not happen.
+ */
+export function attachPullRequestPr(id: string, prNumber: number, prUrl: string): void {
+  const db = getDb();
+
+  const row = db.prepare('SELECT pr_number, pr_url FROM pull_requests WHERE id = ?').get(id) as
+    { pr_number: number | null; pr_url: string | null } | undefined;
+
+  if (!row) throw new Error('The pull request record does not exist');
+
+  if (row.pr_number !== null) {
+    if (row.pr_number === prNumber && row.pr_url === prUrl) return;
+    throw new Error('The pull request record was already finalized');
+  }
+
+  const result = db
+    .prepare(
+      `UPDATE pull_requests SET pr_number = ?, pr_url = ?, updated_at = ${NOW}
+        WHERE id = ? AND pr_number IS NULL`,
+    )
+    .run(prNumber, prUrl, id);
+
+  if (result.changes !== 1) {
+    throw new Error('The pull request record could not be updated');
+  }
 }
 
 /** Newest first, using idx_pull_requests_workspace (docs/API.md §3.3). */
