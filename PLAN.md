@@ -13,26 +13,26 @@
 
 *Goal: Redeem Nexus coupon, initialize the `pnpm` monorepo, boot SQLite + Hono + React/Vite, and ship a working Single-Admin Login + Workspace Shell.*
 
-- [ ] **1.1 Monorepo & Toolchain Bootstrap**
+- [x] **1.1 Monorepo & Toolchain Bootstrap**
   * **Build:** Initialize `pnpm` workspaces (`packages/shared`, `apps/server`, `apps/web`), strict TypeScript configs, Tailwind CSS with locked `DESIGN.md` solid-color tokens, ESLint, Prettier and `.env.example` using `ARCHITECTURE.md` §5.2. Exclude `.env` in `.gitignore` before handling local credentials. Include package entry points for type checking, a minimal server, a local HTTPS Vite proxy with a trusted development certificate and the web entry point.
   * **Fonts:** Bundle `@fontsource/inter` and `@fontsource/jetbrains-mono` in `apps/web` via `apps/web/src/main.tsx`. Serve font assets locally under `default-src 'self'`.
   * **Files:** `package.json`, `pnpm-workspace.yaml`, `tsconfig.base.json`, `.env.example`, `packages/shared/package.json`, `apps/server/package.json`, `apps/web/package.json`, `apps/web/tailwind.config.ts`, `apps/web/src/index.css`, `.gitignore`, `packages/shared/tsconfig.json`, `packages/shared/src/index.ts`, `apps/server/tsconfig.json`, `apps/server/src/index.ts`, `apps/web/tsconfig.json`, `apps/web/vite.config.ts`, `apps/web/index.html`, `apps/web/src/main.tsx`, `apps/web/src/App.tsx`, `apps/web/src/lib/utils.ts`, ESLint and Prettier configuration
   * **Depends on:** None
   * **Verify:** `pnpm install && pnpm -r typecheck` succeeds with zero errors.
 
-- [ ] **1.2 Shared Schemas & SQLite Bootstrapping**
+- [x] **1.2 Shared Schemas & SQLite Bootstrapping**
   * **Build:** Implement shared Zod schemas (`tools`, `provider`, `workspace`, `errors`) and `better-sqlite3` client with WAL pragmas, idempotent startup migrations (`001`–`008`), and first-boot seed data (Fireworks Nexus, Climin AI, Custom). Wire the database bootstrap into the existing server entry point. Follow `PRD.md` §4 for tool arguments and `docs/DATABASE.md` §2 for enums, timestamps, context fields and soft-delete rules.
   * **Files:** `packages/shared/src/index.ts`, `packages/shared/src/tools.schema.ts`, `packages/shared/src/provider.schema.ts`, `packages/shared/src/workspace.schema.ts`, `packages/shared/src/errors.schema.ts`, `apps/server/src/config.ts`, `apps/server/src/db/client.ts`, `apps/server/src/db/migrations.ts`, `apps/server/src/db/queries.ts`, `apps/server/src/index.ts`
   * **Depends on:** `1.1`
   * **Verify:** Configure a local untracked `.env` with the required secrets and writable data and workspace directories. Start the server (`pnpm --filter server dev`) and confirm `${DATA_DIR}/mothership.db` (container default `/app/data/mothership.db`) is created with all 7 tables and 3 seeded providers.
 
-- [ ] **1.3 Vertical Slice — Single-Admin Auth (Backend + Login UI)**
+- [x] **1.3 Vertical Slice — Single-Admin Auth (Backend + Login UI)**
   * **Build:** Implement AES-256-GCM crypto helper, timing-safe password check, `HttpOnly` JWT cookie middleware, `POST /api/v1/auth/login` (5 requests per 15 minutes), `POST /api/v1/auth/logout` and `GET /api/v1/auth/me` (120 requests per minute each), and the solid matte charcoal `LoginPage.tsx` + `App.tsx` auth gate.
   * **Files:** `apps/server/src/auth/crypto.ts`, `apps/server/src/auth/middleware.ts`, `apps/server/src/routes/auth.routes.ts`, `apps/server/src/index.ts`, `apps/web/src/lib/api.ts`, `apps/web/src/pages/LoginPage.tsx`, `apps/web/src/App.tsx`
   * **Depends on:** `1.2`
   * **Verify:** Run `pnpm dev`, open `https://localhost:5173`, verify redirect to `/login`, test wrong password (`401` crimson error), then sign in and reach the empty authenticated shell.
 
-- [ ] **1.4 Vertical Slice — GitHub Workspace Clone & Horizontal Tabs**
+- [x] **1.4 Vertical Slice — GitHub Workspace Clone & Horizontal Tabs**
   * **Build:** Implement `git.service.ts` (`git clone` into `${WORKSPACES_DIR}/<slug>`, `PLAN.md` detection), `GET /api/v1/workspaces`, `POST /api/v1/workspaces`, `PATCH /api/v1/workspaces/:id` (PAT management), `DELETE /api/v1/workspaces/:id`, `workspace-store.tsx`, `TopWorkspaceBar.tsx`, `LeftSidebar.tsx`, and `CloneRepoModal.tsx`.
   * **Status:** Use public `GET /api/v1/health` for the `Docker OK` badge and admin-only `GET /api/v1/system` for the VPS hostname and SSD usage.
   * **Files:** `apps/server/src/services/git.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `apps/web/src/store/workspace-store.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/components/layout/TopWorkspaceBar.tsx`, `apps/web/src/components/layout/LeftSidebar.tsx`, `apps/web/src/components/modals/CloneRepoModal.tsx`, `apps/server/src/routes/system.routes.ts`

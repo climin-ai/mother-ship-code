@@ -9,27 +9,36 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
  * listener so the browser only ever talks to one origin
  * (ARCHITECTURE.md §5.2).
  */
-export default defineConfig({
-  plugins: [react(), basicSsl()],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-    },
-  },
-  server: {
-    host: true,
-    port: 5173,
-    strictPort: true,
-    proxy: {
-      '/api/v1': {
-        target: `http://127.0.0.1:${process.env.PORT ?? '3000'}`,
-        changeOrigin: false,
-        secure: false,
+export default defineConfig(() => {
+  // HTTPS is the default because the session cookie is `Secure`. Set
+  // DEV_HTTPS=false only for local visual checks where the dev certificate is
+  // not yet trusted — `localhost` still counts as a secure context, so the
+  // Secure cookie keeps working.
+  const useHttps = process.env.DEV_HTTPS !== 'false';
+
+  return {
+    plugins: useHttps ? [react(), basicSsl()] : [react()],
+    resolve: {
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
     },
-  },
-  build: {
-    outDir: 'dist',
-    sourcemap: true,
-  },
+    server: {
+      host: true,
+      port: 5173,
+      strictPort: true,
+      ...(useHttps ? { https: {} } : {}),
+      proxy: {
+        '/api/v1': {
+          target: `http://127.0.0.1:${process.env.PORT ?? '3000'}`,
+          changeOrigin: false,
+          secure: false,
+        },
+      },
+    },
+    build: {
+      outDir: 'dist',
+      sourcemap: true,
+    },
+  };
 });

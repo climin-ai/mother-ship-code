@@ -240,11 +240,17 @@ export function seedDatabase(db: Db): void {
       updated_at: now,
     });
 
-    // Optional development seed: only when the demo checkout is already on disk.
+    // Optional development seed: only when the demo checkout is already on disk
+    // and no workspace already represents that slug (for example one the user
+    // cloned through the UI).
     const demoSlug = 'mother-ship-code';
     const demoPath = path.resolve(config.workspacesDir, demoSlug);
 
-    if (fs.existsSync(path.join(demoPath, '.git'))) {
+    const demoAlreadyTracked = db
+      .prepare<[string], { id: string }>(`SELECT id FROM workspaces WHERE slug = ? LIMIT 1`)
+      .get(demoSlug);
+
+    if (!demoAlreadyTracked && fs.existsSync(path.join(demoPath, '.git'))) {
       db.prepare(
         `
         INSERT OR IGNORE INTO workspaces
@@ -263,19 +269,28 @@ export function seedDatabase(db: Db): void {
         updated_at: now,
       });
 
-      db.prepare(
-        `
-        INSERT OR IGNORE INTO sessions
-          (id, workspace_id, provider_id, title, model_id, mode, reasoning_effort, permission_mode, created_at, updated_at)
-        VALUES
-          (@id, 'ws_mothership', 'prov_fireworks', 'vps-sandbox-audit', @model_id, 'build', 'max', 'workspace_jail', @created_at, @updated_at)
-      `,
-      ).run({
-        id: 'sess_init_01',
-        model_id: config.defaultModel,
-        created_at: now,
-        updated_at: now,
-      });
+      // Only seed the demo session if the workspace row actually landed. A
+      // skipped insert would leave a dangling FK and SQLite's OR IGNORE does not
+      // apply to foreign keys.
+      const seededWorkspace = db
+        .prepare<[], { id: string }>(`SELECT id FROM workspaces WHERE id = 'ws_mothership' LIMIT 1`)
+        .get();
+
+      if (seededWorkspace) {
+        db.prepare(
+          `
+          INSERT OR IGNORE INTO sessions
+            (id, workspace_id, provider_id, title, model_id, mode, reasoning_effort, permission_mode, created_at, updated_at)
+          VALUES
+            (@id, 'ws_mothership', 'prov_fireworks', 'vps-sandbox-audit', @model_id, 'build', 'max', 'workspace_jail', @created_at, @updated_at)
+        `,
+        ).run({
+          id: 'sess_init_01',
+          model_id: config.defaultModel,
+          created_at: now,
+          updated_at: now,
+        });
+      }
     }
   });
 

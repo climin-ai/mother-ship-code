@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { GitBranch, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
+import { PERMISSION_MODE_LABELS } from '@mothership/shared';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { WorkspaceProvider, useWorkspaceStore } from '@/store/workspace-store';
@@ -95,7 +96,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
                       <p className="label-micro">Permission</p>
                       <p className="mt-1 flex items-center gap-1.5 text-code text-ink">
                         <ShieldCheck aria-hidden="true" className="h-3 w-3 text-royal-text" />
-                        {activeWorkspace.default_permission_mode}
+                        {PERMISSION_MODE_LABELS[activeWorkspace.default_permission_mode]}
                       </p>
                     </div>
 

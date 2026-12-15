@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Loader2, X } from 'lucide-react';
 import { ApiClientError, api } from '@/lib/api';
@@ -13,12 +13,19 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * 12px radius, drawer shadow).
  */
 export function CloneRepoModal() {
-  const { cloneModalOpen, setCloneModalOpen, addWorkspace } = useWorkspaceStore();
+  const { cloneModalOpen, setCloneModalOpen, cloneModalTrigger, addWorkspace } = useWorkspaceStore();
 
   const [repoUrl, setRepoUrl] = useState('');
   const [githubPat, setGithubPat] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /**
+   * The modal is opened from the store rather than a Radix `Dialog.Trigger`, so
+   * Radix has no trigger element to return focus to. Remember what was focused
+   * before opening and restore it on close (DESIGN.md §7).
+   */
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
 
   const urlId = useId();
   const patId = useId();
@@ -34,7 +41,12 @@ export function CloneRepoModal() {
 
   function handleOpenChange(open: boolean): void {
     if (submitting) return;
-    if (!open) reset();
+    if (open) {
+      restoreFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    } else {
+      reset();
+    }
     setCloneModalOpen(open);
   }
 
@@ -87,6 +99,13 @@ export function CloneRepoModal() {
         <Dialog.Overlay className="fixed inset-0 z-40 bg-backdrop" />
         <Dialog.Content
           aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            // Return focus to the button that opened the modal (DESIGN.md §7).
+            if (cloneModalTrigger) {
+              event.preventDefault();
+              cloneModalTrigger.focus();
+            }
+          }}
           className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-line bg-surface shadow-drawer"
         >
           <div className="flex items-center justify-between border-b border-line px-4 py-3">

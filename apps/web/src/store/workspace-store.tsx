@@ -29,12 +29,15 @@ interface WorkspaceStoreValue {
   sidebarCollapsed: boolean;
   drawer: DrawerKind;
   cloneModalOpen: boolean;
+  /** Element that opened the clone modal, so focus can return to it on close. */
+  cloneModalTrigger: HTMLElement | null;
   refresh: () => Promise<void>;
   selectWorkspace: (id: string) => void;
   closeWorkspace: (id: string) => void;
   addWorkspace: (workspace: WorkspaceDto) => void;
   toggleSidebar: () => void;
   setDrawer: (drawer: DrawerKind) => void;
+  openCloneModal: (trigger?: HTMLElement | null) => void;
   setCloneModalOpen: (open: boolean) => void;
 }
 
@@ -56,6 +59,12 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [cloneModalOpen, setCloneModalOpen] = useState(false);
+  const [cloneModalTrigger, setCloneModalTrigger] = useState<HTMLElement | null>(null);
+
+  const openCloneModal = useCallback((trigger?: HTMLElement | null) => {
+    setCloneModalTrigger(trigger ?? null);
+    setCloneModalOpen(true);
+  }, []);
 
   const handleFailure = useCallback(
     (caught: unknown): void => {
@@ -127,12 +136,14 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       sidebarCollapsed,
       drawer,
       cloneModalOpen,
+      cloneModalTrigger,
       refresh,
       selectWorkspace,
       closeWorkspace,
       addWorkspace,
       toggleSidebar,
       setDrawer,
+      openCloneModal,
       setCloneModalOpen,
     }),
     [
@@ -145,11 +156,13 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       sidebarCollapsed,
       drawer,
       cloneModalOpen,
+      cloneModalTrigger,
       refresh,
       selectWorkspace,
       closeWorkspace,
       addWorkspace,
       toggleSidebar,
+      openCloneModal,
     ],
   );
 

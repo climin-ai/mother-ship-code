@@ -23,7 +23,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
     toggleSidebar,
     selectWorkspace,
     closeWorkspace,
-    setCloneModalOpen,
+    openCloneModal,
   } = useWorkspaceStore();
 
   const throughputActive = tokensPerSecond > 0;
@@ -98,7 +98,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
 
         <button
           type="button"
-          onClick={() => setCloneModalOpen(true)}
+          onClick={(event) => openCloneModal(event.currentTarget)}
           className="ml-1 flex shrink-0 items-center gap-1 self-center rounded-md border border-ink-secondary bg-surface px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated"
         >
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
