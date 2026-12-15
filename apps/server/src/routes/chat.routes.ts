@@ -13,6 +13,7 @@ import {
   findSessionById,
   findWorkspaceById,
   touchSession,
+  updateSession,
 } from '../db/queries.js';
 import { resolveApproval } from '../agent/approvals.js';
 import { runAgentTurn } from '../agent/orchestrator.js';
@@ -105,6 +106,23 @@ export function createChatRoutes(): Hono {
     c.req.raw.signal.addEventListener('abort', () => {
       if (!controller.signal.aborted) controller.abort();
     });
+
+    // A default title tells the operator nothing; name the thread from its first
+    // prompt instead of leaving several identical "New session" rows.
+    if (session.title === 'New session') {
+      const firstPrompt = body.messages
+        .filter((message) => message.role === 'user')
+        .flatMap((message) => message.parts)
+        .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+        .map((part) => part.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (firstPrompt.length > 0) {
+        updateSession({ id: session.id, title: firstPrompt.slice(0, 60) });
+      }
+    }
 
     touchSession(session.id);
 

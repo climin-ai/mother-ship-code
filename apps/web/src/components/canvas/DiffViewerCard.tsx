@@ -122,11 +122,11 @@ export function DiffViewerCard() {
           )}
         />
         <span className="text-ui font-medium text-ink">Changed files</span>
-        <span className="rounded border border-line bg-base px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
-          {filesChanged}
-        </span>
+        <span className="font-mono text-code text-ink-secondary">{filesChanged}</span>
         <span className="font-mono text-code text-emerald-text">+{diff?.additions ?? 0}</span>
-        <span className="font-mono text-code text-cherry-text">-{diff?.deletions ?? 0}</span>
+        {(diff?.deletions ?? 0) > 0 ? (
+          <span className="font-mono text-code text-cherry-text">−{diff?.deletions}</span>
+        ) : null}
         <span className="flex-1" />
         {diffLoading ? (
           <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-ink-secondary" />
@@ -164,9 +164,11 @@ export function DiffViewerCard() {
                 <span className="shrink-0 font-mono text-code text-emerald-text">
                   +{file.additions}
                 </span>
-                <span className="shrink-0 font-mono text-code text-cherry-text">
-                  -{file.deletions}
-                </span>
+                {file.deletions > 0 ? (
+                  <span className="shrink-0 font-mono text-code text-cherry-text">
+                    −{file.deletions}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

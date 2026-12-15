@@ -40,10 +40,9 @@ export function AgentFeed({ messages, onQuickStart, disabled = false }: AgentFee
     return (
       <div className="mx-auto w-full max-w-canvas px-4 py-10">
         <div className="rounded-xl border border-line bg-surface p-6">
-          <h1 className="text-page-title text-ink">Ready when you are</h1>
+          <h1 className="text-page-title text-ink">No prompts yet</h1>
           <p className="mt-2 max-w-md text-body text-ink-secondary">
-            Prompt the agent below. It can read, search, edit and run commands inside this
-            workspace, and every tool call is audited.
+            Ask the agent to read, edit or test this repository. Every tool call is audited.
           </p>
 
           {onQuickStart ? (

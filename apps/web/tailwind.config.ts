@@ -65,10 +65,9 @@ export default {
         body: ['0.84375rem', { lineHeight: '1.375rem', fontWeight: '400' }],
         ui: ['0.78125rem', { lineHeight: '1.125rem', fontWeight: '500' }],
         code: ['0.71875rem', { lineHeight: '1.125rem', fontWeight: '400' }],
-        micro: [
-          '0.65625rem',
-          { lineHeight: '0.875rem', fontWeight: '600', letterSpacing: '0.06em' },
-        ],
+        // Section labels are sentence case: uppercase + wide tracking reads as
+        // a template, and it hurts legibility at 10.5px.
+        micro: ['0.65625rem', { lineHeight: '0.875rem', fontWeight: '500', letterSpacing: '0' }],
       },
       height: {
         topbar: '44px',

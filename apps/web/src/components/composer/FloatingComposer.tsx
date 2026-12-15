@@ -105,9 +105,17 @@ export function FloatingComposer({
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={handleKeyDown}
           rows={1}
-          placeholder="Prompt the agent…  /  commands, @  files, #  skills, !  shell"
+          placeholder="Prompt the agent"
           className="max-h-[180px] w-full resize-none bg-transparent px-3.5 pt-3 text-body text-ink placeholder:text-ink-secondary focus:outline-none"
         />
+
+        {value.length === 0 ? (
+          <p className="px-3.5 pb-1 text-micro text-ink-secondary">
+            <span className="font-mono">/</span> commands · <span className="font-mono">@</span>{' '}
+            files · <span className="font-mono">#</span> skills ·{' '}
+            <span className="font-mono">!</span> shell
+          </p>
+        ) : null}
 
         {error ? (
           <p role="alert" className="px-3.5 pb-1 pt-0.5 text-[11px] leading-4 text-crimson-text">
@@ -162,7 +170,7 @@ export function FloatingComposer({
           <button
             type="button"
             onClick={(event) => onOpenProviderModal(event.currentTarget)}
-            className="flex min-w-0 items-center gap-1.5 rounded-md border border-line bg-base px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:border-ink hover:text-ink"
+            className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink"
             title="Choose provider, model and reasoning effort"
           >
             <Cpu aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -170,7 +178,7 @@ export function FloatingComposer({
             <span className="max-w-[110px] truncate font-mono text-code text-ink">
               {modelLabel}
             </span>
-            <span className="rounded border border-royal-border bg-royal px-1 py-0.5 font-mono text-micro text-royal-text">
+            <span className="font-mono text-code text-ink-secondary">
               {REASONING_EFFORT_LABELS[reasoningEffort]}
             </span>
           </button>

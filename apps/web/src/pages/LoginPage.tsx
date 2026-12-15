@@ -104,7 +104,6 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
                   setError(null);
                 }
               }}
-              placeholder="Enter your admin password"
               className={cn(
                 'w-full rounded-md border bg-base px-3 py-2 text-ui text-ink',
                 'placeholder:text-ink-secondary',
@@ -149,7 +148,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
             )}
           </button>
 
-          <p className="mt-5 text-center text-micro font-medium uppercase tracking-[0.06em] text-ink-secondary">
+          <p className="mt-5 text-center text-micro text-ink-secondary">
             Self-hosted VPS · HTTP-only JWT session
           </p>
         </form>

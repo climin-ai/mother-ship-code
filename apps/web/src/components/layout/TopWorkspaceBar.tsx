@@ -106,17 +106,15 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
         </button>
       </nav>
 
-      <span
-        className={cn(
-          'hidden shrink-0 rounded border px-2 py-1 font-mono text-code md:inline',
-          throughputActive
-            ? 'border-emerald-border bg-emerald-bg text-emerald-text'
-            : 'border-line bg-surface text-ink-secondary',
-        )}
-        aria-live="off"
-      >
-        {formatTokensPerSecond(tokensPerSecond)}
-      </span>
+      {/* Only shown while a run is live: an idle "-- tok/s" reads as broken. */}
+      {throughputActive ? (
+        <span
+          className="hidden shrink-0 font-mono text-code text-emerald-text md:inline"
+          aria-live="off"
+        >
+          {formatTokensPerSecond(tokensPerSecond)}
+        </span>
+      ) : null}
     </header>
   );
 }

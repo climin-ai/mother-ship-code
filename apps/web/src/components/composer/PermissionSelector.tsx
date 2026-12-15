@@ -58,7 +58,7 @@ export function PermissionSelector({
           sideOffset={6}
           className="z-50 min-w-[248px] rounded-lg border border-line bg-surface p-1.5 shadow-popover"
         >
-          <DropdownMenu.Label className="px-2 py-1 font-sans text-micro uppercase tracking-[0.06em] text-ink-secondary">
+          <DropdownMenu.Label className="px-2 py-1 font-sans text-micro text-ink-secondary">
             VPS SSD Permission
           </DropdownMenu.Label>
 

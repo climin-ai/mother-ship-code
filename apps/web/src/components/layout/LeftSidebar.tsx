@@ -119,9 +119,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             <FileCode2 aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Automations</span>
           </span>
-          <span className="rounded border border-royal-border bg-royal px-1.5 py-0.5 font-mono text-micro text-royal-text">
-            /next
-          </span>
+          <span className="font-mono text-code text-ink-secondary">/next</span>
         </button>
 
         <button
@@ -181,10 +179,10 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                       </button>
                       {workspace.has_plan_md ? (
                         <span
-                          className="rounded border border-royal-border bg-royal px-1 py-0.5 font-mono text-micro text-royal-text"
+                          className="font-mono text-code text-ink-secondary"
                           title="This repository ships a PLAN.md"
                         >
-                          PLAN
+                          plan
                         </span>
                       ) : null}
                     </summary>
@@ -244,14 +242,14 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
         </span>
 
         <div className="flex shrink-0 items-center gap-1">
-          <span
-            className={cn(
-              'rounded border px-1.5 py-0.5 font-mono text-micro',
-              healthy
-                ? 'border-emerald-border bg-emerald-bg text-emerald-text'
-                : 'border-crimson-border bg-crimson-bg text-crimson-text',
-            )}
-          >
+          <span className="flex items-center gap-1.5 font-mono text-code text-ink-secondary">
+            <span
+              aria-hidden="true"
+              className={cn(
+                'h-1.5 w-1.5 rounded-full',
+                healthy ? 'bg-emerald-text' : 'bg-crimson-text',
+              )}
+            />
             {healthy ? 'Docker OK' : 'Docker DOWN'}
           </span>
 

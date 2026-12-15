@@ -142,8 +142,9 @@
 
 @layer utilities {
   /* Structural label used by section headers and badges. */
+  /* Section labels: sentence case, no tracking. */
   .label-micro {
-    @apply font-sans text-micro uppercase tracking-[0.06em] text-ink-secondary;
+    @apply font-sans text-micro text-ink-secondary;
   }
 
   .sr-only-focusable:not(:focus):not(:focus-within) {

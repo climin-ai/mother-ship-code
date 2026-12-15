@@ -27,6 +27,7 @@ export function AgentWorkspace() {
     reasoningEffort,
     openProviderModal,
     setTokensPerSecond,
+    refreshSessions,
     queuedPrompt,
     setQueuedPrompt,
   } = useSessionStore();
@@ -123,9 +124,10 @@ export function AgentWorkspace() {
           setTokensPerSecond(latest.tokens_per_sec);
         }
 
-        // A finished run may have edited files and spent tokens, so the review
-        // card and the telemetry drawer both need fresh data.
-        await Promise.all([refreshDiff(), refreshTelemetry()]);
+        // A finished run may have edited files, spent tokens, and named the
+        // session from its first prompt, so the sidebar, review card and
+        // telemetry drawer all need fresh data.
+        await Promise.all([refreshDiff(), refreshTelemetry(), refreshSessions()]);
       } catch {
         // Telemetry is advisory; a failed refresh must not disturb the thread.
       }
@@ -134,7 +136,14 @@ export function AgentWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [status, activeSession?.id, setTokensPerSecond, refreshDiff, refreshTelemetry]);
+  }, [
+    status,
+    activeSession?.id,
+    setTokensPerSecond,
+    refreshDiff,
+    refreshTelemetry,
+    refreshSessions,
+  ]);
 
   const submit = useCallback(
     (text: string) => {

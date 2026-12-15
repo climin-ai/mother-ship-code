@@ -54,7 +54,7 @@ export function WorkspaceDetails() {
         <div className="rounded-lg border border-line bg-surface p-3">
           <p className="label-micro">Permission</p>
           <p className="mt-1 flex items-center gap-1.5 text-code text-ink">
-            <ShieldCheck aria-hidden="true" className="h-3 w-3 text-royal-text" />
+            <ShieldCheck aria-hidden="true" className="h-3 w-3 text-ink-secondary" />
             {PERMISSION_MODE_LABELS[activeWorkspace.default_permission_mode]}
           </p>
         </div>

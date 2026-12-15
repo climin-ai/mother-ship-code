@@ -23,6 +23,8 @@
 
 All colors are strictly opaque HEX values. Map these to CSS custom properties in `apps/web/src/index.css` for shadcn/ui and Tailwind CSS.
 
+**Icons take a text role** (`--text-secondary` or `--text-muted`), never the accent, unless the colour carries meaning: a diff line, a passing check, a failed command. An amber pencil next to every file edit is decoration; an amber `M` in a changed-file list is information.
+
 ### Dark Mode (Default)
 
 | Role | Token | HEX | Usage |
@@ -75,6 +77,8 @@ All colors are strictly opaque HEX values. Map these to CSS custom properties in
 
 ## 3. Typography
 
+**Labels are sentence case.** `Section label`, not `SECTION LABEL`. Uppercase with wide tracking reads as a template and costs legibility at `10.5px`; hierarchy comes from size and colour instead. Letter spacing stays at `0` for anything below `18px`.
+
 Only **two** font families are permitted:
 * **UI / Sans:** `'Inter', system-ui, -apple-system, sans-serif`
 * **Code / Telemetry / Mono:** `'JetBrains Mono', ui-monospace, SFMono-Regular, monospace`
@@ -90,7 +94,7 @@ Bundle `@fontsource/inter` and `@fontsource/jetbrains-mono` in `apps/web`. Impor
 | `text-body` | `13.5px` (`0.84375rem`) | `22px` (`1.6`) | `400` (Regular) | Inter | Agent narrative output, composer input, paragraphs |
 | `text-ui` | `12.5px` (`0.78125rem`) | `18px` (`1.44`) | `500` (Medium) | Inter | Sidebar items, workspace tabs, buttons, dropdown options |
 | `text-code` | `11.5px` (`0.71875rem`) | `18px` (`1.56`) | `400` (Regular) | JetBrains Mono | Shell stdout/stderr, unified `git diff`, file paths |
-| `text-micro` | `10.5px` (`0.65625rem`) | `14px` (`1.33`) | `600` (SemiBold) | Inter / Mono | Section labels (uppercase, `0.06em` tracking), badges, `tok/s` pills |
+| `text-micro` | `10.5px` (`0.65625rem`) | `14px` (`1.33`) | `500` (Medium) | Inter / Mono | Section labels, quiet status text, telemetry readouts |
 
 ---
 
@@ -223,11 +227,11 @@ Examples below use dark tokens. For both themes, use `--text-secondary` for read
 
 ### 6.2 Main Agent Workspace (`/`)
 Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
-1. **Top Horizontal Workspace Tab Bar (`44px`):** Sidebar toggle, brand mark, VPS SSD indicator (`vps-eu-1 · 12.4 GB / 40 GB` from authenticated `GET /api/v1/system`), horizontally scrollable cloned-repo tabs with close (`×`), `+ Clone Repo` trigger, and live `tok/s` pill.
+1. **Top Horizontal Workspace Tab Bar (`44px`):** Sidebar toggle, brand mark, VPS SSD indicator (`vps-eu-1 · 12.4 GB / 40 GB` from authenticated `GET /api/v1/system`), horizontally scrollable cloned-repo tabs with close (`×`), `+ Clone Repo` trigger, and a live `tok/s` readout shown only while a run is streaming — an idle placeholder reads as a broken instrument.
 2. **Left Collapsible Sidebar (`240px`):**
-   * Top quick actions: `Home`, live `Search sessions...` input, `Automations / PLAN.md` (with `/next` badge), and `New session` button.
+   * Top quick actions: `Home`, live `Search sessions...` input, `Automations` with a quiet mono `/next` label, and `New session` button. A command is shown as mono text, not a filled chip.
    * Scrollable `VPS Projects` accordion showing all cloned repos with expandable nested chat sessions.
-   * Footer: `/workspaces` mount path + `Docker OK` when public `GET /api/v1/health` returns `200` with `{"status":"ok"}`.
+   * Footer: `/workspaces` mount path + a `Docker OK` status line when public `GET /api/v1/health` returns `200` with `{"status":"ok"}`. The colour lives in a `6px` status dot; the label stays neutral text.
 3. **Full-Width Agent Execution Canvas (`flex-1`):**
    * **Sub-Header (`44px`):** Project/session breadcrumb + `...` session actions menu (Rename, Export, Delete) on the left; Circular Context Usage Ring (e.g., `9.8%`), Extensions popover (`MCP` and `Plugins` informational only in v1, `Skills`), and VPS Files drawer toggle on the right.
      * Rename uses `PATCH /api/v1/sessions/:id`, Export uses `GET /api/v1/sessions/:id/export` and Delete uses `DELETE /api/v1/sessions/:id`.
@@ -235,7 +239,7 @@ Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 4. **Floating Bottom Composer (`max-w-4xl mx-auto`):**
    * Top row: removable solid context chips (`@file`, `#skill`, `/command`).
    * Middle: auto-growing prompt textarea (`/` commands, `@` files, `#` skills, `!` shell).
-   * Bottom toolbar: `+` quick-action menu, Mode selector (`Build`, `Plan`, `Run /next`, `Ask`), Provider/Model + Effort trigger, **VPS SSD Permission** pill (`Workspace Jail`, `Read-Only SSD`, `Extended VPS Path`, `Full VPS SSD`), and Cherry Red Send/Stop button.
+   * Bottom toolbar: `+` quick-action menu, Mode selector (`Build`, `Plan`, `Run /next`, `Ask`) and Provider/Model + Effort trigger as quiet text buttons, **VPS SSD Permission** as the single bordered pill (`Workspace Jail`, `Read-Only SSD`, `Extended VPS Path`, `Full VPS SSD`), and Cherry Red Send/Stop button. Only the permission control is bordered: it is a guard state, the others are preferences.
    * Disable unprovisioned modes. For an elevated request show the operation, canonical target, scope and separate Approve and Reject controls as defined in `docs/API.md` §3.6.
 
 ### 6.3 Slide-Over Right Drawers (Overlay on Workspace)
