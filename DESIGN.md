@@ -10,59 +10,111 @@
 ## 1. Brand Feel & Design Principles
 
 ### Brand Feel
-**Mothership Code** feels like a precision-engineered mission-control terminal for senior developers: **matte, quiet, solid, and authoritative**. It draws from the utilitarian clarity of Linear and OpenCode—near-black surfaces, crisp hairlines, one restrained red accent, and monospace telemetry that puts the agent's live work front and center.
+**Mothership Code** feels like a precision-engineered mission-control terminal for senior developers: **matte, quiet, solid, and authoritative**. It draws from the utilitarian clarity of Linear and OpenCode—near-black surfaces, crisp hairlines, a cherry-red primary accent, a restrained royal-blue secondary accent that marks tools and permissions, and monospace telemetry that puts the agent's live work front and center.
 
 ### 3 Core Design Principles
-1. **Solid & Matte, Never Flashy:** Surfaces are opaque near-blacks separated by `1px` hairlines. Zero neon, zero gradient washes, zero frosted glass. Hierarchy comes from surface elevation, typography, and a single red accent.
+1. **Solid & Matte, Never Flashy:** Surfaces are opaque near-blacks separated by `1px` hairlines. Zero neon, zero gradient washes, zero frosted glass. Hierarchy comes from surface elevation, typography, and the two brand accents used sparingly.
 2. **Execution First, Chrome Second:** The full-width Agent Execution Canvas is the hero. Navigation, telemetry, and file trees stay compact or live in on-demand slide-over drawers.
 3. **Explicit State & Safety:** Because the agent runs real commands on a Linux VPS, every destructive action, permission level, and tool state (running, passed, failed, aborted) must be unmistakable through color-coded badges and clear keyboard-accessible controls.
 
 ---
 
-## 2. Color Palette (OKLCH)
+## 2. Color Palette
 
-Tokens are CSS custom properties defined in `apps/web/src/index.css`, sourced from the shadcn preset `ui-sdk-luma` (preset id `b51GFh7y6`). The neutral ramp and the single red accent are the preset's values verbatim.
+`PRD.md` §5 owns the brand identity and outranks this file. The tokens below are
+the **Mothership theme built on the shadcn `ui-sdk-luma` foundation** (preset id
+`b51GFh7y6`): the preset still supplies the variable vocabulary, the radius scale
+and the neutral `secondary` / `muted` / `accent` surfaces, so generated
+components resolve unchanged, while the surfaces, the cherry primary and the
+royal secondary carry the PRD values.
 
-### 2.1 Rule: one accent, semantic colour only where it means something
+They are **not** the preset's verbatim defaults. Where a brand colour cannot meet
+the contrast threshold for a role, an accessible variant is used for that role
+only and the measurement is recorded in §2.7.
 
-* **Chrome stays neutral.** Backgrounds, surfaces, borders and text are the grey ramp. A screen whose surfaces read red, blue or green has gone too far.
-* **One accent.** The cherry red marks the primary action and the one number that matters. It appears once or twice per screen.
+### 2.1 Rule: two brand accents, semantic colour only where it means something
+
+* **Chrome stays neutral.** Backgrounds, surfaces, borders and text are the charcoal / grey ramp. A screen whose *surfaces* read red, blue or green has gone too far.
+* **Cherry red is the primary accent.** It marks the primary action and the one number that matters. It appears once or twice per screen.
+* **Royal blue is a restrained secondary accent** with a fixed job: tool badges, permission indicators, `/next` and plan indicators, diff hunk headers and the selected state in the reasoning-effort list. It never becomes a general surface colour, a secondary button, or a card background.
 * **Semantic colour carries meaning only:** green for a passing check, amber for a file edit, red for a failure. Never decoration.
 * **Icons take a text role** (`--muted-foreground` or `--text-muted`), never the accent, unless the colour carries meaning: a diff line, a passing check, a failed command. An amber pencil next to every file edit is decoration; an amber `M` in a changed-file list is information.
 
 ### 2.2 Dark Mode (default)
 
-| Role | Token | OKLCH | Usage |
+PRD §5 values for the matte charcoal foundation and both brand accents.
+
+| Role | Token | Value | Measured | Usage |
+| :--- | :--- | :--- | :--- | :--- |
+| Background (Base) | `--background` | `#0A0B0D` | — | Canvas, terminal output, diff base |
+| Surface (Card) | `--card` | `#16181D` | — | Composer, tool cards, modals, inputs |
+| Surface (Elevated) | `--muted` / `--accent` / `--secondary` | `#1C1F26` | — | Hover states, secondary buttons, active tabs |
+| Sidebar | `--sidebar` | `#111215` | — | Top bar, left sidebar, drawers |
+| Popover | `--popover` | `#16181D` | — | Menus, dialogs |
+| Border (Default) | `--border` | `#23262E` | hairline | Dividers and resting card borders |
+| Border (Strong) | `--input-border` | `oklch(0.56 0.021 213.5)` | `3.85:1` on card | Interactive input boundaries |
+| Input Fill | `--input` | `#2A2E36` | `1.30:1` | `bg-input/50` tint inside generated inputs |
+| Primary | `--primary` | `#8E132D` | white `9.21:1` | Primary CTAs, Send/Stop, active tab underline |
+| Primary Hover | `--sidebar-primary` | `#A81837` | white `7.37:1` | Primary button hover |
+| Primary Surface | `--primary-surface` | `#2B1219` | text `5.12:1` | Active chips, diff deletions |
+| Primary Text | `--primary-text` | `#E85A76` | `5.77:1` on base | Cherry text on dark surfaces |
+| Royal Surface | `--royal-surface` | `#15233D` | text `6.44:1` | Tool badges, permission pills, `/next`, hunk headers |
+| Royal Border | `--royal-border` | `#254173` | — | Badge edge |
+| Royal Text | `--royal-text` | `#7BA7F0` | `8.09:1` on base | Badge and indicator text |
+| Text Primary | `--foreground` | `#F2F4F7` | `17.87:1` | Headings, active labels, body copy |
+| Text Secondary | `--muted-foreground` | `#A3AAB4` | `8.41:1` | Labels, metadata, descriptions |
+| Text Muted | `--text-muted` | `#6F7783` | `4.35:1` | **Decorative only** — never meaningful text |
+| Ring (Focus) | `--ring` / `--sidebar-ring` | `#8B939D` | `6.34:1` | Focus rings and the context ring |
+| Destructive | `--destructive` | `oklch(0.704 0.191 22.216)` | `6.81:1` | Failures, validation errors |
+| Backdrop | `--backdrop` | `#000000` | — | Opaque modal backdrop |
+
+### 2.3 Light Mode (explicit choice)
+
+The same brand identity on a light foundation. The cherry reds carry over
+unchanged — white on `#8E132D` is `9.21:1` — while the surfaces, the royal accent
+and the neutral text ramp have accessible light equivalents. Every token the dark
+theme defines is defined here too, so nothing inherits a dark-only value.
+`--radius` is theme-independent and is declared once on `:root`.
+
+| Role | Token | Value | Measured |
 | :--- | :--- | :--- | :--- |
-| Background (Base) | `--background` | `0.148 0.004 228.8` | Canvas, terminal output, diff base |
-| Surface (Card) | `--card` | `0.218 0.008 223.9` | Composer, tool cards, modals, inputs |
-| Surface (Elevated) | `--muted` | `0.275 0.011 216.9` | Hover states, secondary buttons, active tabs |
-| Sidebar | `--sidebar` | `0.21 0.006 285.885` | Top bar, left sidebar, drawers |
-| Border (Default) | `--border` | `1 0 0 / 10%` | Hairline dividers and resting card borders |
-| Border (Strong) | `--input` | `1 0 0 / 15%` | Hover borders, interactive input borders |
-| Primary | `--primary` | `0.455 0.188 13.697` | Primary CTAs, Send/Stop, active tab underline |
-| Primary Hover | `--sidebar-primary` | `0.645 0.246 16.439` | Primary button hover |
-| Primary Surface | `--primary-surface` | `0.235 0.045 14` | Active chips, diff deletions |
-| Primary Text | `--primary-text` | `0.645 0.246 16.439` | Cherry text on dark surfaces |
-| Text Primary | `--foreground` | `0.987 0.002 197.1` | Headings, active labels, body copy |
-| Text Secondary | `--muted-foreground` | `0.723 0.014 214.4` | Labels, metadata, descriptions |
-| Text Muted | `--text-muted` | `0.56 0.021 213.5` | **Decorative only** — never meaningful text |
-| Ring (Focus) | `--ring` | `0.56 0.021 213.5` | Focus rings and the context ring |
-| Destructive | `--destructive` | `0.704 0.191 22.216` | Failures, validation errors |
+| Background | `--background` | `#FFFFFF` | — |
+| Foreground | `--foreground` | `oklch(0.148 0.004 228.8)` | `19.71:1` |
+| Card | `--card` | `#FFFFFF` | `19.71:1` foreground |
+| Popover | `--popover` | `#FFFFFF` | `19.71:1` foreground |
+| Primary | `--primary` | `#8E132D` | white `9.21:1` |
+| Primary Foreground | `--primary-foreground` | `#FDF2F4` | — |
+| Primary Hover | `--sidebar-primary` | `#A81837` | white `7.37:1` |
+| Secondary / Muted / Accent | `--secondary`, `--muted`, `--accent` | `oklch(0.963 0.002 197.1)` | neutral |
+| Secondary / Accent Foreground | `--secondary-foreground`, `--accent-foreground` | `oklch(0.218 0.008 223.9)` | `15.61:1` |
+| Muted Foreground | `--muted-foreground` | `oklch(0.535 0.02 213)` | `5.13:1` base, `4.61:1` muted, `4.91:1` sidebar |
+| Destructive | `--destructive` | `oklch(0.577 0.245 27.325)` | `4.76:1` |
+| Border | `--border` | `oklch(0.905 0.005 214.3)` | hairline |
+| Input Fill | `--input` | `oklch(0.945 0.003 214)` | `1.17:1` |
+| Border (Strong) | `--input-border` | `oklch(0.55 0.01 214)` | `4.83:1` on card |
+| Ring | `--ring` / `--sidebar-ring` | `oklch(0.45 0.02 214)` | `7.38:1` base, `7.07:1` sidebar |
+| Sidebar | `--sidebar` | `oklch(0.985 0.002 197.1)` | `19.00:1` foreground |
+| Sidebar Foreground | `--sidebar-foreground` | `oklch(0.148 0.004 228.8)` | — |
+| Sidebar Accent | `--sidebar-accent` | `oklch(0.963 0.002 197.1)` | `15.61:1` foreground |
+| Sidebar Border | `--sidebar-border` | `oklch(0.905 0.005 214.3)` | hairline |
+| Primary Surface | `--primary-surface` | `#FDF0F3` | text `8.30:1` |
+| Primary Text | `--primary-text` | `#8E132D` | `9.21:1` on base |
+| Royal Surface | `--royal-surface` | `#EAF1FC` | text `7.68:1` |
+| Royal Border | `--royal-border` | `#93B2E8` | decorative edge |
+| Royal Text | `--royal-text` | `#1C4A8C` | `8.72:1` on base |
+| Text Muted | `--text-muted` | `oklch(0.65 0.015 214)` | `3.22:1` — **decorative only** |
+| Backdrop | `--backdrop` | `#FFFFFF` | opaque canvas colour |
 
-### 2.3 Light Mode
+### 2.3.1 Input fill vs interactive boundary
 
-| Role | Token | OKLCH |
-| :--- | :--- | :--- |
-| Background | `--background` | `1 0 0` |
-| Foreground | `--foreground` | `0.148 0.004 228.8` |
-| Card | `--card` | `1 0 0` |
-| Muted | `--muted` | `0.963 0.002 197.1` |
-| Muted Foreground | `--muted-foreground` | `0.56 0.021 213.5` |
-| Primary | `--primary` | `0.514 0.222 16.935` |
-| Primary Foreground | `--primary-foreground` | `0.969 0.015 12.422` |
-| Border | `--border` | `0.925 0.005 214.3` |
-| Ring | `--ring` | `0.723 0.014 214.4` |
+`--input` and `--input-border` are deliberately two tokens:
+
+* `--input` is the **fill tint**. The generated primitives paint `bg-input/50`,
+  so this value must stay light enough to keep text and placeholders readable.
+  Setting it to a 3:1 boundary would drop the light placeholder to `2.59:1` and
+  the dark one to `4.00:1`.
+* `--input-border` is the **boundary**, mapped to `line-strong`, and carries the
+  `3:1` requirement. Dark `3.85:1`, light `4.83:1`.
 
 ### 2.4 Semantic extensions (defined by this project, not the preset)
 
@@ -74,7 +126,9 @@ The preset ships `--destructive` only. Three semantic families are added so stat
 | Warning | `#2B1E0A` / `#664615` / `#F59E0B` | `#FEF4E5` / `#F7D49C` / `#9A5B06` |
 | Error | `#2D0E14` / `#7F1D1D` / `#F87171` | `#FDECEC` / `#F5B7B7` / `#B42318` |
 
-Diff line colours: addition `#0F2920` / `#34D399`; deletion `--primary-surface` / `--primary-text`; hunk header `--secondary` / `--muted-foreground`.
+Diff line colours, identical in both themes and driven by semantic tokens:
+addition `--success-bg` / `--success-text`; deletion `--primary-surface` /
+`--primary-text`; hunk header `--royal-surface` / `--royal-text`.
 
 ### 2.5 Vocabulary alias
 
@@ -84,21 +138,86 @@ Components from the original build use project names. They resolve to the same v
 | :--- | :--- |
 | `base`, `surface`, `elevated` | `background`, `card`, `muted` |
 | `sidebar` | `sidebar` |
-| `line`, `line-strong` | `border`, `input` |
+| `line`, `line-strong` | `border`, `input-border` |
 | `ink`, `ink-secondary`, `ink-muted` | `foreground`, `muted-foreground`, `text-muted` |
-| `cherry`, `cherry-hover`, `cherry-surface`, `cherry-text` | `primary`, `sidebar-primary`, `primary-surface`, `primary-text` |
-| `royal`, `royal-border`, `royal-text` | `secondary`, `border`, `muted-foreground` |
+| `cherry`, `cherry-hover`, `cherry-surface`, `cherry-text`, `cherry-border` | `primary`, `sidebar-primary`, `primary-surface`, `primary-text`, `primary` |
+| `input` (fill) | `input` — the tint inside generated inputs, not the boundary |
+| `royal`, `royal-border`, `royal-text` | `royal-surface`, `royal-border`, `royal-text` |
 | `emerald-*`, `amber-*`, `crimson-*` | success, warning, error families |
 
 ---
 
+## 2.6 Appearance contract (Dark / Light / System)
+
+Three appearances, one token set, one markup structure. The contract is fixed
+here; the runtime that honours it is implemented in E2 and the selector in E4.
+
+| Appearance | How it resolves | When it applies |
+| :--- | :--- | :--- |
+| **Dark** *(default)* | `.dark` on `<html>` | Always, on a first visit — `apps/web/index.html` ships `class="dark"`, so the first paint is dark **even when the operating system prefers light** |
+| **Light** | no `.dark`; `:root` wins | Only when the operator explicitly selects Light |
+| **System** | follows `prefers-color-scheme` | Only when the operator explicitly selects System |
+
+Rules:
+
+1. **No flash of the wrong theme.** Dark is the markup default, so no script has
+   to run before paint to get the first-visit appearance right.
+2. **`color-scheme` follows the theme.** `:root` declares `light` and `.dark`
+   declares `dark`, so native scrollbars, form controls and the browser canvas
+   match the resolved tokens.
+3. **Both themes define every token.** Nothing inherits a dark-only value; a
+   missing declaration would be a bug, not a fallback. `--radius` is the one
+   theme-independent token and is declared once on `:root`.
+4. **One component tree.** Appearance is expressed only through CSS custom
+   properties, never through conditional markup or a second set of components.
+5. **Solid surfaces only.** No appearance may introduce translucency, blur,
+   gradients or a glow. Borders and elevation do the work.
+6. **The accents do not move.** Both themes keep the same cherry red and the
+   same royal blue; only the neutral ramp and the accessible variants of the
+   surface / text roles differ between them.
+
+### 2.7 Measured contrast outcomes
+
+Measured from the resolved sRGB values with WCAG 2.x relative luminance. Alpha is
+composited in **gamma-encoded sRGB**, which is what the browser does; compositing
+in linear light overstates a translucent edge (the old `oklch(1 0 0 / 15%)` dark
+boundary read `3.46:1` that way and is really `1.58:1`). Every pair below is
+asserted by `apps/web/src/lib/__tests__/theme-tokens.test.ts`.
+
+Resolved at E1, all against the approved brand palette:
+
+| Previously failing pair | Was | Now |
+| :--- | ---: | ---: |
+| Light focus ring / background | `2.44:1` | `7.38:1` |
+| Light interactive boundary / card | `1.25:1` | `4.83:1` |
+| Dark interactive boundary / card | `1.58:1` | `3.85:1` |
+| Light secondary text / sidebar | `4.45:1` | `4.91:1` |
+| Light secondary text / muted | `4.15:1` | `4.61:1` |
+| Light diff hunk header | `4.19:1` | `7.68:1` |
+| Dark primary hover / white text | `3.76:1` | `7.37:1` |
+| Light primary hover / foreground | `4.10:1` | `7.37:1` |
+
+Still open, and **component-level** (E3), not token-level:
+
+| Finding | Measurement | Why it is E3 |
+| :--- | :--- | :--- |
+| Generated primitives paint the focus indicator as `focus-visible:ring-3 ring-ring/30` alongside `outline-none`, so the global `2px` `--ring` outline never renders on them | `--ring` at 30% alpha over its surface = `1.59:1` light / `1.63:1` dark | The fix is in `components/ui/*`, which E3 owns |
+| Generated inputs rest at `border-transparent bg-input/50`, so their resting affordance is the fill tint | fill vs card `1.17:1` light / `1.30:1` dark | Same: the primitives must adopt `border-input-border` |
+| The 390 px viewport gives the fixed 240 px sidebar 61% of the screen, clips the top bar and leaves the Send control outside the viewport | sidebar `240px`, canvas `150px`, Send unreachable | Responsive layout work, owned by E3 |
+
+The token set itself passes every required pair in both themes, including body
+and secondary text on background, card, muted and sidebar, popover text, primary
+and hover button text, secondary and accent buttons, the royal badges and
+indicators, the success / warning / error families, diff additions, deletions and
+hunk headers, focus rings and interactive boundaries.
+
 ## 3. Typography
 
 Only **two** font families are permitted:
-* **UI / Sans:** `'Public Sans Variable', ui-sans-serif, system-ui, sans-serif`
+* **UI / Sans:** `'Inter', ui-sans-serif, system-ui, sans-serif`
 * **Code / Telemetry / Mono:** `'JetBrains Mono', ui-monospace, SFMono-Regular, monospace`
 
-Both are bundled locally via `@fontsource` and imported in `apps/web/src/main.tsx`, so Vite serves the assets from the same origin and the CSP can stay `default-src 'self'`.
+Both are bundled locally via `@fontsource` and imported in `apps/web/src/main.tsx` at the weights the type scale uses (Inter 400 / 500 / 600, JetBrains Mono 400 / 600), so Vite serves the assets from the same origin and the CSP can stay `default-src 'self'`. No external font host is requested.
 
 ### Label case rule
 **Labels are sentence case.** `Section label`, not `SECTION LABEL`. Uppercase with wide tracking reads as a template and costs legibility at `10.5px`; hierarchy comes from size and colour instead. Letter spacing stays `0` for anything below `18px`.
@@ -169,8 +288,8 @@ Default uses the component surface. Hover uses `--muted` on interactive children
 * **Quiet text button:** no border, no fill — `text-muted-foreground`, hover `bg-muted`. Used for preferences that are not guard states (mode, provider).
 
 ### 5.2 Inputs
-* **Text / Password:** `bg-background text-foreground placeholder:text-muted-foreground` with a `1px --input` border, `rounded-md`. Hover `border-foreground`. Focus `border-ring ring-2 ring-ring`. Disabled `bg-sidebar text-muted-foreground`. Error: `border-destructive` + `11px` helper text below.
-* **Floating Composer Container:** `bg-card border --input rounded-xl`. `focus-within` switches the border to the ring colour. While streaming, the submit button becomes a solid square Stop icon.
+* **Text / Password:** `bg-background text-foreground placeholder:text-muted-foreground` with a `1px --input-border` border, `rounded-md`. Hover `border-foreground`. Focus `border-ring ring-2 ring-ring`. Disabled `bg-sidebar text-muted-foreground`. Error: `border-destructive` + `11px` helper text below.
+* **Floating Composer Container:** `bg-card border --input-border rounded-xl`. `focus-within` switches the border to the ring colour. While streaming, the submit button becomes a solid square Stop icon.
 
 ### 5.3 Cards (Tool Execution, Diff, Telemetry)
 * Default: `bg-card border --border rounded-lg overflow-hidden`
@@ -229,7 +348,8 @@ Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 
 ## 7. Accessibility
 
-* **Contrast (WCAG AA minimum):** `4.5:1` for body and UI text, `3:1` for large text, icons, interactive borders and focus rings. Verified numerically, not by eye. `--text-muted` is decorative only and is never used for text that carries information.
+* **Contrast (WCAG AA minimum):** `4.5:1` for body and UI text, `3:1` for large text, icons, interactive borders and focus rings. Verified numerically, not by eye: every token pair in §2.7 is asserted by `apps/web/src/lib/__tests__/theme-tokens.test.ts`, which resolves the declared OKLCH/HEX values and composites alpha in sRGB the way the browser does. `--text-muted` is decorative only and is never used for text that carries information.
+* **Token-level vs component-level.** The token contract is verified. A component that renders a token below its threshold is a component defect, tracked in E3 — the two must not be conflated when reporting accessibility.
 * **Focus Rings:** always visible, `2px` with a `2px` offset, `--ring` colour. Never `outline: none` without a replacement.
 * **Keyboard Navigation:** `Tab` moves Top Bar → Sidebar → Sub-Header → Feed → Composer. `Enter` submits the composer; `Shift+Enter` inserts a newline. `Escape` closes any modal or drawer and restores focus to its trigger. `Ctrl+K` focuses session search.
 * **Screen Readers & Semantics:** native `<button>`, `<details>/<summary>`, `<aside>` and `<main>`. Streaming output uses `aria-live="polite"`; error toasts use `role="alert"`. Only **one** element announces a given failure.

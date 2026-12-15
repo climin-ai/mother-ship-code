@@ -1526,3 +1526,327 @@ are the production modules.
 * R1 and R3 behaviour is unchanged and still covered by §24.
 * D2.1 restrictions, the six-tool architecture, the D5 shipping behaviour, the
   D5 migration and Phase C are untouched.
+
+---
+
+## 26. E1 — theme foundation and appearance contract (15 Dec 2026)
+
+### Pre-implementation audit
+
+* Both themes define the **complete** shadcn set (26 tokens), the project
+  extensions (14 tokens) and a per-theme `color-scheme`. The only theme-specific
+  omission is `--radius`, which is theme-independent and correctly declared once
+  on `:root`. Nothing inherits a dark-only value.
+* One project alias was **broken**: `cherry-border` was used by the D5-R22 error
+  strip (`border-cherry-border`) but never mapped, so that border silently
+  rendered nothing. It is now mapped to `--primary`, matching the rest of the
+  cherry family, and documented in `DESIGN.md` §2.5.
+* `apps/web/index.html` ships `class="dark"` and contains no
+  `prefers-color-scheme`, so **dark is the first-visit default even when the
+  operating system prefers light**, and no script runs before paint.
+* Fonts are bundled locally (`@fontsource-variable/public-sans`,
+  `@fontsource/jetbrains-mono`) and resolved as `"Public Sans Variable",
+  ui-sans-serif, …` in the browser. Inter is an installed package but is not the
+  UI font (see discrepancies).
+* All surfaces stay opaque: no `backdrop-blur`, no alpha in `--background`,
+  `--card`, `--popover`, `--sidebar` or `--muted`, verified both in source and in
+  the computed styles.
+
+### Source-of-truth discrepancies (awaiting an explicit decision)
+
+1. **Accent palette.** `PRD.md` §103–107 specifies Cherry Royal Dark Red
+   (`#8e132d`) and Royal Dark Blue (`#15233d` / `#254173` / `#7ba7f0`). The
+   shipped `DESIGN.md` §2 and `index.css` use the shadcn `ui-sdk-luma` preset — a
+   neutral OKLCH ramp, one red accent, and `royal*` aliases mapped to neutral
+   tokens. **Corrected in §27:** this entry originally claimed `DESIGN.md`
+   outranks `PRD.md` for design tokens. That is wrong — the hierarchy is
+   `PRD.md` > `DESIGN.md` > `ARCHITECTURE.md` > `docs/DATABASE.md` >
+   `docs/API.md`, and the operator has since approved restoring the PRD palette.
+   The audit was right to stop and ask; the stated priority was not.
+2. **UI font.** `AGENTS.md` says `Inter`; `DESIGN.md` §3 and the shipped code use
+   `Public Sans Variable` (Inter is installed but unused). Swapping the UI font
+   changes the typography of every screen, so it was left alone.
+
+A third conflict was found and **not** resolved silently: four measured contrast
+findings require changing token values that `DESIGN.md` documents verbatim.
+Per `AGENTS.md` §3 they are reported in `DESIGN.md` §2.7 and below, and the
+affected values are untouched pending a decision.
+
+### Changes
+
+| File | Change |
+| :--- | :--- |
+| `apps/web/src/index.css` | Added the missing `--color-cherry-border` mapping. No colour value was changed |
+| `DESIGN.md` §2.3 | Completed the light token table from 9 rows to the full 30, with measured contrast per pairing |
+| `DESIGN.md` §2.6 | New: the Dark / Light / System appearance contract |
+| `DESIGN.md` §2.7 | New: the measured contrast gaps that need an approved value |
+| `apps/web/src/lib/__tests__/theme-tokens.test.ts` | New: 8 tests pinning the contract for E2/E3 |
+
+### Measured contrast
+
+Computed from the resolved sRGB values (OKLCH → linear sRGB, WCAG 2.x relative
+luminance), with alpha composited over the actual background. Screenshots in
+`/tmp/opencode/e1/*.png` (not committed).
+
+| Pairing | Light | Dark | Required |
+| :--- | ---: | ---: | ---: |
+| Body text on background | `19.71:1` | `19.00:1` | 4.5 |
+| Secondary text on background | `4.61:1` | `8.07:1` | 4.5 |
+| Secondary text on card | `4.61:1` | `7.11:1` | 4.5 |
+| Popover text | `19.71:1` | `16.74:1` | 4.5 |
+| Primary button text | `5.51:1` (token) / `6.06:1` (white) | `7.20:1` / `7.92:1` | 4.5 |
+| Primary hover text (white on `--sidebar-primary`) | `4.51:1` | **`3.76:1`** | 4.5 |
+| Secondary and accent button text | `16.11:1` / `15.61:1` | `14.26:1` / `14.25:1` | 4.5 |
+| Sidebar text | `19.00:1` | `17.09:1` | 4.5 |
+| Secondary text on sidebar | **`4.45:1`** | `7.26:1` | 4.5 |
+| Success / warning / error text | `5.60` / `4.98` / `5.76` | `8.04` / `7.56` / `6.41` | 4.5 |
+| Diff addition / deletion text | `5.60:1` / `7.08:1` | `8.04:1` / `4.50:1` | 4.5 |
+| Focus ring token on background | **`2.44:1`** | `4.27:1` | 3.0 |
+| Interactive border (`--input`) on card | **`1.25:1`** | `3.46:1` | 3.0 |
+| Focus ring as the primitives paint it (30% alpha) | **`1.22:1`** | **`1.98:1`** | 3.0 |
+| Decorative `--text-muted` (informational) | `3.22:1` | `4.27:1` | — |
+
+### Browser verification
+
+Real Chromium through the connected browser, against the real dev stack
+(`apps/server` on port 3200, Vite on 5174, isolated DATA_DIR/WORKSPACES_DIR, a
+seeded fixture repository with uncommitted changes). The user's own stack on
+3000/5173 was left untouched.
+
+| Check | Dark | Light |
+| :--- | :--- | :--- |
+| First visit renders dark | `class="dark"`, `color-scheme: dark` | — (unchanged by the OS preference) |
+| Theme switched by toggling the root class | — | `color-scheme: light`, all tokens resolve |
+| Login screen | solid canvas, dark card, cherry primary, ring visible | white canvas, hairline card, cherry primary |
+| Workspace shell, sidebar, composer | correct surfaces, semantic colours | correct |
+| Chat messages, tool cards | correct | correct |
+| Diff viewer | additions/deletions resolve | correct |
+| Context drawer | "Total Cost: unavailable" (D6) | correct |
+| VPS Files drawer | correct | correct |
+| Provider & Model dialog | opaque black backdrop, no blur | opaque white backdrop, no blur |
+| Focus indicator | `--ring` at 30% alpha (see §2.7) | same |
+| Console | no errors or warnings | no errors or warnings |
+
+At a 390 px viewport the layout does not reflow (the 240 px sidebar stays fixed
+and the canvas is pushed out). That is a pre-existing responsive gap, documented
+for E3 rather than fixed here.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/web test` | **62 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **317 server + 62 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 31 completed, 16 pending, `next_slice` = **E1** |
+
+### Why E1 is not ticked in PLAN.md
+
+E1's acceptance includes the §7 focus-ring and boundary rules, and four token
+pairs are below them. The corrections are one-line value changes, but each value
+is documented verbatim in `DESIGN.md`, and `AGENTS.md` §3 forbids overriding a
+source-of-truth value without an explicit decision. The checkbox stays
+unchecked and the parser stays at **31 completed / next_slice E1** until the
+values are approved; the theme definitions, the contract and the tests are in
+place.
+
+### Deferred observations (E2 / E3 / E4)
+
+* **E2** — no runtime exists yet: no `localStorage` preference, no pre-paint
+  bootstrap, no OS listener. `index.html` and `main.tsx` are untouched.
+* **E3** — the primitives paint the focus ring at 30% alpha and suppress the
+  global outline (`outline-none` + `focus-visible:ring-ring/30`); the "assistant"
+  role label in the raw message log is cherry where a text role would do; the
+  light backdrop is the canvas colour, so dialogs separate only by border and
+  shadow; the 390 px layout does not reflow.
+* **E4** — no appearance selector exists.
+
+---
+
+## 27. E1 — approved brand restoration and token accessibility (15 Dec 2026)
+
+### Approved decisions
+
+1. **Source-of-truth priority is `PRD.md` > `DESIGN.md` > `ARCHITECTURE.md` >
+   `docs/DATABASE.md` > `docs/API.md`.** The claim in §26 that `DESIGN.md` ranks
+   above `PRD.md` was inaccurate and is corrected there.
+2. **The shadcn `ui-sdk-luma` foundation stays** — component architecture,
+   Tailwind 4 integration, custom properties, alias architecture, radius and
+   spacing, layout and interaction patterns. No regeneration, no second preset.
+3. **PRD Cherry Royal Dark Red is restored** — `#8E132D` primary, `#A81837`
+   hover, `#E85A76` accent text.
+4. **PRD Royal Dark Blue is restored as a dedicated semantic accent** —
+   `#15233D` surface, `#254173` border, `#7BA7F0` text, for tool badges,
+   permission indicators, `/next` and plan indicators. Chrome stays neutral.
+5. **Typography is restored** — Inter for UI, JetBrains Mono for code, both
+   local.
+6. **Targeted accessibility variants are approved** for roles a brand colour
+   cannot serve.
+
+### Root causes and corrections
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R1 | The theme shipped the preset's neutral ramp with a single red accent; `royal*` aliases resolved to `secondary`/`border`/`muted-foreground`, so the PRD identity was absent | Surfaces moved to the PRD charcoal values, cherry restored as primary, and `--royal-surface` / `--royal-border` / `--royal-text` added as dedicated tokens with the aliases remapped |
+| R2 | Four token pairs were below their thresholds, and the light ring/boundary were preset greys | Ring, boundary and muted-foreground re-derived from measurement in both themes; the brand reds turned out to pass in both themes unchanged |
+| R2a | The earlier audit reported the dark boundary at `3.46:1`, the reviewer at `1.59:1` | The audit composited alpha in **linear light**; CSS composites in **sRGB**. Recomputing in sRGB reproduces `1.58:1`. The helper now composites in sRGB and a test pins the reference pair |
+| R2b | `--input` is both the boundary role and the `bg-input/50` fill used by the generated primitives | Split into `--input` (fill tint) and `--input-border` (boundary, mapped to `line-strong`). Setting the boundary value on the fill would drop the placeholder to `2.59:1` light / `4.00:1` dark — measured, not assumed |
+| R3 | `--font-sans` was `'Public Sans Variable'` and the entry imported it, while `PRD.md`/`AGENTS.md`/`DESIGN.md` specify Inter | `main.tsx` imports Inter 400/500/600 and JetBrains Mono 400/600 from `@fontsource`; `--font-sans` is `'Inter'`. No package, lockfile or CSP change |
+| R4 | No automated contrast guard existed, so a token could regress silently | `apps/web/src/lib/theme-contrast.ts` (OKLCH/HEX → sRGB, sRGB compositing, WCAG luminance) plus the assertions in `theme-tokens.test.ts` |
+| R5 | `DESIGN.md` described preset values as verbatim, used single-accent wording that contradicted PRD, and carried an active gap list that no longer applied | §1–§3 and §7 rewritten; §2.7 now records resolved outcomes and keeps only genuine component-level gaps |
+| R6 | `@theme inline` mapped `--color-line-strong` but not `--color-input-border`, so the `border-input-border` utility that §2.7/§5.2 tell E3 to adopt would not be generated at all | Added `--color-input-border: var(--input-border)` beside `--color-input`; `line-strong` still maps to the same token. A test asserts the mapping, and removing it fails that test |
+| R7 | §2.4 still specified the diff lines as literal `#0F2920`/`#34D399` for additions and `--secondary`/`--muted-foreground` for hunk headers, contradicting §2.1, §2.2, §2.7, `DiffViewerCard.tsx` and the contrast matrix | §2.4 now specifies `--success-bg`/`--success-text` for additions, `--primary-surface`/`--primary-text` for deletions and `--royal-surface`/`--royal-text` for hunk headers, identical in both themes |
+
+### Final token mappings
+
+| Role | Dark | Light |
+| :--- | :--- | :--- |
+| `--background` | `#0A0B0D` | `#FFFFFF` |
+| `--sidebar` | `#111215` | `oklch(0.985 0.002 197.1)` |
+| `--card` / `--popover` | `#16181D` | `#FFFFFF` |
+| `--muted` / `--accent` / `--secondary` | `#1C1F26` | `oklch(0.963 0.002 197.1)` |
+| `--border` | `#23262E` | `oklch(0.905 0.005 214.3)` |
+| `--input` (fill) | `#2A2E36` | `oklch(0.945 0.003 214)` |
+| `--input-border` | `oklch(0.56 0.021 213.5)` | `oklch(0.55 0.01 214)` |
+| `--ring` / `--sidebar-ring` | `#8B939D` | `oklch(0.45 0.02 214)` |
+| `--foreground` | `#F2F4F7` | `oklch(0.148 0.004 228.8)` |
+| `--muted-foreground` | `#A3AAB4` | `oklch(0.535 0.02 213)` |
+| `--primary` / `--sidebar-primary` | `#8E132D` / `#A81837` | `#8E132D` / `#A81837` |
+| `--primary-surface` / `--primary-text` | `#2B1219` / `#E85A76` | `#FDF0F3` / `#8E132D` |
+| `--royal-surface` / `--royal-border` / `--royal-text` | `#15233D` / `#254173` / `#7BA7F0` | `#EAF1FC` / `#93B2E8` / `#1C4A8C` |
+
+### Before and after, measured
+
+| Pair | Before | After | Minimum |
+| :--- | ---: | ---: | ---: |
+| Light focus ring / background | `2.44:1` | `7.38:1` | 3 |
+| Light focus ring / sidebar | `2.34:1` | `7.07:1` | 3 |
+| Light interactive boundary / card | `1.25:1` | `4.83:1` | 3 |
+| Dark interactive boundary / card | `1.58:1` | `3.85:1` | 3 |
+| Dark interactive boundary / background | `1.48:1` | `4.27:1` | 3 |
+| Light secondary text / sidebar | `4.45:1` | `4.91:1` | 4.5 |
+| Light secondary text / muted | `4.15:1` | `4.61:1` | 4.5 |
+| Light diff hunk header | `4.19:1` | `7.68:1` | 4.5 |
+| Dark primary hover / white text | `3.76:1` | `7.37:1` | 4.5 |
+| Light primary hover / foreground | `4.10:1` | `7.37:1` | 4.5 |
+| White on cherry primary (both themes) | `6.06:1` | `9.21:1` | 4.5 |
+| Royal text on royal surface | `4.10:1` (neutral) | `6.44:1` dark / `7.68:1` light | 4.5 |
+| Body text on background | `19.71 / 19.00` | `19.71 / 17.87` | 4.5 |
+| Secondary text on card | `4.61 / 7.11` | `5.13 / 7.58` | 4.5 |
+| Success / warning / error | unchanged | `5.60 / 4.98 / 5.76` light, `8.04 / 7.56 / 6.41` dark | 4.5 |
+
+Calculation method: the declared OKLCH or HEX value is converted to sRGB, alpha is
+composited over the actual background **in sRGB**, WCAG relative luminance is
+computed from that, and the ratio is `(L1 + 0.05) / (L2 + 0.05)`. Validated
+against the reference pairs `#000`/`#fff` = `21.00:1` and identical colours =
+`1.00:1`, and against the known translucent case `oklch(1 0 0 / 15%)` over
+`#16181D` = `1.58:1`.
+
+### Automated tests
+
+`apps/web/src/lib/__tests__/theme-tokens.test.ts`:
+
+1. Both themes declare all 27 shadcn tokens and all 16 project tokens.
+2. Every declared colour token resolves (radius and shadows excluded).
+3. Every `--color-*` alias resolves in both themes.
+4. Royal maps to dedicated tokens and the dark values are real hex brand values.
+5. `line-strong` **and** `input-border` map to `--input-border`, and the boundary
+   is a different token from the fill.
+6. `cherry-border` still maps to `--primary`.
+7. The cherry identity is `#8E132D` / `#A81837` / `#E85A76`.
+8. Neutral `secondary`/`muted`/`accent`/`card`/`background` stay within 0.06
+   channel spread, which excludes a royal surface (0.16).
+9. `color-scheme` is declared per theme; dark is the markup default and no
+   `prefers-color-scheme` appears in the markup.
+10. Surfaces are opaque and no `backdrop-blur` exists.
+11. Inter and JetBrains Mono are declared and imported from `@fontsource`, with
+    no external font origin.
+12. **59** token-level contrast pairs across both themes (30 light, 29 dark —
+    counted from `CONTRAST_MATRIX` itself), including text on
+    background/card/muted/sidebar, popover text, primary and hover buttons,
+    secondary and accent buttons, cherry and royal roles, the semantic families,
+    all three diff line kinds, focus rings and interactive boundaries.
+13. Placeholder text stays >= `4.5:1` on the composited `bg-input/50` fill.
+14. Unsupported colour formats return `null` instead of passing.
+
+### Mutation evidence
+
+Each mutation was applied to `index.css`, the suite was run, and the file was
+restored (verified by grep).
+
+| Mutation | Result |
+| :--- | :--- |
+| Light ring reverted to `oklch(0.723 0.014 214.4)` | 4 failures — `light ring on background = 2.442:1, needs 3:1` |
+| Dark boundary reverted to `oklch(1 0 0 / 15%)` | 2 failures — `dark input-border on card = 1.576:1, needs 3:1` |
+| Light muted foreground set to the rejected `oklch(0.545 0.02 213)` | 1 failure — `light muted-foreground on muted = 4.417:1, needs 4.5:1` |
+| `--royal-text` removed from the dark theme | 4 failures — missing token, unresolved alias, empty value, undeclared contrast token |
+| `--color-royal` remapped to `--secondary` | 1 failure — `expected '--secondary' to be '--royal-surface'` |
+| `--font-sans` reverted to `'Public Sans Variable'` | 1 failure — typography contract |
+| `--color-input-border` removed from `@theme inline` | 1 failure — `expected undefined to be '--input-border'` |
+
+### Browser verification
+
+Real Chromium against an isolated stack (server `:3200`, Vite `:5174`, separate
+`DATA_DIR`/`WORKSPACES_DIR`, seeded fixture repository). The operator's stack on
+`:5173` was left untouched. Themes were switched by toggling the root class only;
+no E2 code exists.
+
+| Check | Result |
+| :--- | :--- |
+| Font resolution | `getComputedStyle(body).fontFamily` = `Inter, ui-sans-serif, …`; `document.fonts.check('12px "Inter"')` and `('12px "JetBrains Mono"')` both `true`; no external font request in the console |
+| Dark default | `class="dark"`, `color-scheme: dark`, body `rgb(10, 11, 13)` |
+| Light | `color-scheme: light`, body `rgb(255, 255, 255)` |
+| Cherry identity | primary button `rgb(142, 19, 45)`; light primary hover `#A81837` |
+| Royal accent | tool badge and diff hunk header `rgb(21, 35, 61)` / `rgb(123, 167, 240)` dark, `rgb(234, 241, 252)` / `rgb(28, 74, 140)` light |
+| Neutral chrome | sidebar, cards, composer and secondary surfaces stay charcoal/white; blue appears only on badges, the permission pill, `/next`, hunk headers and the reasoning-effort selection |
+| Dialog | light `rgb(255,255,255)` on an opaque white backdrop, `backdropFilter: none`, no blur |
+| Composer | white in light, border `oklch(0.535 0.02 213)` — the new muted foreground |
+| Focus indicator | measured `outline: none/2px/oklch(0.45 0.02 214)` with the painted ring at `oklab(0.45 … / 0.3)`; the 30% alpha composites to `1.59:1` light / `1.63:1` dark — the recorded E3 defect, not a token failure |
+| Console | 0 errors, 0 warnings across both themes |
+| 390 px viewport | sidebar `240px`, canvas `150px`, no page-level horizontal scroll, Send button outside the viewport — the E3 defect, measured |
+| Typography regressions | none observed; no clipping in the top bar, sidebar, composer, cards or drawers at 1280×800 and 1880×899 |
+
+Screenshots (outside the repository): `/tmp/opencode/e1/v2-login-dark.png`,
+`v2-login-light.png`, `v2-workspace-dark.png`, `v2-workspace-light.png`,
+`v2-drawer-light.png`, `v2-dialog-light.png`, `v2-mobile-dark.png`,
+`v2-mobile-light.png`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/web test` | **131 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **317 server + 131 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 32 completed, 15 pending, `next_slice` = E2 |
+
+### Remaining work
+
+* **E2** — no runtime yet: no stored preference, no pre-paint bootstrap, no OS
+  listener. `index.html` is unchanged.
+* **E3** — the component-level findings in `DESIGN.md` §2.7 (30% focus ring,
+  transparent input border) and the mobile layout, whose acceptance criteria are
+  now written into `PLAN.md` E3.
+* **E4** — no appearance selector.
+
+### Limitations
+
+* Token-level accessibility is verified numerically. **This is not a claim of
+  application-wide WCAG compliance**: component-level failures remain and are
+  recorded.
+* The browser run used Chromium at 1280×800 and 1880×899 plus a 390 px viewport.
+  Other engines were not exercised.
+* `--input` and `--input-border` intentionally differ; until the primitives adopt
+  the boundary token, the generated inputs' resting affordance stays below `3:1`.
+* The royal border is a decorative badge edge (`1.89:1` light), not an
+  interactive boundary.

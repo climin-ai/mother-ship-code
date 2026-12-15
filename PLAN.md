@@ -201,7 +201,7 @@
 
 *Goal: Dark, Light and System appearance from the existing `DESIGN.md` tokens. No new palettes before submission.*
 
-- [ ] **E1 Finalize the existing Mothership light and dark themes**
+- [x] **E1 Finalize the existing Mothership light and dark themes**
   * Priority: High
   * Build: Dark stays the first-visit default, Light is explicit, System follows the operating system. Preserve cherry royal dark red, royal dark blue, the semantic status colours, Inter and JetBrains Mono, solid surfaces and the focus-ring rules. Additional presets stay deferred.
   * Files: `apps/web/src/index.css`, `DESIGN.md`
@@ -216,8 +216,35 @@
 - [ ] **E3 Apply appearance tokens across every interface**
   * Priority: High
   * Build: Cover authentication, sidebar, composer, chat messages, markdown, code blocks, diff viewer, tool cards, drawers, dialogs, notifications and mobile layouts. Remove dark-only hardcoding that conflicts with the approved tokens.
+  * Component accessibility:
+    * Replace the insufficient 30% opacity focus indicators with accessible visible focus styles.
+    * Preserve the required focus-ring thickness and offset.
+    * Correct translucent or insufficient input boundaries.
+    * Audit component-level colour opacity and hardcoded colours.
+    * Verify hover, focus, disabled, loading and error states.
+    * Correct semantic colour misuse.
+    * Verify dialog and drawer separation in Light mode.
+  * Mobile and responsive layout:
+    * Verify representative viewport widths of 320, 375, 390, 430, 768, 1024 and 1440 CSS pixels.
+    * The workspace canvas must remain usable at narrow widths.
+    * The desktop sidebar must not permanently consume the mobile viewport or push the canvas off-screen.
+    * Provide an appropriate collapsible or off-canvas sidebar on narrow screens using existing UI primitives.
+    * Preserve desktop sidebar behaviour where space permits.
+    * Keep navigation and workspace switching accessible.
+    * Keep the composer and Send/Stop controls reachable.
+    * Preserve access to model, mode and permission controls.
+    * Prevent unintended page-level horizontal scrolling.
+    * Allow contained horizontal scrolling for code blocks, terminal output and wide diffs.
+    * Keep the top bar usable without clipped essential controls.
+    * Keep drawers and dialogs within the available viewport.
+    * Ensure modal content remains scrollable and dismissible.
+    * Account for mobile viewport height, safe areas and the on-screen keyboard.
+    * Preserve keyboard accessibility, logical focus behaviour and visible focus indicators.
+    * Maintain accessible touch targets.
+    * Verify both Light and Dark themes.
+    * Verify no desktop layout regressions.
   * Files: `apps/web/src/components/`, `apps/web/src/pages/`
-  * **Verify:** `pnpm -r typecheck`
+  * **Verify:** `pnpm -r typecheck` plus browser-based responsive and accessibility acceptance checks at the viewport widths above.
 
 - [ ] **E4 Add appearance controls to Settings**
   * Priority: High

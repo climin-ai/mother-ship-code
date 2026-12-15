@@ -6,13 +6,20 @@
 @import 'shadcn/tailwind.css';
 
 /**
- * DESIGN.md §2 — shadcn preset `ui-sdk-luma` (b51GFh7y6).
+ * DESIGN.md §2 — the Mothership theme on the shadcn `ui-sdk-luma` foundation.
  *
- * The neutral ramp, the single red accent and the radius scale are the preset's
- * OKLCH values verbatim. The project keeps its own semantic aliases
- * (`base`, `surface`, `ink`, `cherry`, …) so existing components did not need a
- * class rename during the migration; both vocabularies resolve to the same
- * variables.
+ * PRD.md §5 owns the brand identity and outranks DESIGN.md: matte charcoal
+ * surfaces, Cherry Royal Dark Red as the primary accent and Royal Dark Blue as
+ * the restrained secondary accent for tool badges, permissions and `/next`.
+ * The preset still supplies the structure — the shadcn variable vocabulary, the
+ * radius scale and the neutral `secondary`/`muted`/`accent` surfaces — so every
+ * generated component resolves unchanged. Where a brand colour cannot meet a
+ * contrast threshold, an accessible variant is used for that role only; the
+ * brand value stays documented in DESIGN.md §2.
+ *
+ * The project keeps its own semantic aliases (`base`, `surface`, `ink`,
+ * `cherry`, `royal`, …) so existing components did not need a class rename; both
+ * vocabularies resolve to the same variables.
  *
  * Dark is the default theme: `.dark` on <html> selects it.
  */
@@ -37,6 +44,9 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
+  /* E1-R1: `border-input-border` is the utility the primitives must adopt in
+     E3; without this mapping Tailwind 4 generates no class for it. */
+  --color-input-border: var(--input-border);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -52,7 +62,8 @@
   --color-surface: var(--card);
   --color-elevated: var(--muted);
   --color-line: var(--border);
-  --color-line-strong: var(--input);
+  /* D6-R2a/E1: the boundary token, distinct from the input fill below. */
+  --color-line-strong: var(--input-border);
   --color-ink: var(--foreground);
   --color-ink-secondary: var(--muted-foreground);
   --color-ink-muted: var(--text-muted);
@@ -60,9 +71,14 @@
   --color-cherry-hover: var(--sidebar-primary);
   --color-cherry-surface: var(--primary-surface);
   --color-cherry-text: var(--primary-text);
-  --color-royal: var(--secondary);
-  --color-royal-border: var(--border);
-  --color-royal-text: var(--muted-foreground);
+  /* D5-R22 used this alias for the error strip's top rule; it was never mapped,
+     so the border silently rendered nothing. It resolves to the accent, matching
+     the rest of the cherry family. */
+  --color-cherry-border: var(--primary);
+  /* PRD §5: Royal Dark Blue is a dedicated semantic accent, not a neutral. */
+  --color-royal: var(--royal-surface);
+  --color-royal-border: var(--royal-border);
+  --color-royal-text: var(--royal-text);
   --color-emerald-bg: var(--success-bg);
   --color-emerald-border: var(--success-border);
   --color-emerald-text: var(--success-text);
@@ -86,7 +102,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 
   /* Type scale (DESIGN.md §3) */
-  --font-sans: 'Public Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   --text-page-title: 1.25rem;
@@ -137,42 +153,53 @@
 
 /* ── Light ─────────────────────────────────────────────────────────────────── */
 :root {
-  --background: oklch(1 0 0);
+  --background: #ffffff;
   --foreground: oklch(0.148 0.004 228.8);
-  --card: oklch(1 0 0);
+  --card: #ffffff;
   --card-foreground: oklch(0.148 0.004 228.8);
-  --popover: oklch(1 0 0);
+  --popover: #ffffff;
   --popover-foreground: oklch(0.148 0.004 228.8);
-  --primary: oklch(0.514 0.222 16.935);
-  --primary-foreground: oklch(0.969 0.015 12.422);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
+  /* PRD brand red. White on it is 9.21:1, so the same brand value serves both
+     themes; only the hover differs from the dark theme's secondary ramp. */
+  --primary: #8e132d;
+  --primary-foreground: #fdf2f4;
+  --secondary: oklch(0.963 0.002 197.1);
+  --secondary-foreground: oklch(0.218 0.008 223.9);
   --muted: oklch(0.963 0.002 197.1);
-  --muted-foreground: oklch(0.56 0.021 213.5);
+  --muted-foreground: oklch(0.535 0.02 213);
   --accent: oklch(0.963 0.002 197.1);
   --accent-foreground: oklch(0.218 0.008 223.9);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.925 0.005 214.3);
-  --input: oklch(0.925 0.005 214.3);
-  --ring: oklch(0.723 0.014 214.4);
+  --border: oklch(0.905 0.005 214.3);
+  /* Fill tint for the generated inputs (`bg-input/50`). Kept subtle so the
+     placeholder stays legible; the boundary role lives in --input-border. */
+  --input: oklch(0.945 0.003 214);
+  --input-border: oklch(0.55 0.01 214);
+  --ring: oklch(0.45 0.02 214);
   --radius: 0.625rem;
 
-  --sidebar: oklch(0.987 0.002 197.1);
+  --sidebar: oklch(0.985 0.002 197.1);
   --sidebar-foreground: oklch(0.148 0.004 228.8);
-  --sidebar-primary: oklch(0.586 0.253 17.585);
-  --sidebar-primary-foreground: oklch(0.969 0.015 12.422);
+  --sidebar-primary: #a81837;
+  --sidebar-primary-foreground: #fdf2f4;
   --sidebar-accent: oklch(0.963 0.002 197.1);
   --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
-  --sidebar-border: oklch(0.925 0.005 214.3);
-  --sidebar-ring: oklch(0.723 0.014 214.4);
+  --sidebar-border: oklch(0.905 0.005 214.3);
+  --sidebar-ring: oklch(0.45 0.02 214);
 
-  /* Derived: the preset has no "active chip" or "decorative" role */
-  --primary-surface: oklch(0.965 0.02 12);
-  --primary-text: oklch(0.455 0.188 13.697);
+  /* Cherry: the brand red as a surface, a text role and a border. */
+  --primary-surface: #fdf0f3;
+  --primary-text: #8e132d;
+
+  /* Royal Dark Blue: accessible light equivalents of the PRD dark values. */
+  --royal-surface: #eaf1fc;
+  --royal-border: #93b2e8;
+  --royal-text: #1c4a8c;
+
   --text-muted: oklch(0.65 0.015 214);
-  --backdrop: oklch(1 0 0);
+  --backdrop: #ffffff;
 
-  /* Semantic extensions: the preset defines destructive only */
+  /* Semantic extensions: the preset defines destructive only. */
   --success-bg: #e6f6f0;
   --success-border: #a7e3ce;
   --success-text: #0f6e4e;
@@ -189,40 +216,48 @@
   color-scheme: light;
 }
 
-/* ── Dark (default) ────────────────────────────────────────────────────────── */
+/* ── Dark (default) ───────────────────────────────────────────────────────── */
 .dark {
-  --background: oklch(0.148 0.004 228.8);
-  --foreground: oklch(0.987 0.002 197.1);
-  --card: oklch(0.218 0.008 223.9);
-  --card-foreground: oklch(0.987 0.002 197.1);
-  --popover: oklch(0.218 0.008 223.9);
-  --popover-foreground: oklch(0.987 0.002 197.1);
-  --primary: oklch(0.455 0.188 13.697);
-  --primary-foreground: oklch(0.969 0.015 12.422);
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.275 0.011 216.9);
-  --muted-foreground: oklch(0.723 0.014 214.4);
-  --accent: oklch(0.275 0.011 216.9);
-  --accent-foreground: oklch(0.987 0.002 197.1);
+  /* PRD §5: matte charcoal base, sidebar and two elevated surfaces. */
+  --background: #0a0b0d;
+  --foreground: #f2f4f7;
+  --card: #16181d;
+  --card-foreground: #f2f4f7;
+  --popover: #16181d;
+  --popover-foreground: #f2f4f7;
+  --primary: #8e132d;
+  --primary-foreground: #fdf2f4;
+  --secondary: #1c1f26;
+  --secondary-foreground: #f2f4f7;
+  --muted: #1c1f26;
+  --muted-foreground: #a3aab4;
+  --accent: #1c1f26;
+  --accent-foreground: #f2f4f7;
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.56 0.021 213.5);
+  --border: #23262e;
+  /* Fill tint for `bg-input/50`; the boundary role is --input-border. */
+  --input: #2a2e36;
+  --input-border: oklch(0.56 0.021 213.5);
+  --ring: #8b939d;
 
-  --sidebar: oklch(0.21 0.006 285.885);
-  --sidebar-foreground: oklch(0.987 0.002 197.1);
-  --sidebar-primary: oklch(0.645 0.246 16.439);
-  --sidebar-primary-foreground: oklch(0.969 0.015 12.422);
-  --sidebar-accent: oklch(0.275 0.011 216.9);
-  --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.56 0.021 213.5);
+  --sidebar: #111215;
+  --sidebar-foreground: #f2f4f7;
+  --sidebar-primary: #a81837;
+  --sidebar-primary-foreground: #fdf2f4;
+  --sidebar-accent: #1c1f26;
+  --sidebar-accent-foreground: #f2f4f7;
+  --sidebar-border: #23262e;
+  --sidebar-ring: #8b939d;
 
-  --primary-surface: oklch(0.235 0.045 14);
-  --primary-text: oklch(0.645 0.246 16.439);
-  --text-muted: oklch(0.56 0.021 213.5);
-  --backdrop: oklch(0 0 0);
+  --primary-surface: #2b1219;
+  --primary-text: #e85a76;
+
+  --royal-surface: #15233d;
+  --royal-border: #254173;
+  --royal-text: #7ba7f0;
+
+  --text-muted: #6f7783;
+  --backdrop: #000000;
 
   --success-bg: #0f2920;
   --success-border: #1d5441;
