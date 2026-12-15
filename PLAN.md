@@ -56,7 +56,7 @@
   * **Depends on:** `1.4`
   * **Verify:** Save a Fireworks Nexus API key in `ModelProviderModal`, create a new session in the sidebar, rename it, and confirm `has_api_key: true` with no plaintext key in network responses. Check provider-only changes select `provider.default_model`, blank IDs fail, built-in catalogs are enforced where applicable and custom/BYOK models accept non-empty trimmed IDs.
 
-- [ ] **2.2 Sandboxed 6-Tool Engine & Unit Tests**
+- [x] **2.2 Sandboxed 6-Tool Engine & Unit Tests**
   * **Build:** Implement `sandbox.ts` (canonical path-jail, 4-tier VPS permission checks, destructive command denylist) and the 6 locked tools (`list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`) with the exact parameter schemas, caps and timeouts in `PRD.md` §4. Keep unprovisioned modes disabled and require server-side confirmation for elevated operations.
   * **Files:** `apps/server/src/agent/tools/sandbox.ts`, `apps/server/src/agent/tools/list-files.ts`, `apps/server/src/agent/tools/read-file.ts`, `apps/server/src/agent/tools/write-file.ts`, `apps/server/src/agent/tools/search-code.ts`, `apps/server/src/agent/tools/run-command.ts`, `apps/server/src/agent/tools/git-diff.ts`, sandbox and tool unit tests, `docs/TESTING.md` (test strategy and runner configuration)
   * **Depends on:** `1.2`

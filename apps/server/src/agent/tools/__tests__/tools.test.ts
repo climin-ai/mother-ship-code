@@ -1,0 +1,287 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { TOOL_LIMITS } from '@mothership/shared';
+import { runTool } from '../index.js';
+import { executeRunCommand } from '../run-command.js';
+import type { SandboxContext } from '../sandbox.js';
+
+/**
+ * The six tools' caps, truncation notices and refusal behaviour
+ * (docs/FEATURES.md Feature 4 acceptance criteria).
+ */
+let tempRoot: string;
+let workspaceRoot: string;
+
+function ctx(overrides: Partial<SandboxContext> = {}): SandboxContext {
+  return { workspaceRoot, mode: 'workspace_jail', ...overrides };
+}
+
+beforeAll(async () => {
+  tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'mothership-tools-'));
+  workspaceRoot = path.join(tempRoot, 'workspaces', 'alpha');
+
+  await fs.mkdir(path.join(workspaceRoot, 'src'), { recursive: true });
+  await fs.mkdir(path.join(workspaceRoot, '.git'), { recursive: true });
+  await fs.mkdir(path.join(workspaceRoot, 'node_modules', 'dep'), { recursive: true });
+
+  await fs.writeFile(path.join(workspaceRoot, 'src', 'index.ts'), 'export const answer = 42;\n');
+  await fs.writeFile(path.join(workspaceRoot, '.env'), 'SECRET=1\n');
+  await fs.writeFile(path.join(workspaceRoot, '.git', 'config'), '[core]\n');
+  await fs.writeFile(path.join(workspaceRoot, 'node_modules', 'dep', 'index.js'), 'x\n');
+
+  // 600 lines: exceeds the 500-line read cap.
+  await fs.writeFile(
+    path.join(workspaceRoot, 'long.txt'),
+    Array.from({ length: 600 }, (_, index) => `line ${index + 1}`).join('\n'),
+  );
+
+  // Many matches for the search cap.
+  await fs.writeFile(
+    path.join(workspaceRoot, 'matches.txt'),
+    Array.from({ length: 120 }, (_, index) => `needle ${index + 1}`).join('\n'),
+  );
+});
+
+afterAll(async () => {
+  await fs.rm(tempRoot, { recursive: true, force: true });
+});
+
+describe('list_files', () => {
+  it('lists files and directories', async () => {
+    const result = await runTool('list_files', ctx(), {});
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('src/');
+    expect(result.output).toContain('src/index.ts');
+  });
+
+  it('ignores .git and node_modules', async () => {
+    const result = await runTool('list_files', ctx(), {});
+    expect(result.output).not.toContain('.git');
+    expect(result.output).not.toContain('node_modules');
+  });
+
+  it('rejects unknown arguments', async () => {
+    const result = await runTool('list_files', ctx(), { path: '.', bogus: true });
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects a maxDepth above the cap', async () => {
+    const result = await runTool('list_files', ctx(), { maxDepth: 99 });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe('read_file', () => {
+  it('reads a small file', async () => {
+    const result = await runTool('read_file', ctx(), { path: 'src/index.ts' });
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('export const answer = 42;');
+    expect(result.truncated).toBeUndefined();
+  });
+
+  it('stops at 500 lines and says so', async () => {
+    const result = await runTool('read_file', ctx(), { path: 'long.txt' });
+    expect(result.ok).toBe(true);
+    expect(result.truncated).toBe(true);
+    expect(result.output).toContain('truncated');
+    expect(result.output.split('\n').length).toBeLessThanOrEqual(
+      TOOL_LIMITS.READ_FILE_MAX_LINES + 1,
+    );
+  });
+
+  it('honours an explicit line range', async () => {
+    const result = await runTool('read_file', ctx(), {
+      path: 'long.txt',
+      startLine: 10,
+      endLine: 12,
+    });
+    expect(result.output).toBe('line 10\nline 11\nline 12');
+  });
+
+  it('rejects an inverted range', async () => {
+    const result = await runTool('read_file', ctx(), {
+      path: 'long.txt',
+      startLine: 10,
+      endLine: 5,
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('reports a missing file without throwing', async () => {
+    const result = await runTool('read_file', ctx(), { path: 'nope.txt' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('not found');
+  });
+
+  it('refuses traversal', async () => {
+    const result = await runTool('read_file', ctx(), { path: '../../../etc/passwd' });
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+  });
+});
+
+describe('write_file', () => {
+  it('creates a file inside the jail', async () => {
+    const result = await runTool('write_file', ctx(), {
+      path: 'src/created.ts',
+      content: 'export const created = true;\n',
+    });
+    expect(result.ok).toBe(true);
+
+    const written = await fs.readFile(path.join(workspaceRoot, 'src', 'created.ts'), 'utf8');
+    expect(written).toContain('created = true');
+  });
+
+  it('refuses to write .env', async () => {
+    const result = await runTool('write_file', ctx(), { path: '.env', content: 'SECRET=2\n' });
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+
+    const original = await fs.readFile(path.join(workspaceRoot, '.env'), 'utf8');
+    expect(original).toBe('SECRET=1\n');
+  });
+
+  it('refuses to write into .git', async () => {
+    const result = await runTool('write_file', ctx(), {
+      path: '.git/config',
+      content: 'hacked\n',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+  });
+
+  it('refuses a write outside the jail', async () => {
+    const result = await runTool('write_file', ctx(), {
+      path: '../../outside.txt',
+      content: 'nope\n',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+  });
+
+  it('is refused entirely in read_only mode', async () => {
+    const result = await runTool('write_file', ctx({ mode: 'read_only' }), {
+      path: 'src/blocked.ts',
+      content: 'x\n',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+  });
+});
+
+describe('search_code', () => {
+  it('finds matches', async () => {
+    const result = await runTool('search_code', ctx(), { query: 'answer = 42' });
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('src/index.ts');
+  });
+
+  it('caps results at 50 matches', async () => {
+    const result = await runTool('search_code', ctx(), { query: 'needle' });
+    expect(result.ok).toBe(true);
+    expect(result.truncated).toBe(true);
+    expect(
+      result.output.split('\n').filter((line) => line.trim().length > 0).length,
+    ).toBeLessThanOrEqual(TOOL_LIMITS.SEARCH_CODE_MAX_MATCHES);
+  });
+
+  it('reports no matches cleanly', async () => {
+    const result = await runTool('search_code', ctx(), { query: 'zzz-no-such-token-zzz' });
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('No matches');
+  });
+});
+
+describe('run_command', () => {
+  it('runs a benign command and returns its output', async () => {
+    const result = await runTool('run_command', ctx(), { command: 'echo hello' });
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('hello');
+    expect(result.exitCode).toBe(0);
+  });
+
+  it('reports a non-zero exit without throwing', async () => {
+    const result = await runTool('run_command', ctx(), { command: 'exit 3' });
+    expect(result.ok).toBe(false);
+    expect(result.exitCode).toBe(3);
+  });
+
+  it('blocks a destructive command', async () => {
+    const result = await runTool('run_command', ctx(), { command: 'sudo rm -rf /' });
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+  });
+
+  it('blocks a shell write to a protected path', async () => {
+    const result = await runTool('run_command', ctx(), { command: 'echo x > .env' });
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+  });
+
+  it('caps combined stdout and stderr at 20 KB', async () => {
+    const result = await runTool('run_command', ctx(), {
+      command: 'yes 0123456789 | head -n 5000',
+    });
+    expect(result.truncated).toBe(true);
+    expect(Buffer.byteLength(result.output, 'utf8')).toBeLessThanOrEqual(
+      TOOL_LIMITS.RUN_COMMAND_MAX_OUTPUT_BYTES + 64,
+    );
+  });
+
+  it('is refused in read_only mode', async () => {
+    const result = await runTool('run_command', ctx({ mode: 'read_only' }), { command: 'ls' });
+    expect(result.ok).toBe(false);
+    expect(result.blocked).toBe('sandbox_violation');
+  });
+
+  it('rejects an empty command', async () => {
+    const result = await runTool('run_command', ctx(), { command: '   ' });
+    expect(result.ok).toBe(false);
+  });
+
+  it('kills a command that exceeds the timeout', async () => {
+    // The production timeout is 60s; the seam shortens it so the kill path is
+    // covered without making the suite wait a minute.
+    const result = await executeRunCommand(ctx(), { command: 'sleep 5' }, { timeoutMs: 150 });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('timed out');
+  });
+});
+
+describe('git_diff', () => {
+  it('reports a clean tree before any change', async () => {
+    await runTool('run_command', ctx(), {
+      command:
+        'git init -q . && git add -A && git -c user.email=a@b -c user.name=a commit -qm init',
+    });
+    const result = await runTool('git_diff', ctx(), {});
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('clean');
+  });
+
+  it('shows a change after writing a file', async () => {
+    await runTool('write_file', ctx(), {
+      path: 'src/index.ts',
+      content: 'export const answer = 43;\n',
+    });
+    const result = await runTool('git_diff', ctx(), {});
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('-export const answer = 42;');
+    expect(result.output).toContain('+export const answer = 43;');
+  });
+
+  it('rejects unknown arguments', async () => {
+    const result = await runTool('git_diff', ctx(), { staged: true, extra: 1 });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe('unknown tool', () => {
+  it('is rejected by the permission gate rather than executed', async () => {
+    // @ts-expect-error deliberately invalid tool name for the guard test
+    const result = await runTool('drop_database', ctx(), {});
+    expect(result.ok).toBe(false);
+  });
+});

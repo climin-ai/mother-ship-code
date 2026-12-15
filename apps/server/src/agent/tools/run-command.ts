@@ -1,0 +1,96 @@
+import { spawn } from 'node:child_process';
+import { TOOL_LIMITS, runCommandArgsSchema, type ToolResult } from '@mothership/shared';
+import { checkCommand, resolveSandboxPath, type SandboxContext } from './sandbox.js';
+
+/**
+ * Tool 5 — `run_command`.
+ *
+ * Runs through `sh -c` because the model sends a command string, but the call is
+ * fenced by the denylist, a 60s hard timeout and a 20 KB combined output cap
+ * (PRD.md §4). The process runs as the same non-root user as the server.
+ */
+export async function executeRunCommand(
+  ctx: SandboxContext,
+  rawArgs: unknown,
+  /** Test seam only: shortens the timeout so the kill path can be exercised. */
+  options: { timeoutMs?: number } = {},
+): Promise<ToolResult> {
+  const args = runCommandArgsSchema.parse(rawArgs);
+  const timeoutMs = options.timeoutMs ?? TOOL_LIMITS.RUN_COMMAND_TIMEOUT_MS;
+
+  const check = checkCommand(args.command);
+  if (!check.ok) {
+    return {
+      ok: false,
+      output: check.reason ?? 'Command blocked',
+      blocked: 'sandbox_violation',
+    };
+  }
+
+  const cwd = await resolveSandboxPath(ctx, args.cwd ?? '.');
+
+  return new Promise<ToolResult>((resolve) => {
+    const child = spawn('sh', ['-c', args.command], {
+      cwd,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let output = '';
+    let truncated = false;
+    let settled = false;
+
+    const append = (chunk: Buffer): void => {
+      if (truncated) return;
+
+      const text = chunk.toString('utf8');
+      const remaining =
+        TOOL_LIMITS.RUN_COMMAND_MAX_OUTPUT_BYTES - Buffer.byteLength(output, 'utf8');
+
+      if (Buffer.byteLength(text, 'utf8') > remaining) {
+        output += Buffer.from(text, 'utf8').subarray(0, Math.max(0, remaining)).toString('utf8');
+        truncated = true;
+        return;
+      }
+
+      output += text;
+    };
+
+    child.stdout.on('data', append);
+    child.stderr.on('data', append);
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGKILL');
+      resolve({
+        ok: false,
+        output: `Command timed out after ${Math.round(timeoutMs / 1000)}s\n${output}`.trim(),
+        truncated,
+      });
+    }, timeoutMs);
+
+    child.on('error', (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: false, output: `Failed to start command: ${error.message}` });
+    });
+
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+
+      const exitCode = code ?? -1;
+      const body = output.trim().length > 0 ? output.trimEnd() : '(no output)';
+
+      resolve({
+        ok: exitCode === 0,
+        output: truncated ? `${body}\n[output truncated at 20 KB]` : body,
+        exitCode,
+        ...(truncated ? { truncated: true } : {}),
+      });
+    });
+  });
+}
