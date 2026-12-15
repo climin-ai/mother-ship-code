@@ -43,6 +43,61 @@ export default defineConfig(() => {
     build: {
       outDir: 'dist',
       sourcemap: true,
+      rollupOptions: {
+        output: {
+          /**
+           * Split the bundle so a cold load on a small VPS fetches a few
+           * cacheable chunks in parallel instead of one 620 kB file.
+           *
+           * Matching is on the exact package directory, not a loose substring:
+           * `/react/` also matched `@ai-sdk/react`, which put the AI SDK inside
+           * the React chunk and created a chunk cycle (react → ai → vendor →
+           * react). The app then failed to initialise with an empty #root.
+           *
+           * The graph must stay a DAG: entry → ai → react, never back.
+           */
+          manualChunks(id: string): string | undefined {
+            if (!id.includes('/node_modules/')) return undefined;
+
+            if (
+              id.includes('/node_modules/@ai-sdk/') ||
+              id.includes('/node_modules/ai/') ||
+              id.includes('/node_modules/zod/')
+            ) {
+              return 'ai';
+            }
+
+            if (id.includes('/node_modules/@radix-ui/')) return 'radix';
+            if (id.includes('/node_modules/lucide-react/')) return 'icons';
+
+            if (
+              id.includes('/node_modules/react/') ||
+              id.includes('/node_modules/react-dom/') ||
+              id.includes('/node_modules/scheduler/')
+            ) {
+              return 'react';
+            }
+
+            return 'vendor';
+          },
+        },
+      },
+    },
+    /**
+     * `vite preview` serves the production build. It mirrors the dev proxy so a
+     * built bundle can be exercised end to end before it is containerised.
+     */
+    preview: {
+      host: true,
+      port: 4173,
+      strictPort: true,
+      proxy: {
+        '/api/v1': {
+          target: `http://127.0.0.1:${process.env.PORT ?? '3000'}`,
+          changeOrigin: false,
+          secure: false,
+        },
+      },
     },
   };
 });
