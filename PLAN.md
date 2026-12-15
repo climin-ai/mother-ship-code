@@ -50,7 +50,7 @@
 
 *Goal: Ship the complete autonomous coding loop—providers, sessions, 6 sandboxed tools, and live streaming execution in the browser.*
 
-- [ ] **2.1 Vertical Slice — Providers & Sessions Management**
+- [x] **2.1 Vertical Slice — Providers & Sessions Management**
   * **Build:** Implement `GET /api/v1/providers`, `POST /api/v1/providers`, `PATCH /api/v1/providers/:id`, `DELETE /api/v1/providers/:id` (encrypted API keys) and `GET /api/v1/sessions`, `POST /api/v1/sessions`, `GET /api/v1/sessions/:id`, `PATCH /api/v1/sessions/:id`, `DELETE /api/v1/sessions/:id`, wired to `ModelProviderModal.tsx` (with Reasoning Effort selector) and `LeftSidebar.tsx` session accordion + live search. Keep Rename and Delete on the session menu and connect Export in 3.3. Follow `docs/API.md` §3.4 for model selection.
   * **Files:** `apps/server/src/routes/providers.routes.ts`, `apps/server/src/routes/sessions.routes.ts`, `apps/web/src/components/modals/ModelProviderModal.tsx`, `apps/web/src/components/layout/LeftSidebar.tsx`, `apps/web/src/components/layout/WorkspaceSubHeader.tsx`
   * **Depends on:** `1.4`

@@ -1,20 +1,33 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, FileCode2, Home, LogOut, Plus, Search } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import type { SessionDto, WorkspaceDto } from '@mothership/shared';
+import { cn, formatRelativeTime } from '@/lib/utils';
+import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 /**
  * Zone 2 — Left collapsible sidebar (DESIGN.md §6.2).
  *
- * Quick actions, session search, the PLAN.md automations entry and the VPS
- * projects accordion. Sessions are nested under each project once the sessions
- * resource lands; until then each project shows its empty state.
+ * Quick actions, live session search, the PLAN.md automations entry and the VPS
+ * projects accordion with nested chat sessions. Loading uses solid skeleton
+ * rows; an empty project says so rather than rendering a blank panel.
  */
 export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
   const { workspaces, activeWorkspace, selectWorkspace, healthy, sidebarCollapsed } =
     useWorkspaceStore();
 
-  const [query, setQuery] = useState('');
+  const {
+    sessions,
+    activeSession,
+    sessionsLoading,
+    sessionQuery,
+    setSessionQuery,
+    selectSession,
+    createSession,
+    selectedProvider,
+  } = useSessionStore();
+
+  const [creating, setCreating] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // DESIGN.md §7 — Ctrl/Cmd+K focuses session search.
@@ -30,15 +43,43 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const needle = sessionQuery.trim().toLowerCase();
+
+  const sessionsByWorkspace = useMemo(() => {
+    const grouped = new Map<string, SessionDto[]>();
+
+    for (const session of sessions) {
+      if (needle && !session.title.toLowerCase().includes(needle)) continue;
+      const list = grouped.get(session.workspace_id);
+      if (list) list.push(session);
+      else grouped.set(session.workspace_id, [session]);
+    }
+
+    return grouped;
+  }, [sessions, needle]);
+
+  const visibleWorkspaces = useMemo<WorkspaceDto[]>(() => {
+    if (!needle) return workspaces;
+
+    // Keep a project visible when its name matches or it has a matching session.
+    return workspaces.filter(
+      (workspace) =>
+        workspace.name.toLowerCase().includes(needle) ||
+        (sessionsByWorkspace.get(workspace.id)?.length ?? 0) > 0,
+    );
+  }, [workspaces, needle, sessionsByWorkspace]);
+
+  async function handleNewSession(): Promise<void> {
+    if (creating || !activeWorkspace) return;
+    setCreating(true);
+    await createSession();
+    setCreating(false);
+  }
+
   if (sidebarCollapsed) return null;
 
-  const filtered = query.trim()
-    ? workspaces.filter((workspace) =>
-        workspace.name.toLowerCase().includes(query.trim().toLowerCase()),
-      )
-    : workspaces;
-
   const mountPath = activeWorkspace?.local_path.replace(/\/[^/]+$/, '') ?? '/workspaces';
+  const canCreateSession = Boolean(activeWorkspace && selectedProvider);
 
   return (
     <aside
@@ -62,11 +103,11 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
           <input
             ref={searchRef}
             type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            value={sessionQuery}
+            onChange={(event) => setSessionQuery(event.target.value)}
             placeholder="Search sessions…"
             aria-label="Search sessions"
-            className="w-full rounded-md border border-ink-secondary bg-base py-1.5 pl-7 pr-2 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
+            className="w-full w-full rounded-md border border-ink-secondary bg-base py-1.5 py-1.5 pl-7 pr-2 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
           />
         </div>
 
@@ -85,31 +126,41 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
 
         <button
           type="button"
-          disabled={!activeWorkspace}
+          onClick={() => void handleNewSession()}
+          disabled={!canCreateSession || creating}
           className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-ink-secondary bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-muted"
         >
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          <span>New session</span>
+          <span>{creating ? 'Creating…' : 'New session'}</span>
         </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         <p className="label-micro px-1 py-2">VPS Projects</p>
 
-        {filtered.length === 0 ? (
+        {sessionsLoading && workspaces.length === 0 ? (
+          <div className="flex flex-col gap-1.5 px-1" aria-hidden="true">
+            <div className="h-4 w-3/4 animate-pulse rounded bg-elevated" />
+            <div className="h-4 w-2/3 animate-pulse rounded bg-elevated" />
+          </div>
+        ) : visibleWorkspaces.length === 0 ? (
           <p className="px-1 py-3 text-ui text-ink-muted">
             {workspaces.length === 0
               ? 'No repositories cloned yet.'
-              : 'No projects match that search.'}
+              : 'No sessions match that search.'}
           </p>
         ) : (
           <ul className="flex flex-col gap-0.5">
-            {filtered.map((workspace) => {
+            {visibleWorkspaces.map((workspace) => {
               const isActive = workspace.id === activeWorkspace?.id;
+              const workspaceSessions = sessionsByWorkspace.get(workspace.id) ?? [];
 
               return (
                 <li key={workspace.id}>
-                  <details className="group" open={isActive}>
+                  <details
+                    className="group"
+                    open={isActive || (needle.length > 0 && workspaceSessions.length > 0)}
+                  >
                     <summary
                       className={cn(
                         'flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-ui transition-colors duration-150 hover:bg-surface',
@@ -118,7 +169,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                     >
                       <ChevronDown
                         aria-hidden="true"
-                        className="h-3 w-3 shrink-0 transition-transform duration-150 group-open:rotate-0 -rotate-90"
+                        className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
                       />
                       <button
                         type="button"
@@ -138,9 +189,47 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                       ) : null}
                     </summary>
 
-                    <p className="px-6 py-1.5 text-code font-mono text-ink-muted">
-                      No sessions yet
-                    </p>
+                    {sessionsLoading && workspaceSessions.length === 0 ? (
+                      <div className="ml-6 flex flex-col gap-1 py-1" aria-hidden="true">
+                        <div className="h-3 w-2/3 animate-pulse rounded bg-elevated" />
+                        <div className="h-3 w-1/2 animate-pulse rounded bg-elevated" />
+                      </div>
+                    ) : workspaceSessions.length === 0 ? (
+                      <p className="px-6 py-1.5 text-code font-mono text-ink-muted">
+                        No sessions yet
+                      </p>
+                    ) : (
+                      <ul className="ml-3 flex flex-col gap-0.5 border-l border-line pl-2">
+                        {workspaceSessions.map((session) => {
+                          const isCurrent = session.id === activeSession?.id;
+
+                          return (
+                            <li key={session.id}>
+                              <button
+                                type="button"
+                                aria-current={isCurrent ? 'true' : undefined}
+                                onClick={() => {
+                                  selectWorkspace(session.workspace_id);
+                                  selectSession(session.id);
+                                }}
+                                className={cn(
+                                  'flex w-full flex-col rounded-md px-1.5 py-1 text-left transition-colors duration-150',
+                                  isCurrent
+                                    ? 'bg-cherry-surface text-cherry-text'
+                                    : 'text-ink-secondary hover:bg-surface hover:text-ink',
+                                )}
+                                title={session.title}
+                              >
+                                <span className="truncate text-ui">{session.title}</span>
+                                <span className="truncate font-mono text-code text-ink-muted">
+                                  {formatRelativeTime(session.last_activity_at)}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </details>
                 </li>
               );

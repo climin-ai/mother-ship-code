@@ -512,3 +512,243 @@ export function softDeleteSession(id: string): boolean {
 
   return result.changes > 0;
 }
+
+/* ── Provider uniqueness (soft-deleted rows keep their name and slug) ──────── */
+
+export function findProviderByNameIncludingDeleted(name: string): ProviderRow | undefined {
+  return getDb()
+    .prepare<[string], ProviderRow>(`SELECT * FROM providers WHERE name = ? LIMIT 1`)
+    .get(name);
+}
+
+export function findProviderBySlugIncludingDeleted(slug: string): ProviderRow | undefined {
+  return getDb()
+    .prepare<[string], ProviderRow>(`SELECT * FROM providers WHERE slug = ? LIMIT 1`)
+    .get(slug);
+}
+
+/* ── Messages ──────────────────────────────────────────────────────────────── */
+
+export interface MessageRow {
+  id: string;
+  session_id: string;
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  parts_json: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function listMessagesBySession(sessionId: string): MessageRow[] {
+  return getDb()
+    .prepare<[string], MessageRow>(
+      `SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`,
+    )
+    .all(sessionId);
+}
+
+export interface InsertMessageInput {
+  id: string;
+  session_id: string;
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+  parts_json: string | null;
+}
+
+export function insertMessage(input: InsertMessageInput): void {
+  getDb()
+    .prepare(
+      `INSERT INTO messages (id, session_id, role, content, parts_json, created_at, updated_at)
+       VALUES (@id, @session_id, @role, @content, @parts_json, ${NOW}, ${NOW})`,
+    )
+    .run(input);
+}
+
+/* ── Runs (telemetry) ──────────────────────────────────────────────────────── */
+
+export type RunStatus = 'running' | 'completed' | 'aborted' | 'failed';
+
+export interface RunRow {
+  id: string;
+  session_id: string;
+  provider_id: string | null;
+  model_id: string;
+  status: RunStatus;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  context_tokens: number | null;
+  context_limit: number | null;
+  tokens_per_sec: number;
+  cost_usd: number;
+  duration_ms: number;
+  error_code: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function listRecentRuns(sessionId: string, limit = 20): RunRow[] {
+  return getDb()
+    .prepare<[string, number], RunRow>(
+      `SELECT * FROM runs WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+    )
+    .all(sessionId, limit);
+}
+
+/** Session-wide cache reads, independent of the recent-run page (docs/API.md §3.4). */
+export function sumCacheReadTokens(sessionId: string): number {
+  return (
+    getDb()
+      .prepare<[string], { total: number }>(
+        `SELECT COALESCE(SUM(cache_read_tokens), 0) AS total FROM runs WHERE session_id = ?`,
+      )
+      .get(sessionId)?.total ?? 0
+  );
+}
+
+export interface InsertRunInput {
+  id: string;
+  session_id: string;
+  provider_id: string | null;
+  model_id: string;
+  context_limit: number | null;
+}
+
+export function insertRun(input: InsertRunInput): void {
+  getDb()
+    .prepare(
+      `INSERT INTO runs (id, session_id, provider_id, model_id, status, context_limit, created_at, updated_at)
+       VALUES (@id, @session_id, @provider_id, @model_id, 'running', @context_limit, ${NOW}, ${NOW})`,
+    )
+    .run(input);
+}
+
+export interface CompleteRunInput {
+  id: string;
+  status: RunStatus;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  context_tokens: number | null;
+  tokens_per_sec: number;
+  cost_usd: number;
+  duration_ms: number;
+  error_code: string | null;
+}
+
+export function completeRun(input: CompleteRunInput): void {
+  getDb()
+    .prepare(
+      `UPDATE runs SET
+         status = @status,
+         input_tokens = @input_tokens,
+         output_tokens = @output_tokens,
+         cache_read_tokens = @cache_read_tokens,
+         context_tokens = @context_tokens,
+         tokens_per_sec = @tokens_per_sec,
+         cost_usd = @cost_usd,
+         duration_ms = @duration_ms,
+         error_code = @error_code,
+         updated_at = ${NOW}
+       WHERE id = @id`,
+    )
+    .run(input);
+}
+
+/** Roll a finished run into the session totals shown in the sidebar and drawer. */
+export function addSessionUsage(sessionId: string, tokens: number, costUsd: number): void {
+  getDb()
+    .prepare(
+      `UPDATE sessions SET
+         total_tokens = total_tokens + @tokens,
+         total_cost_usd = total_cost_usd + @cost,
+         last_activity_at = ${NOW},
+         updated_at = ${NOW}
+       WHERE id = @id`,
+    )
+    .run({ id: sessionId, tokens: Math.max(0, Math.round(tokens)), cost: Math.max(0, costUsd) });
+}
+
+/* ── Tool call audit log ───────────────────────────────────────────────────── */
+
+export type ToolCallStatus = 'running' | 'success' | 'error' | 'blocked';
+
+export interface ToolCallRow {
+  id: string;
+  run_id: string;
+  tool_name: string;
+  args_json: string;
+  status: ToolCallStatus;
+  exit_code: number | null;
+  output_preview: string | null;
+  duration_ms: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InsertToolCallInput {
+  id: string;
+  run_id: string;
+  tool_name: string;
+  args_json: string;
+}
+
+export function insertToolCall(input: InsertToolCallInput): void {
+  getDb()
+    .prepare(
+      `INSERT INTO tool_calls (id, run_id, tool_name, args_json, status, created_at, updated_at)
+       VALUES (@id, @run_id, @tool_name, @args_json, 'running', ${NOW}, ${NOW})`,
+    )
+    .run(input);
+}
+
+export interface CompleteToolCallInput {
+  id: string;
+  status: ToolCallStatus;
+  exit_code: number | null;
+  output_preview: string | null;
+  duration_ms: number;
+}
+
+export function completeToolCall(input: CompleteToolCallInput): void {
+  getDb()
+    .prepare(
+      `UPDATE tool_calls SET
+         status = @status,
+         exit_code = @exit_code,
+         output_preview = @output_preview,
+         duration_ms = @duration_ms,
+         updated_at = ${NOW}
+       WHERE id = @id`,
+    )
+    .run(input);
+}
+
+export function listToolCallsByRun(runId: string): ToolCallRow[] {
+  return getDb()
+    .prepare<[string], ToolCallRow>(
+      `SELECT * FROM tool_calls WHERE run_id = ? ORDER BY created_at ASC, rowid ASC`,
+    )
+    .all(runId);
+}
+
+export function listToolCallsBySession(sessionId: string): ToolCallRow[] {
+  return getDb()
+    .prepare<[string], ToolCallRow>(
+      `SELECT tc.* FROM tool_calls tc
+       JOIN runs r ON r.id = tc.run_id
+       WHERE r.session_id = ?
+       ORDER BY tc.created_at ASC, tc.rowid ASC`,
+    )
+    .all(sessionId);
+}
+
+/** Clear the active default so exactly one provider can hold the flag. */
+export function clearDefaultProviders(exceptId?: string): void {
+  getDb()
+    .prepare(
+      `UPDATE providers SET is_default = 0, updated_at = ${NOW}
+       WHERE is_default = 1 AND deleted_at IS NULL AND (@except IS NULL OR id <> @except)`,
+    )
+    .run({ except: exceptId ?? null });
+}

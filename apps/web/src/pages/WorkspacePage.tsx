@@ -1,12 +1,15 @@
 import { useState } from 'react';
-import { GitBranch, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
+import { KeyRound, Loader2, ShieldCheck } from 'lucide-react';
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { SessionProvider } from '@/store/session-store';
 import { WorkspaceProvider, useWorkspaceStore } from '@/store/workspace-store';
 import { TopWorkspaceBar } from '@/components/layout/TopWorkspaceBar';
 import { LeftSidebar } from '@/components/layout/LeftSidebar';
+import { WorkspaceSubHeader } from '@/components/layout/WorkspaceSubHeader';
 import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
+import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
 
 interface WorkspacePageProps {
   domain: string;
@@ -29,19 +32,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
         <LeftSidebar onSignOut={onSignedOut} />
 
         <main className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-subheader shrink-0 items-center justify-between border-b border-line bg-base px-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-ui text-ink">
-                {activeWorkspace ? activeWorkspace.name : 'No workspace selected'}
-              </span>
-              {activeWorkspace ? (
-                <span className="flex shrink-0 items-center gap-1 rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-code text-ink-secondary">
-                  <GitBranch aria-hidden="true" className="h-3 w-3" />
-                  {activeWorkspace.default_branch}
-                </span>
-              ) : null}
-            </div>
-          </div>
+          <WorkspaceSubHeader />
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-canvas px-4 py-10">
@@ -133,6 +124,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
       </div>
 
       <CloneRepoModal />
+      <ModelProviderModal />
     </div>
   );
 }
@@ -155,7 +147,9 @@ export function WorkspacePage({ onSignedOut }: WorkspacePageProps) {
 
   return (
     <WorkspaceProvider onUnauthorized={onSignedOut}>
-      <WorkspaceShell onSignedOut={() => void handleSignOut()} />
+      <SessionProvider onUnauthorized={onSignedOut}>
+        <WorkspaceShell onSignedOut={() => void handleSignOut()} />
+      </SessionProvider>
     </WorkspaceProvider>
   );
 }

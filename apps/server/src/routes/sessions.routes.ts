@@ -1,0 +1,211 @@
+import { randomUUID } from 'node:crypto';
+import { Hono } from 'hono';
+import {
+  ApiError,
+  listQuerySchema,
+  sessionCreateSchema,
+  sessionUpdateSchema,
+} from '@mothership/shared';
+import { requireAdmin } from '../auth/middleware.js';
+import {
+  countSessions,
+  findDefaultProvider,
+  findProviderById,
+  findSessionById,
+  findWorkspaceById,
+  insertSession,
+  listMessagesBySession,
+  listRecentRuns,
+  listSessions,
+  softDeleteSession,
+  sumCacheReadTokens,
+  toSessionDto,
+  updateSession,
+} from '../db/queries.js';
+import { resolveModelId } from '../services/session-model.js';
+
+export function createSessionRoutes(): Hono {
+  const sessions = new Hono();
+
+  sessions.use('*', requireAdmin);
+
+  sessions.get('/', (c) => {
+    const parsed = listQuerySchema.safeParse(c.req.query());
+
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid list query');
+    }
+
+    const { limit, offset, q } = parsed.data;
+    const workspaceId = c.req.query('workspace_id');
+
+    const rows = listSessions({ workspace_id: workspaceId, q, limit, offset });
+    const total = countSessions(workspaceId, q);
+
+    return c.json({
+      data: rows.map(toSessionDto),
+      pagination: { total, limit, offset, has_more: offset + rows.length < total },
+    });
+  });
+
+  sessions.post('/', async (c) => {
+    const raw = await c.req.json().catch(() => null);
+    const parsed = sessionCreateSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid session payload', {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const input = parsed.data;
+
+    if (!findWorkspaceById(input.workspace_id)) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found', { field: 'workspace_id' });
+    }
+
+    const provider = input.provider_id
+      ? findProviderById(input.provider_id)
+      : findDefaultProvider();
+
+    if (!provider) {
+      throw new ApiError('NOT_FOUND', 'No provider is configured for this session', {
+        field: 'provider_id',
+      });
+    }
+
+    const modelId = resolveModelId({
+      provider,
+      explicitModelId: input.model_id,
+      currentModelId: undefined,
+      providerChanged: true,
+    });
+
+    const id = randomUUID();
+
+    insertSession({
+      id,
+      workspace_id: input.workspace_id,
+      provider_id: provider.id,
+      title: input.title ?? 'New session',
+      model_id: modelId,
+      mode: input.mode ?? 'build',
+      reasoning_effort: input.reasoning_effort ?? 'max',
+      permission_mode: input.permission_mode ?? 'workspace_jail',
+    });
+
+    const created = findSessionById(id);
+    if (!created) {
+      throw new ApiError('INTERNAL_ERROR', 'Session was created but could not be read back');
+    }
+
+    return c.json(toSessionDto(created), 201);
+  });
+
+  sessions.get('/:id', (c) => {
+    const id = c.req.param('id');
+    const session = findSessionById(id);
+
+    if (!session) {
+      throw new ApiError('NOT_FOUND', 'Session not found');
+    }
+
+    return c.json({
+      session: {
+        ...toSessionDto(session),
+        // Summed across every run, not just the recent page (docs/API.md §3.4).
+        cache_read_tokens: sumCacheReadTokens(id),
+      },
+      messages: listMessagesBySession(id).map((message) => ({
+        id: message.id,
+        role: message.role,
+        content: message.content,
+        parts_json: message.parts_json,
+        created_at: message.created_at,
+      })),
+      runs: listRecentRuns(id),
+    });
+  });
+
+  sessions.patch('/:id', async (c) => {
+    const id = c.req.param('id');
+    const existing = findSessionById(id);
+
+    if (!existing) {
+      throw new ApiError('NOT_FOUND', 'Session not found');
+    }
+
+    const raw = await c.req.json().catch(() => null);
+    const parsed = sessionUpdateSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid session update', {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const input = parsed.data;
+
+    // Provider/model resolution only runs when the request touches either one,
+    // so a rename never demands a provider choice.
+    const touchesModel = input.provider_id !== undefined || input.model_id !== undefined;
+    let providerId = existing.provider_id;
+    let modelId = existing.model_id;
+
+    if (touchesModel) {
+      const provider = input.provider_id
+        ? findProviderById(input.provider_id)
+        : existing.provider_id
+          ? findProviderById(existing.provider_id)
+          : findDefaultProvider();
+
+      if (!provider) {
+        throw new ApiError('NOT_FOUND', 'Provider not found', { field: 'provider_id' });
+      }
+
+      providerId = provider.id;
+      modelId = resolveModelId({
+        provider,
+        explicitModelId: input.model_id,
+        currentModelId: existing.model_id,
+        providerChanged: provider.id !== existing.provider_id,
+      });
+    }
+
+    updateSession({
+      id,
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.mode !== undefined ? { mode: input.mode } : {}),
+      ...(input.reasoning_effort !== undefined ? { reasoning_effort: input.reasoning_effort } : {}),
+      ...(input.permission_mode !== undefined ? { permission_mode: input.permission_mode } : {}),
+      ...(touchesModel ? { provider_id: providerId, model_id: modelId } : {}),
+    });
+
+    const updated = findSessionById(id);
+    if (!updated) {
+      throw new ApiError('INTERNAL_ERROR', 'Session could not be read back after update');
+    }
+
+    return c.json(toSessionDto(updated));
+  });
+
+  sessions.delete('/:id', (c) => {
+    const id = c.req.param('id');
+
+    if (!findSessionById(id)) {
+      throw new ApiError('NOT_FOUND', 'Session not found');
+    }
+
+    softDeleteSession(id);
+
+    return c.json({ deleted: true as const, id });
+  });
+
+  return sessions;
+}

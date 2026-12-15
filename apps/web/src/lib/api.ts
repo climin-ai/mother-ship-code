@@ -110,6 +110,35 @@ export interface SystemInfo {
   ssd: { used_bytes: number; total_bytes: number };
 }
 
+export interface CreateProviderInput {
+  name: string;
+  slug: string;
+  base_url: string;
+  api_key?: string;
+  default_model: string;
+  is_default?: boolean;
+}
+
+export interface UpdateProviderInput {
+  name?: string;
+  base_url?: string;
+  api_key?: string | null;
+  default_model?: string;
+  is_default?: boolean;
+}
+
+export interface SessionDetail {
+  session: SessionDto & { cache_read_tokens: number };
+  messages: Array<{
+    id: string;
+    role: 'system' | 'user' | 'assistant';
+    content: string;
+    parts_json: string | null;
+    created_at: string;
+  }>;
+  runs: Array<Record<string, unknown>>;
+}
+
 export const api = {
   auth: {
     me: () => get<AuthMeResponse>('/auth/me'),
@@ -142,7 +171,12 @@ export const api = {
   },
 
   providers: {
-    list: () => get<Paginated<ProviderDto>>('/providers'),
+    list: () => get<Paginated<ProviderDto>>('/providers?limit=100'),
+    create: (input: CreateProviderInput) => post<ProviderDto>('/providers', input),
+    update: (id: string, input: UpdateProviderInput) =>
+      patch<ProviderDto>(`/providers/${encodeURIComponent(id)}`, input),
+    remove: (id: string) =>
+      del<{ deleted: true; id: string }>(`/providers/${encodeURIComponent(id)}`),
   },
 
   sessions: {
@@ -156,5 +190,19 @@ export const api = {
       return get<Paginated<SessionDto>>(`/sessions${suffix}`);
     },
     create: (input: CreateSessionInput) => post<SessionDto>('/sessions', input),
+    get: (id: string) => get<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
+    update: (
+      id: string,
+      input: {
+        title?: string;
+        provider_id?: string;
+        model_id?: string;
+        mode?: SessionDto['mode'];
+        reasoning_effort?: string;
+        permission_mode?: PermissionMode;
+      },
+    ) => patch<SessionDto>(`/sessions/${encodeURIComponent(id)}`, input),
+    remove: (id: string) =>
+      del<{ deleted: true; id: string }>(`/sessions/${encodeURIComponent(id)}`),
   },
 };

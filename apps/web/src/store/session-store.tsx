@@ -1,0 +1,285 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { ProviderDto, ReasoningEffort, SessionDto } from '@mothership/shared';
+import { ApiClientError, api } from '@/lib/api';
+import { useWorkspaceStore } from '@/store/workspace-store';
+
+/**
+ * Providers, sessions and the active model selection (docs/API.md §3.4).
+ *
+ * Kept separate from `workspace-store` so the shell state stays about layout and
+ * this stays about server data. Sessions are scoped to the active workspace tab.
+ */
+interface SessionStoreValue {
+  providers: ProviderDto[];
+  sessions: SessionDto[];
+  activeSession: SessionDto | null;
+  sessionsLoading: boolean;
+  providersLoading: boolean;
+  error: string | null;
+  sessionQuery: string;
+  selectedProvider: ProviderDto | null;
+  selectedModelId: string | null;
+  reasoningEffort: ReasoningEffort;
+  providerModalOpen: boolean;
+  setSessionQuery: (query: string) => void;
+  setProviderModalOpen: (open: boolean) => void;
+  setReasoningEffort: (effort: ReasoningEffort) => void;
+  selectModel: (providerId: string, modelId: string) => void;
+  selectSession: (sessionId: string) => void;
+  refreshSessions: () => Promise<void>;
+  refreshProviders: () => Promise<void>;
+  createSession: () => Promise<SessionDto | null>;
+  renameSession: (sessionId: string, title: string) => Promise<void>;
+  deleteSession: (sessionId: string) => Promise<void>;
+}
+
+const SessionStoreContext = createContext<SessionStoreValue | null>(null);
+
+export function SessionProvider({
+  children,
+  onUnauthorized,
+}: {
+  children: ReactNode;
+  onUnauthorized: () => void;
+}) {
+  const { activeWorkspace } = useWorkspaceStore();
+
+  const [providers, setProviders] = useState<ProviderDto[]>([]);
+  const [sessions, setSessions] = useState<SessionDto[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [providersLoading, setProvidersLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sessionQuery, setSessionQuery] = useState('');
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
+  /**
+   * Explicitly chosen model, or null to mean "use the provider default".
+   * `selectedModelId` is derived from it so a cleared choice can never leave a
+   * stale value behind.
+   */
+  const [explicitModelId, setExplicitModelId] = useState<string | null>(null);
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('max');
+  const [providerModalOpen, setProviderModalOpen] = useState(false);
+
+  const handleFailure = useCallback(
+    (caught: unknown): void => {
+      if (caught instanceof ApiClientError && caught.isUnauthorized) {
+        onUnauthorized();
+        return;
+      }
+      setError(caught instanceof Error ? caught.message : 'Something went wrong');
+    },
+    [onUnauthorized],
+  );
+
+  const refreshProviders = useCallback(async (): Promise<void> => {
+    setProvidersLoading(true);
+    try {
+      const list = await api.providers.list();
+      setProviders(list.data);
+
+      setSelectedProviderId((current) => {
+        if (current && list.data.some((provider) => provider.id === current)) return current;
+        return (list.data.find((provider) => provider.is_default) ?? list.data[0])?.id ?? null;
+      });
+    } catch (caught) {
+      handleFailure(caught);
+    } finally {
+      setProvidersLoading(false);
+    }
+  }, [handleFailure]);
+
+  const workspaceId = activeWorkspace?.id ?? null;
+
+  const refreshSessions = useCallback(async (): Promise<void> => {
+    setSessionsLoading(true);
+    try {
+      // Fetched unscoped so the sidebar can nest sessions under every project,
+      // not only the active tab.
+      const list = await api.sessions.list({ limit: 100 });
+      setSessions(list.data);
+      setActiveSessionId((current) => {
+        if (current && list.data.some((session) => session.id === current)) return current;
+        return list.data[0]?.id ?? null;
+      });
+    } catch (caught) {
+      handleFailure(caught);
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, [handleFailure]);
+
+  useEffect(() => {
+    void refreshProviders();
+  }, [refreshProviders]);
+
+  useEffect(() => {
+    void refreshSessions();
+  }, [refreshSessions]);
+
+  // Switching workspace tabs should land on a session that belongs to it.
+  useEffect(() => {
+    if (!workspaceId) return;
+
+    setActiveSessionId((current) => {
+      const currentSession = sessions.find((session) => session.id === current);
+      if (currentSession?.workspace_id === workspaceId) return current;
+
+      return sessions.find((session) => session.workspace_id === workspaceId)?.id ?? null;
+    });
+  }, [workspaceId, sessions]);
+
+  // Keep the model selection in sync with the active session's own choice.
+  const activeSession = useMemo(
+    () => sessions.find((session) => session.id === activeSessionId) ?? null,
+    [sessions, activeSessionId],
+  );
+
+  useEffect(() => {
+    if (!activeSession) return;
+
+    setReasoningEffort(activeSession.reasoning_effort as ReasoningEffort);
+
+    if (activeSession.provider_id) {
+      setSelectedProviderId(activeSession.provider_id);
+      setExplicitModelId(activeSession.model_id);
+      return;
+    }
+
+    // The session's provider was soft-deleted, so its stored model no longer
+    // belongs to any selectable provider. Clear the explicit choice and let the
+    // derived `selectedModelId` fall back to the active provider's default.
+    setExplicitModelId(null);
+  }, [activeSession]);
+
+  const selectedProvider = useMemo(
+    () => providers.find((provider) => provider.id === selectedProviderId) ?? null,
+    [providers, selectedProviderId],
+  );
+
+  // Derived: an unset explicit choice always resolves to the provider default.
+  const selectedModelId = explicitModelId ?? selectedProvider?.default_model ?? null;
+
+  const selectModel = useCallback((providerId: string, modelId: string) => {
+    setSelectedProviderId(providerId);
+    setExplicitModelId(modelId);
+  }, []);
+
+  const createSession = useCallback(async (): Promise<SessionDto | null> => {
+    if (!workspaceId || !selectedProviderId) return null;
+
+    try {
+      const created = await api.sessions.create({
+        workspace_id: workspaceId,
+        provider_id: selectedProviderId,
+        ...(selectedModelId ? { model_id: selectedModelId } : {}),
+        reasoning_effort: reasoningEffort,
+      });
+
+      setSessions((current) => [created, ...current]);
+      setActiveSessionId(created.id);
+      return created;
+    } catch (caught) {
+      handleFailure(caught);
+      return null;
+    }
+  }, [workspaceId, selectedProviderId, selectedModelId, reasoningEffort, handleFailure]);
+
+  const renameSession = useCallback(
+    async (sessionId: string, title: string): Promise<void> => {
+      const trimmed = title.trim();
+      if (trimmed.length === 0) return;
+
+      try {
+        const updated = await api.sessions.update(sessionId, { title: trimmed });
+        setSessions((current) =>
+          current.map((session) => (session.id === sessionId ? updated : session)),
+        );
+      } catch (caught) {
+        handleFailure(caught);
+      }
+    },
+    [handleFailure],
+  );
+
+  const deleteSession = useCallback(
+    async (sessionId: string): Promise<void> => {
+      try {
+        await api.sessions.remove(sessionId);
+        setSessions((current) => {
+          const next = current.filter((session) => session.id !== sessionId);
+          setActiveSessionId((active) => (active === sessionId ? (next[0]?.id ?? null) : active));
+          return next;
+        });
+      } catch (caught) {
+        handleFailure(caught);
+      }
+    },
+    [handleFailure],
+  );
+
+  const value = useMemo<SessionStoreValue>(
+    () => ({
+      providers,
+      sessions,
+      activeSession,
+      sessionsLoading,
+      providersLoading,
+      error,
+      sessionQuery,
+      selectedProvider,
+      selectedModelId,
+      reasoningEffort,
+      providerModalOpen,
+      setSessionQuery,
+      setProviderModalOpen,
+      setReasoningEffort,
+      selectModel,
+      selectSession: setActiveSessionId,
+      refreshSessions,
+      refreshProviders,
+      createSession,
+      renameSession,
+      deleteSession,
+    }),
+    [
+      providers,
+      sessions,
+      activeSession,
+      sessionsLoading,
+      providersLoading,
+      error,
+      sessionQuery,
+      selectedProvider,
+      selectedModelId,
+      reasoningEffort,
+      providerModalOpen,
+      selectModel,
+      refreshSessions,
+      refreshProviders,
+      createSession,
+      renameSession,
+      deleteSession,
+    ],
+  );
+
+  return <SessionStoreContext.Provider value={value}>{children}</SessionStoreContext.Provider>;
+}
+
+export function useSessionStore(): SessionStoreValue {
+  const value = useContext(SessionStoreContext);
+
+  if (!value) {
+    throw new Error('useSessionStore must be used inside <SessionProvider>');
+  }
+
+  return value;
+}
