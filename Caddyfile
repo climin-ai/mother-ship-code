@@ -1,0 +1,44 @@
+# Mothership Code — Caddy reverse proxy (PLAN.md §5.1, docs/HOSTING.md).
+#
+# On a public domain Caddy obtains and renews a Let's Encrypt certificate
+# automatically and redirects HTTP to HTTPS. For `localhost` (and any IP) it
+# uses its own local CA instead, so the same file works for a laptop rehearsal
+# and for the VPS.
+#
+# The app container is never published on the host; only Caddy is.
+
+{
+	# Keep the admin API off the network.
+	admin off
+
+	# Emit structured logs so `docker compose logs caddy` is useful.
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$MOTHERSHIP_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Hono already sets CSP, nosniff, X-Frame-Options and Referrer-Policy.
+	# Caddy adds the transport-level protections it owns.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	reverse_proxy app:3000 {
+		# Streaming agent turns can run for minutes; do not buffer them.
+		flush_interval -1
+		transport http {
+			read_timeout 10m
+			write_timeout 10m
+		}
+	}
+
+	# A terse, unauthenticated probe for uptime checks.
+	handle /healthz {
+		respond "ok" 200
+	}
+}

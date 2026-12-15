@@ -1,0 +1,32 @@
+# Build context for the Mothership Code image.
+# Keep this tight: everything copied here is sent to the daemon.
+
+.git
+.github
+
+# Dependencies and build output are produced inside the image.
+node_modules
+**/node_modules
+dist
+**/dist
+**/*.tsbuildinfo
+
+# Local runtime state and secrets
+.env
+.env.*
+!.env.example
+.data
+.data-*
+workspaces
+workspaces-*
+.certs
+
+# Docs and editor noise are not needed to build
+docs
+*.md
+!README.md
+mothership_code_frontend_mockup.html
+.vscode
+.idea
+coverage
+*.log

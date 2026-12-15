@@ -9,6 +9,7 @@ import { createProviderRoutes } from './routes/providers.routes.js';
 import { createSessionRoutes } from './routes/sessions.routes.js';
 import { createSystemRoutes } from './routes/system.routes.js';
 import { createWorkspaceRoutes } from './routes/workspaces.routes.js';
+import { mountSpa } from './static.js';
 
 /**
  * The Hono application, separated from the listener so tests can exercise it
@@ -65,6 +66,9 @@ export function createApp(): Hono {
   app.route('/api/v1/sessions', createSessionRoutes());
   app.route('/api/v1/chat', createChatRoutes());
   app.route('/api/v1/runs', createApprovalRoutes());
+
+  // Mounted last so the JSON API always wins; it skips /api/* itself.
+  mountSpa(app);
 
   return app;
 }

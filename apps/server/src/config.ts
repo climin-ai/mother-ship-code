@@ -28,6 +28,11 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATA_DIR: z.string().trim().min(1).default('/app/data'),
   WORKSPACES_DIR: z.string().trim().min(1).default('/workspaces'),
+  /**
+   * Built SPA directory. Set in production (the container points at /app/web);
+   * left unset in development, where Vite serves the app instead.
+   */
+  WEB_DIST_DIR: z.string().trim().optional(),
   DEFAULT_PROVIDER_URL: z.string().trim().url().default('https://api.fireworks.ai/inference/v1'),
   DEFAULT_MODEL: z.string().trim().min(1).default('accounts/fireworks/models/deepseek-v3p1'),
 });
@@ -44,6 +49,8 @@ export interface AppConfig {
   dataDir: string;
   /** Absolute path of the cloned-repository root. */
   workspacesDir: string;
+  /** Absolute path of the built SPA, or null when Vite is serving the app. */
+  webDistDir: string | null;
   /** Absolute path of the SQLite database file. */
   databasePath: string;
   defaultProviderUrl: string;
@@ -69,6 +76,7 @@ function loadConfig(): AppConfig {
   const env = parsed.data;
   const dataDir = path.resolve(env.DATA_DIR);
   const workspacesDir = path.resolve(env.WORKSPACES_DIR);
+  const webDistDir = env.WEB_DIST_DIR ? path.resolve(env.WEB_DIST_DIR) : null;
 
   return {
     nodeEnv: env.NODE_ENV,
@@ -80,6 +88,7 @@ function loadConfig(): AppConfig {
     port: env.PORT,
     dataDir,
     workspacesDir,
+    webDistDir,
     databasePath: path.join(dataDir, 'mothership.db'),
     defaultProviderUrl: env.DEFAULT_PROVIDER_URL,
     defaultModel: env.DEFAULT_MODEL,
