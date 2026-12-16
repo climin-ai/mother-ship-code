@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import sharp from 'sharp';
 import { issueSessionToken } from '../../auth/middleware.js';
 import { config, SESSION_COOKIE_NAME } from '../../config.js';
 import { getDb, initDatabase } from '../../db/client.js';
@@ -10,6 +11,7 @@ import { runMigrations, seedDatabase } from '../../db/migrations.js';
 import { insertSession, insertWorkspace } from '../../db/queries.js';
 import { attachmentRoot, createAttachment } from '../../services/attachments.service.js';
 import { MAX_UPLOAD_REQUEST_BYTES } from '../attachments.routes.js';
+import { ATTACHMENT_LIMITS } from '@mothership/shared';
 
 /**
  * F2 — the authenticated attachment endpoints (docs/API.md §3.5.1).
@@ -32,17 +34,15 @@ const PNG_BYTES = Buffer.from(
 );
 
 /** A minimal WebP container: RIFF/WEBP with a VP8 chunk header. */
-const WEBP_BYTES = Buffer.concat([
-  Buffer.from('RIFF'),
-  Buffer.from([0x24, 0, 0, 0]),
-  Buffer.from('WEBP'),
-  Buffer.from('VP8 '),
-  Buffer.alloc(16),
-]);
+/** A real 4x4 WebP, produced by sharp — F3 decodes it, so the header alone is not enough. */
+const WEBP_BYTES = Buffer.from(
+  'UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoEAAQAAUAmJaACdLoAA5gA/vD6K67xaUa/+8Z//cZ//cZ/7uAAAA==',
+  'base64',
+);
 
 /** A tiny valid JPEG. */
 const JPEG_BYTES = Buffer.from(
-  '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==',
+  '/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAEAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCfAFMd/9k=',
   'base64',
 );
 
@@ -218,20 +218,27 @@ describe('F2 happy path', () => {
   });
 
   it('accepts PNG, JPEG and WebP images and serves them inline', async () => {
-    for (const [name, bytes, expected] of [
-      ['shot.png', PNG_BYTES, 'image/png'],
-      ['shot.jpg', JPEG_BYTES, 'image/jpeg'],
-      ['shot.webp', WEBP_BYTES, 'image/webp'],
+    for (const [name, bytes] of [
+      ['shot.png', PNG_BYTES],
+      ['shot.jpg', JPEG_BYTES],
+      ['shot.webp', WEBP_BYTES],
     ] as const) {
       const response = await upload(sessionId, { name, bytes, type: 'image/png' });
       expect(response.status, name).toBe(201);
 
-      const metadata = (await response.json()) as { id: string; media_type: string };
-      expect(metadata.media_type).toBe(expected);
+      // F3: every image is normalized to a metadata-free PNG preview.
+      const metadata = (await response.json()) as {
+        id: string;
+        media_type: string;
+        derived: { width?: number; height?: number; preview?: string };
+      };
+      expect(metadata.media_type).toBe('image/png');
+      expect(metadata.derived.preview).toBe('preview');
+      expect(metadata.derived.width).toBeGreaterThan(0);
 
       const raw = await api(`/api/v1/attachments/${metadata.id}/raw`);
       expect(raw.status).toBe(200);
-      expect(raw.headers.get('content-type')).toBe(expected);
+      expect(raw.headers.get('content-type')).toBe('image/png');
       expect(raw.headers.get('content-disposition')).toBe(`inline; filename="${name}"`);
     }
   });
@@ -526,5 +533,79 @@ describe('F2 validation and security rejections', () => {
 
     expect(last?.status).toBe(429);
     expect(((await last!.json()) as { error: { code: string } }).error.code).toBe('RATE_LIMITED');
+  });
+});
+
+describe('F3 normalization through the endpoints', () => {
+  it('normalizes an oversized EXIF-laden image and serves the sanitized preview', async () => {
+    const source = await sharp({
+      create: { width: 2400, height: 1800, channels: 3, background: { r: 90, g: 20, b: 30 } },
+    })
+      .withExifMerge({ IFD0: { ImageDescription: 'SECRET-ROUTE-EXIF' } })
+      .jpeg()
+      .toBuffer();
+
+    const response = await upload(sessionId, {
+      name: 'photo.jpg',
+      bytes: source,
+      type: 'image/jpeg',
+    });
+    expect(response.status).toBe(201);
+
+    const metadata = (await response.json()) as {
+      id: string;
+      media_type: string;
+      derived: { width: number; height: number; preview: string };
+    };
+
+    expect(metadata.derived.width).toBeLessThanOrEqual(ATTACHMENT_LIMITS.maxImageDimension);
+    expect(metadata.derived.height).toBeLessThanOrEqual(ATTACHMENT_LIMITS.maxImageDimension);
+    expect(metadata.derived.preview).toBe('preview');
+    expect(metadata.media_type).toBe('image/png');
+
+    const raw = await api(`/api/v1/attachments/${metadata.id}/raw`);
+    expect(raw.status).toBe(200);
+    expect(raw.headers.get('content-type')).toBe('image/png');
+    expect(raw.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(raw.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+    expect(raw.headers.get('content-disposition')).toBe('inline; filename="photo.jpg"');
+
+    const served = Buffer.from(await raw.arrayBuffer());
+    const meta = await sharp(served).metadata();
+    expect(meta.exif).toBeUndefined();
+    expect(meta.width).toBe(1568);
+    expect(meta.height).toBe(1176);
+    expect(served.includes(Buffer.from('SECRET-ROUTE-EXIF'))).toBe(false);
+  });
+
+  it('rejects a corrupt PNG with 400, not 201', async () => {
+    const corrupt = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(128, 0x42),
+    ]);
+
+    const response = await upload(sessionId, { name: 'broken.png', bytes: corrupt });
+    expect(response.status).toBe(400);
+
+    const body = (await response.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+
+    // Nothing was left behind.
+    const rows = getDb().prepare('SELECT COUNT(*) AS n FROM attachments').get() as { n: number };
+    expect(rows.n).toBe(0);
+  });
+
+  it('truncates a large text file and reports it explicitly', async () => {
+    const big = 'x'.repeat(ATTACHMENT_LIMITS.maxExtractedTextChars + 5000);
+    const response = await upload(sessionId, { name: 'long.txt', bytes: Buffer.from(big) });
+    expect(response.status).toBe(201);
+
+    const metadata = (await response.json()) as {
+      derived: { truncated: boolean; characters: number; originalCharacters: number };
+    };
+
+    expect(metadata.derived.truncated).toBe(true);
+    expect(metadata.derived.characters).toBe(ATTACHMENT_LIMITS.maxExtractedTextChars);
+    expect(metadata.derived.characters).toBeLessThan(metadata.derived.originalCharacters);
   });
 });

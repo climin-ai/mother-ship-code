@@ -2530,3 +2530,102 @@ expected 400 to be 201`. Restored and verified by `grep`.
   sweeps (interrupted `processing`, 24-hour abandoned uploads).
 * The Caddy `request_body` limit was configured and documented but not exercised
   behind a real Caddy instance in this round.
+
+---
+
+## 34. F3 — attachment normalization (16 Dec 2026)
+
+### `sharp` install
+
+`pnpm --filter @mothership/server add sharp` → **`sharp@0.35.6`** in
+`apps/server/package.json` + `pnpm-lock.yaml` only.
+
+* Prebuilt optional dependencies resolved: `@img/sharp-linux-x64@0.35.6` and
+  `@img/sharp-libvips-linux-x64@1.3.5` (libvips 8.18.8).
+* Loaded in Node 22 with no compile step and encoded a PNG in a smoke check.
+* **`pnpm-workspace.yaml` byte-for-byte unchanged** (diffed before/after) — no
+  `allowBuilds` entry was needed.
+
+### What was built
+
+| Piece | File |
+| :--- | :--- |
+| Shared bounds | `packages/shared/src/attachment.schema.ts` — `maxExtractedTextChars` 100 000, `maxImagePixels` 24 000 000, `imageProcessingTimeoutMs` 15 000 |
+| Normalization | `apps/server/src/services/attachments.service.ts` — `normalizeText`, `normalizeImage`, `readNormalizedText`, updated `createAttachment` / `readAttachmentById` / `updateAttachmentStatus` |
+| Tests | `attachments.service.test.ts` (29), `attachments.routes.test.ts` (21) |
+
+**Text.** `normalizeText` decodes with `TextDecoder('utf-8', { fatal: true })`,
+refuses NUL bytes and `file-type` signatures (still allowing only
+`application/xml` under `.xml`), then bounds the text to
+`maxExtractedTextChars` **by code point** (`Array.from`) so a surrogate pair is
+never split. `derived` records `{ truncated, characters, originalCharacters }`;
+a truncated upload also writes a server-controlled `extracted` file, and
+`readNormalizedText(sessionId, id)` returns the bounded text with the same
+containment checks — ready for F4.
+
+**Images.** `normalizeImage` decodes with `sharp` using `limitInputPixels`
+(24 MP), `sequentialRead` and `failOn: 'error'`, rejects any format other than
+png/jpeg/webp, auto-orients, downscales with `fit: 'inside'` +
+`withoutEnlargement: true` to ≤ 1568 px, and re-encodes to PNG **without
+`withMetadata()`**, which drops EXIF, GPS, IPTC, XMP and comments. The pass
+races a hard timeout (default 15 s, injectable for tests). `derived` records
+`{ width, height, preview: 'preview' }`; the preview is written under the
+attachment directory and served by `GET …/raw` instead of the original.
+
+**State.** `updateAttachmentStatus` now treats `derived: null` as "clear" and
+`derived: undefined` as "preserve". A normalization failure throws before any
+row or directory is written, so a rejected upload leaves nothing behind.
+
+### Test coverage
+
+* Text within bound (exact counts) and over bound (`truncated: true`, exact
+  `characters`/`originalCharacters`, valid UTF-8, no lone surrogate, `extracted`
+  artifact present).
+* NUL / invalid UTF-8 / binary disguised as text rejected; XML allowed only
+  under `.xml`.
+* Downscale 2400×1800 → 1568×1176; small image not enlarged; PNG/JPEG/WebP all
+  normalize to PNG.
+* EXIF embedded in the fixture (verified present before) is absent after
+  normalization in both `metadata()` and raw bytes.
+* Oversized pixel count (6000×6000 and a 50-pixel ceiling) rejected without
+  decoding; corrupt and truncated images rejected.
+* Processing timeout rejects with `CONFLICT`.
+* Route: oversized EXIF JPEG uploads to `201` with `derived` and `/raw` serves a
+  1568×1176 PNG with `nosniff`, `default-src 'none'; sandbox` and no EXIF; a
+  corrupt PNG returns `400` and leaves no row; a large text file returns
+  `truncated: true` with `characters < originalCharacters`.
+
+### Mutation evidence
+
+| Mutation | Result |
+| :--- | :--- |
+| `withMetadata()` added and the 1568 downscale removed | **3 failures** — `expected 2400 to be less than or equal to 1568` (service + route) and the EXIF check `expected Buffer[…] to be undefined` |
+| `limitInputPixels` and the pixel-ceiling check removed | **1 failure** — `rejects an oversized pixel count without decoding it → promise resolved instead of rejecting` |
+
+Both reverted and verified by `grep`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/server test` | **367 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **367 server + 193 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 39 completed, 8 pending, `next_slice` = F4 |
+
+### Remaining F4–F7 scope and limitations
+
+* **F4** wires `readNormalizedText` and the image preview into
+  `convertToModelMessages()` / `streamText()` with the per-model vision flag.
+* Image previews are always PNG, so `media_type` on an image row is the
+  normalized type (`image/png`), not the uploaded one.
+* A timed-out normalization rejects the upload; there is no partial `failed`
+  row because the row is only written after normalization succeeds.
+* `sharp` prebuilt binaries were verified on this Linux x64 glibc host only; the
+  musl/Alpine image path is expected but unverified until D4.
+* F5/F6 UI and F7 lifecycle sweeps remain.

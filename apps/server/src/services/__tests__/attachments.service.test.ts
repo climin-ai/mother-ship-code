@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import sharp, { type Sharp } from 'sharp';
 import {
   ApiError,
   sanitizeAttachmentName,
@@ -20,9 +21,12 @@ import {
   getAttachment,
   getAttachmentInSession,
   listSessionAttachments,
+  normalizeImage,
   readAttachmentBytes,
+  readNormalizedText,
   removeSessionAttachmentFiles,
   sessionAttachmentBytes,
+  updateAttachmentStatus,
 } from '../attachments.service.js';
 
 /**
@@ -556,5 +560,233 @@ describe('F1 path-jail and safety', () => {
     expect(ATTACHMENT_LIMITS.maxSessionBytes).toBe(100 * 1024 * 1024);
     expect(ATTACHMENT_LIMITS.maxImageDimension).toBe(1568);
     expect(ATTACHMENT_LIMITS.maxImagesPerTurn).toBe(3);
+  });
+});
+
+describe('F3 text normalization', () => {
+  it('records exact counts when the text fits the bound', async () => {
+    const text = 'hello world';
+    const created = await createAttachment({
+      session_id: sessionId,
+      original_name: 'small.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from(text),
+    });
+
+    expect(created.derived).toEqual({
+      truncated: false,
+      characters: text.length,
+      originalCharacters: text.length,
+    });
+
+    const normalized = await readNormalizedText(sessionId, created.id);
+    expect(normalized.text).toBe(text);
+  });
+
+  it('truncates on a code-point boundary and records both counts', async () => {
+    // Emoji are surrogate pairs: a naive slice could split one and corrupt UTF-8.
+    const limit = ATTACHMENT_LIMITS.maxExtractedTextChars;
+    const original = `${'a'.repeat(limit - 1)}😀tail`;
+    const created = await createAttachment({
+      session_id: sessionId,
+      original_name: 'big.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from(original),
+    });
+
+    const derived = created.derived!;
+    expect(derived.truncated).toBe(true);
+    expect(derived.characters).toBe(limit);
+    expect(derived.originalCharacters).toBe(Array.from(original).length);
+    expect(derived.characters).toBeLessThan(derived.originalCharacters!);
+
+    const normalized = await readNormalizedText(sessionId, created.id);
+    expect(Array.from(normalized.text).length).toBe(limit);
+    // Valid UTF-8 and no lone surrogate.
+    expect(() =>
+      new TextEncoder().encodeInto(normalized.text, new Uint8Array(1024 * 1024)),
+    ).not.toThrow();
+    expect(
+      /[\uD800-\uDFFF]/.test(normalized.text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')),
+    ).toBe(false);
+
+    // The bounded artifact exists next to the original.
+    const dir = path.join(attachmentRoot(), sessionId, created.id);
+    await expect(fs.stat(path.join(dir, 'extracted'))).resolves.toBeTruthy();
+    await expect(fs.stat(path.join(dir, 'original'))).resolves.toBeTruthy();
+  });
+
+  it('rejects NUL bytes, invalid UTF-8 and binary disguised as text', async () => {
+    for (const bytes of [
+      Buffer.from('a\u0000b'),
+      Buffer.from([0xff, 0xfe, 0xfd]),
+      Buffer.from('89504e470d0a1a0a', 'hex'),
+    ]) {
+      await expect(
+        createAttachment({
+          session_id: sessionId,
+          original_name: 'bad.txt',
+          media_type: 'text/plain',
+          kind: 'text',
+          bytes,
+        }),
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    }
+  });
+
+  it('allows XML under .xml only', async () => {
+    const xml = Buffer.from('<?xml version="1.0" encoding="UTF-8"?><root><ok/></root>');
+
+    const ok = await createAttachment({
+      session_id: sessionId,
+      original_name: 'ok.xml',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: xml,
+    });
+    expect(ok.derived?.truncated).toBe(false);
+
+    await expect(
+      createAttachment({
+        session_id: sessionId,
+        original_name: 'bad.txt',
+        media_type: 'text/plain',
+        kind: 'text',
+        bytes: xml,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+});
+
+describe('F3 image normalization', () => {
+  /** A solid-colour PNG of the requested size, optionally carrying metadata. */
+  async function png(width: number, height: number, withMetadata = false): Promise<Buffer> {
+    let pipeline = sharp({
+      create: { width, height, channels: 3, background: { r: 10, g: 40, b: 80 } },
+    });
+    if (withMetadata) {
+      pipeline = pipeline.withExifMerge({
+        IFD0: { ImageDescription: 'SECRET-EXIF-DESCRIPTION' },
+        IFD2: { ImageDescription: 'SECRET-IPTC' },
+      });
+    }
+    return pipeline.png().toBuffer();
+  }
+
+  it('downscales a large image to the 1568 px bound, preserving aspect ratio', async () => {
+    const bytes = await png(2400, 1800);
+    const normalized = await normalizeImage(bytes);
+
+    expect(normalized.derived.width).toBeLessThanOrEqual(ATTACHMENT_LIMITS.maxImageDimension);
+    expect(normalized.derived.height).toBeLessThanOrEqual(ATTACHMENT_LIMITS.maxImageDimension);
+    expect(normalized.derived.preview).toBe('preview');
+    // 2400x1800 is 4:3 → 1568x1176.
+    expect(normalized.derived.width).toBe(1568);
+    expect(normalized.derived.height).toBe(1176);
+    expect(normalized.mediaType).toBe('image/png');
+
+    const meta = await sharp(normalized.preview).metadata();
+    expect(meta.width).toBe(1568);
+    expect(meta.height).toBe(1176);
+  });
+
+  it('never enlarges a small image', async () => {
+    const normalized = await normalizeImage(await png(40, 30));
+    expect(normalized.derived.width).toBe(40);
+    expect(normalized.derived.height).toBe(30);
+  });
+
+  it('normalizes PNG, JPEG and WebP', async () => {
+    for (const [format, encode] of [
+      ['png', (s: Sharp) => s.png()],
+      ['jpeg', (s: Sharp) => s.jpeg()],
+      ['webp', (s: Sharp) => s.webp()],
+    ] as const) {
+      const source = await encode(
+        sharp({ create: { width: 20, height: 20, channels: 3, background: { r: 1, g: 2, b: 3 } } }),
+      ).toBuffer();
+
+      const normalized = await normalizeImage(source);
+      expect(normalized.mediaType, format).toBe('image/png');
+      const meta = await sharp(normalized.preview).metadata();
+      expect(meta.format).toBe('png');
+    }
+  });
+
+  it('strips EXIF and every other metadata from the preview', async () => {
+    const withExif = await png(32, 32, true);
+
+    // Prove the fixture really carries metadata before normalization.
+    const before = await sharp(withExif).metadata();
+    expect(before.exif).toBeDefined();
+
+    const normalized = await normalizeImage(withExif);
+    const after = await sharp(normalized.preview).metadata();
+
+    expect(after.exif).toBeUndefined();
+    expect(after.xmp).toBeUndefined();
+    expect(after.iptc).toBeUndefined();
+    expect(after.icc).toBeUndefined();
+
+    // Raw byte inspection: the marker strings cannot survive the re-encode.
+    expect(normalized.preview.includes(Buffer.from('SECRET-EXIF-DESCRIPTION'))).toBe(false);
+    expect(normalized.preview.includes(Buffer.from('SECRET-IPTC'))).toBe(false);
+  });
+
+  it('rejects an oversized pixel count without decoding it', async () => {
+    // 6000x6000 = 36 MP, above the 24 MP ceiling.
+    const huge = await sharp({
+      create: { width: 6000, height: 6000, channels: 3, background: { r: 0, g: 0, b: 0 } },
+    })
+      .png()
+      .toBuffer();
+
+    await expect(normalizeImage(huge)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    // With a tiny ceiling the same file is refused before decode too.
+    await expect(normalizeImage(await png(100, 100), { maxPixels: 50 })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+  });
+
+  it('rejects a corrupt or truncated image cleanly', async () => {
+    // Valid PNG magic, then garbage.
+    const corrupt = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(64, 7),
+    ]);
+    await expect(normalizeImage(corrupt)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    const truncated = (await png(64, 64)).subarray(0, 30);
+    await expect(normalizeImage(truncated)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('rejects when processing exceeds the timeout', async () => {
+    const bytes = await png(200, 200);
+    await expect(normalizeImage(bytes, { timeoutMs: 0 })).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+  });
+
+  it('clears derived_json on explicit null and preserves it on undefined', async () => {
+    const created = await createAttachment({
+      session_id: sessionId,
+      original_name: 'ok.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('ok'),
+    });
+    expect(created.derived).not.toBeNull();
+
+    const preserved = updateAttachmentStatus(sessionId, created.id, { status: 'ready' });
+    expect(preserved.derived).not.toBeNull();
+
+    const cleared = updateAttachmentStatus(sessionId, created.id, {
+      status: 'failed',
+      derived: null,
+    });
+    expect(cleared.derived).toBeNull();
   });
 });

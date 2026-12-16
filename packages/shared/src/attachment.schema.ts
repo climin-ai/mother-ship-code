@@ -36,6 +36,20 @@ export const ATTACHMENT_LIMITS = {
   maxImagesPerTurn: 3,
   /** Longest original filename kept for display. */
   maxNameLength: 120,
+  /**
+   * F3: the most text characters handed to the model from one attachment.
+   * Longer files are truncated on a code-point boundary and the DTO records
+   * `truncated: true` so nothing is silently shortened.
+   */
+  maxExtractedTextChars: 100_000,
+  /**
+   * F3: the decoded pixel ceiling for an image. A header claiming more pixels
+   * than this is refused before any decode, which is the decompression-bomb
+   * guard.
+   */
+  maxImagePixels: 24_000_000,
+  /** F3: hard ceiling for one image normalization pass. */
+  imageProcessingTimeoutMs: 15_000,
 } as const;
 
 /** A conservative extension allowlist. Anything else is refused with an explanation. */

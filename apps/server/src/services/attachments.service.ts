@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ApiError } from '@mothership/shared';
+import sharp, { type Metadata, type Sharp } from 'sharp';
+import { fileTypeFromBuffer } from 'file-type';
+import { ApiError, ATTACHMENT_LIMITS } from '@mothership/shared';
 import {
   attachmentDerivedSchema,
   sanitizeAttachmentName,
@@ -48,6 +50,8 @@ import {
 /** Server-controlled filenames inside `<attachment_id>/`. */
 const ORIGINAL_FILE = 'original';
 const PREVIEW_FILE = 'preview';
+/** F3: the bounded text artifact, written only when a file was truncated. */
+const EXTRACTED_FILE = 'extracted';
 
 /** Ids are UUIDs or slugs; anything else is rejected before touching disk. */
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -195,6 +199,196 @@ function requireActiveSession(sessionId: string, workspaceId?: string): string {
   return session.workspace_id;
 }
 
+/* ── F3: normalization ────────────────────────────────────────────────────── */
+
+export interface NormalizedText {
+  text: string;
+  derived: AttachmentDerived;
+  /** True when the text was cut to the canonical character bound. */
+  truncated: boolean;
+}
+
+/**
+ * F3: validate and bound a text attachment.
+ *
+ * Encoding is checked strictly (`fatal: true`), NUL bytes are refused, and the
+ * `file-type` signature check allows only the XML declaration under `.xml`. The
+ * text is then cut to `maxExtractedTextChars` on a **code-point boundary** — a
+ * plain `slice` could split a surrogate pair and produce invalid UTF-16.
+ */
+export async function normalizeText(bytes: Buffer, extension: string): Promise<NormalizedText> {
+  if (bytes.byteLength > ATTACHMENT_LIMITS.maxTextBytes) {
+    throw new ApiError('VALIDATION_ERROR', 'Text attachments are limited to 2 MB', {
+      max_bytes: ATTACHMENT_LIMITS.maxTextBytes,
+    });
+  }
+
+  if (bytes.includes(0)) {
+    throw new ApiError('VALIDATION_ERROR', 'The file contains binary data and is not valid text', {
+      reason: 'binary',
+    });
+  }
+
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new ApiError('VALIDATION_ERROR', 'The file is not valid UTF-8 text', {
+      reason: 'encoding',
+    });
+  }
+
+  const detected = await fileTypeFromBuffer(bytes);
+  const isXmlText = extension === '.xml' && detected?.mime === 'application/xml';
+
+  if (detected && !isXmlText) {
+    throw new ApiError('VALIDATION_ERROR', 'The file contains binary data and is not valid text', {
+      reason: 'binary',
+      detected: detected.mime,
+    });
+  }
+
+  const originalCharacters = Array.from(text).length;
+
+  if (originalCharacters <= ATTACHMENT_LIMITS.maxExtractedTextChars) {
+    return {
+      text,
+      truncated: false,
+      derived: { truncated: false, characters: originalCharacters, originalCharacters },
+    };
+  }
+
+  // `Array.from` iterates by code point, so the cut can never split a surrogate.
+  const bounded = Array.from(text).slice(0, ATTACHMENT_LIMITS.maxExtractedTextChars).join('');
+
+  return {
+    text: bounded,
+    truncated: true,
+    derived: {
+      truncated: true,
+      characters: Array.from(bounded).length,
+      originalCharacters,
+    },
+  };
+}
+
+export interface NormalizedImage {
+  preview: Buffer;
+  derived: AttachmentDerived;
+  mediaType: string;
+}
+
+export interface NormalizeImageOptions {
+  /** Test seam: shortens the processing timeout so the kill path is exercised. */
+  timeoutMs?: number;
+  /** Test seam: overrides the pixel ceiling. */
+  maxPixels?: number;
+}
+
+/**
+ * F3: decode, downscale and re-encode an image with no metadata.
+ *
+ * Three protections, in order:
+ *
+ * 1. **`limitInputPixels`** refuses a header that claims more pixels than the
+ *    ceiling before any pixel buffer is allocated — the decompression-bomb
+ *    guard. `sequentialRead` avoids holding every scanline at once.
+ * 2. **`fit: 'inside'`, `withoutEnlargement: true`** caps the longest side at
+ *    1568 px without upscaling a small image.
+ * 3. **Re-encoding** drops EXIF, GPS, IPTC, XMP and comments: `sharp` copies
+ *    metadata only when asked with `withMetadata()`, and we never ask.
+ *
+ * The whole pass races a hard timeout; a slow or stuck decode rejects.
+ */
+export async function normalizeImage(
+  bytes: Buffer,
+  options: NormalizeImageOptions = {},
+): Promise<NormalizedImage> {
+  if (bytes.byteLength > ATTACHMENT_LIMITS.maxImageBytes) {
+    throw new ApiError('PAYLOAD_TOO_LARGE', 'Images are limited to 10 MB', {
+      max_bytes: ATTACHMENT_LIMITS.maxImageBytes,
+    });
+  }
+
+  const timeoutMs = options.timeoutMs ?? ATTACHMENT_LIMITS.imageProcessingTimeoutMs;
+  const maxPixels = options.maxPixels ?? ATTACHMENT_LIMITS.maxImagePixels;
+
+  const run = async (): Promise<NormalizedImage> => {
+    let pipeline: Sharp;
+
+    try {
+      pipeline = sharp(bytes, {
+        limitInputPixels: maxPixels,
+        sequentialRead: true,
+        failOn: 'error',
+      });
+    } catch {
+      throw new ApiError('VALIDATION_ERROR', 'The image could not be decoded');
+    }
+
+    let metadata: Metadata;
+    try {
+      metadata = await pipeline.metadata();
+    } catch {
+      throw new ApiError('VALIDATION_ERROR', 'The image could not be decoded');
+    }
+
+    if (metadata.format !== 'png' && metadata.format !== 'jpeg' && metadata.format !== 'webp') {
+      throw new ApiError('VALIDATION_ERROR', 'The image format is not supported');
+    }
+
+    if (metadata.width && metadata.height && metadata.width * metadata.height > maxPixels) {
+      throw new ApiError(
+        'VALIDATION_ERROR',
+        'The image dimensions exceed the allowed pixel count',
+        {
+          max_pixels: maxPixels,
+        },
+      );
+    }
+
+    try {
+      // `rotate()` auto-orients from EXIF *before* the metadata is dropped.
+      const { data, info } = await sharp(bytes, {
+        limitInputPixels: maxPixels,
+        sequentialRead: true,
+        failOn: 'error',
+      })
+        .rotate()
+        .resize({
+          width: ATTACHMENT_LIMITS.maxImageDimension,
+          height: ATTACHMENT_LIMITS.maxImageDimension,
+          fit: 'inside',
+          withoutEnlargement: true,
+        })
+        .png({ compressionLevel: 9 })
+        .toBuffer({ resolveWithObject: true });
+
+      return {
+        preview: data,
+        mediaType: 'image/png',
+        derived: { width: info.width, height: info.height, preview: PREVIEW_FILE },
+      };
+    } catch {
+      throw new ApiError('VALIDATION_ERROR', 'The image could not be processed');
+    }
+  };
+
+  let timer: NodeJS.Timeout | undefined;
+
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new ApiError('CONFLICT', 'The image took too long to process', { reason: 'timeout' }));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([run(), timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export interface CreateAttachmentInput {
   session_id: string;
   workspace_id?: string;
@@ -222,7 +416,32 @@ export async function createAttachment(input: CreateAttachmentInput): Promise<At
   const originalName = sanitizeAttachmentName(input.original_name);
 
   const storageKey = `${sessionId}/${id}`;
-  const derivedJson = input.derived ? JSON.stringify(input.derived) : null;
+
+  /**
+   * F3: normalize before anything is written as `ready`.
+   *
+   * Text is validated and bounded; an image is decoded, downscaled and
+   * re-encoded without metadata. A normalization failure throws before a row or
+   * a directory exists, so a rejected upload leaves nothing behind.
+   */
+  let derived = input.derived ?? null;
+  let mediaType = input.media_type;
+  let extractedText: string | null = null;
+  let preview: Buffer | null = null;
+
+  if (input.kind === 'text') {
+    const extension = path.extname(originalName).toLowerCase();
+    const normalized = await normalizeText(input.bytes, extension);
+    derived = normalized.derived;
+    if (normalized.truncated) extractedText = normalized.text;
+  } else {
+    const normalized = await normalizeImage(input.bytes);
+    derived = normalized.derived;
+    mediaType = normalized.mediaType;
+    preview = normalized.preview;
+  }
+
+  const derivedJson = derived ? JSON.stringify(derived) : null;
   const status = input.status ?? 'ready';
 
   await fs.mkdir(directory, { recursive: true });
@@ -231,6 +450,12 @@ export async function createAttachment(input: CreateAttachmentInput): Promise<At
 
   try {
     await fs.writeFile(originalPath, input.bytes, { flag: 'wx' });
+    if (extractedText !== null) {
+      await fs.writeFile(path.join(directory, EXTRACTED_FILE), extractedText, { flag: 'wx' });
+    }
+    if (preview) {
+      await fs.writeFile(path.join(directory, PREVIEW_FILE), preview, { flag: 'wx' });
+    }
   } catch {
     await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
     throw new ApiError('CONFLICT', 'The attachment could not be stored');
@@ -242,7 +467,7 @@ export async function createAttachment(input: CreateAttachmentInput): Promise<At
       session_id: sessionId,
       workspace_id: workspaceId,
       original_name: originalName,
-      media_type: input.media_type,
+      media_type: mediaType,
       size_bytes: input.bytes.byteLength,
       kind: input.kind,
       storage_key: storageKey,
@@ -346,15 +571,61 @@ export async function readAttachmentById(
   }
 
   const directory = await attachmentDirectory(row.session_id, row.id);
-  const originalPath = path.join(directory, ORIGINAL_FILE);
 
-  await assertContainedFile(originalPath);
+  /**
+   * F3: an image is served from its normalized `preview` — downscaled and
+   * stripped of metadata — never from the original bytes. Text serves the
+   * original file.
+   */
+  const fileName = row.kind === 'image' ? PREVIEW_FILE : ORIGINAL_FILE;
+  const filePath = path.join(directory, fileName);
 
-  const bytes = await fs.readFile(originalPath).catch(() => {
+  await assertContainedFile(filePath);
+
+  const bytes = await fs.readFile(filePath).catch(() => {
     throw new ApiError('NOT_FOUND', 'Attachment content is not available');
   });
 
   return { bytes, metadata: toAttachmentMetadata(row) };
+}
+
+/**
+ * F3: the bounded text of a text attachment, ready for the model pipeline.
+ *
+ * Returns the stored `extracted` artifact when the upload was truncated, and the
+ * original text otherwise — so F4 never has to read unbounded raw bytes or
+ * guess which file to open. The path is contained exactly like every other read.
+ */
+export async function readNormalizedText(
+  sessionId: string,
+  id: string,
+): Promise<{ text: string; metadata: AttachmentMetadata }> {
+  const safeSession = assertSafeId(sessionId, 'session_id');
+  const safeId = assertSafeId(id, 'attachment_id');
+  const row = findAttachmentInSession(safeSession, safeId);
+
+  if (!row) throw new ApiError('NOT_FOUND', 'Attachment not found');
+
+  if (row.kind !== 'text') {
+    throw new ApiError('VALIDATION_ERROR', 'Attachment is not a text attachment');
+  }
+
+  if (row.status !== 'ready') {
+    throw new ApiError('CONFLICT', 'Attachment is not ready');
+  }
+
+  const directory = await attachmentDirectory(row.session_id, row.id);
+  const metadata = toAttachmentMetadata(row);
+  const truncated = metadata.derived?.truncated === true;
+  const filePath = path.join(directory, truncated ? EXTRACTED_FILE : ORIGINAL_FILE);
+
+  await assertContainedFile(filePath);
+
+  const bytes = await fs.readFile(filePath).catch(() => {
+    throw new ApiError('NOT_FOUND', 'Attachment content is not available');
+  });
+
+  return { text: bytes.toString('utf8'), metadata };
 }
 
 /** Update the processing outcome of an existing attachment. */
@@ -374,10 +645,18 @@ export function updateAttachmentStatus(
 
   if (!row) throw new ApiError('NOT_FOUND', 'Attachment not found');
 
+  // F3: an explicit `null` clears `derived_json`; `undefined` leaves it alone.
+  const derivedJson =
+    input.derived === undefined
+      ? row.derived_json
+      : input.derived === null
+        ? null
+        : JSON.stringify(input.derived);
+
   updateAttachment({
     id: safeId,
     status: input.status,
-    derived_json: input.derived ? JSON.stringify(input.derived) : row.derived_json,
+    derived_json: derivedJson,
     media_type: input.media_type ?? row.media_type,
     size_bytes: input.size_bytes ?? row.size_bytes,
   });
@@ -442,6 +721,7 @@ export const attachmentStorage = {
   list: listSessionAttachments,
   read: readAttachmentBytes,
   readById: readAttachmentById,
+  readNormalizedText,
   update: updateAttachmentStatus,
   bytes: sessionAttachmentBytes,
   delete: deleteAttachment,

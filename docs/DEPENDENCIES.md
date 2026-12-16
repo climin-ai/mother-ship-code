@@ -169,8 +169,7 @@ sandbox: see `docs/SECURITY.md` §3.7 and §4.2.
 ## Pending Approval (F0 Evaluation — Not Installed)
 
 Two packages were proposed for Phase F and both were **approved by the
-operator for Phase F**. `file-type` was installed in F2; `sharp` is still
-scheduled for F3.
+operator for Phase F**. `file-type` was installed in F2 and `sharp` in F3.
 
 ### `sharp`
 
@@ -180,8 +179,11 @@ scheduled for F3.
 | **License** | Apache-2.0 |
 | **Why** | Decoding a user-supplied PNG/JPEG/WebP safely needs a real decoder with explicit pixel, dimension and memory caps and a processing timeout. A malformed or hostile image must be rejected without allocating unbounded memory, and metadata (GPS, EXIF, comments) must be stripped before the model or a preview ever sees the bytes. Node's built-ins have no image decoder; a hand-written decoder would be a large, security-sensitive surface. |
 | **Alternatives considered** | `canvas`/`node-canvas` (native Cairo toolchain, heavier install, no better limits), `jimp` (pure JS, slower, weaker format support), `imagemagick` CLI (external binary, shell coupling, inconsistent availability in the image), sharpening in the browser (untrusted client; the server must validate anyway). |
-| **Native binary / pnpm 12 `allowBuilds`** | `sharp` ships prebuilt `libvips` bindings as platform-specific optional dependencies (`@img/sharp-linux-x64`, `@img/sharp-linuxmusl-x64`, `@img/sharp-linux-arm64`, …). On Node 22 on Debian/Bookworm (`linux-x64` glibc) and on `node:22-alpine` (musl) the prebuilt packages resolve from optional dependencies and **no compile step is required** — so `allowBuilds` should not need a `sharp` entry. It must be verified at install time: if the resolved version falls back to a source build, `sharp` would need `allowBuilds: sharp: true` and a build toolchain in the image, which is a reason to reject that fallback rather than approve it. |
-| **Status** | **Approved by operator — not yet installed; scheduled for F3 installation and prebuilt optional-dependency verification.** |
+| **Native binary / pnpm 12 `allowBuilds`** | `sharp` ships prebuilt `libvips` bindings as platform-specific optional dependencies (`@img/sharp-linux-x64`, `@img/sharp-linuxmusl-x64`, `@img/sharp-linux-arm64`, …). On Node 22 on Debian/Bookworm (`linux-x64` glibc) and on `node:22-alpine` (musl) the prebuilt packages resolve from optional dependencies and **no compile step is required** — so `allowBuilds` should not need a `sharp` entry. Verified at install in F3: the prebuilt `@img/sharp-linux-x64` and
+`@img/sharp-libvips-linux-x64` packages resolved, `sharp` loaded in Node 22 and
+encoded an image with no compile step, and `pnpm-workspace.yaml` stayed
+byte-for-byte unchanged — **no `allowBuilds` entry was needed**. |
+| **Status** | **Installed in F3** (`sharp@0.35.6`). Prebuilt optional dependencies resolved (`@img/sharp-linux-x64@0.35.6`, `@img/sharp-libvips-linux-x64@1.3.5`), loaded in Node 22 with no compile step, and `pnpm-workspace.yaml` was byte-for-byte unchanged — no `allowBuilds` entry was needed. |
 
 ### `file-type`
 

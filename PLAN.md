@@ -274,7 +274,7 @@
   * Files: `apps/server/src/routes/attachments.routes.ts`, `docs/API.md`
   * **Verify:** `pnpm --filter @mothership/server test`
 
-- [ ] **F3 Normalize attachments before model access**
+- [x] **F3 Normalize attachments before model access**
   * Priority: High
   * Build: Validate text encoding and reject binary disguised as text; enforce extraction and context limits with explicit truncation; validate image format, decode limits, downscale and strip metadata with processing timeouts.
   * Files: `apps/server/src/services/attachments.service.ts`
