@@ -4,11 +4,13 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 /**
- * Slide-over right drawer shell (DESIGN.md §6.3).
+ * Right drawer shell (DESIGN.md §6.3).
  *
- * Anchored below the sub-header, 340px or 360px wide, solid `#111215` with a
- * drawer shadow. Escape closes it and focus returns to whatever opened it
- * (DESIGN.md §7). It is not modal: the canvas stays readable behind it.
+ * G8: below `lg` it stays an anchored overlay drawer with a shadow; from `lg`
+ * up it docks in-flow inside the workspace flex row (340px VPS Files / 360px
+ * Context) so the canvas remains symmetrically centred between open panels.
+ * Escape closes it and focus returns to whatever opened it (DESIGN.md §7). It
+ * is not modal: the canvas stays readable.
  */
 export function SlideOverDrawer({
   open,
@@ -61,10 +63,14 @@ export function SlideOverDrawer({
     <aside
       aria-label={title}
       className={cn(
-        'absolute bottom-0 end-0 top-[44px] z-30 flex flex-col border-s border-line bg-sidebar shadow-drawer',
+        'flex flex-col border-s border-line bg-sidebar',
+        // Below `lg`: anchored overlay drawer with a shadow.
+        'max-lg:absolute max-lg:bottom-0 max-lg:end-0 max-lg:top-[44px] max-lg:z-30 max-lg:shadow-drawer',
         'max-lg:pb-[env(safe-area-inset-bottom)] max-lg:ps-[env(safe-area-inset-left)]',
         // E3: below `lg` the drawer takes the viewport width instead of overflowing it.
         'max-lg:w-[calc(100vw-1rem)] max-lg:max-w-[420px]',
+        // G8: docked in-flow on desktop; the flex row keeps the canvas centred.
+        'lg:static lg:inset-auto lg:shrink-0 lg:shadow-none',
         width === 'files' ? 'lg:w-[340px]' : 'lg:w-[360px]',
       )}
     >

@@ -13,8 +13,8 @@
 **Mothership Code** feels like a precision-engineered mission-control terminal for senior developers: **matte, quiet, solid, and authoritative**. It draws from the utilitarian clarity of Linear and OpenCode—near-black surfaces, crisp hairlines, a cherry-red primary accent, a restrained royal-blue secondary accent that marks tools and permissions, and monospace telemetry that puts the agent's live work front and center.
 
 ### 3 Core Design Principles
-1. **Solid & Matte, Never Flashy:** Surfaces are opaque near-blacks separated by `1px` hairlines. Zero neon, zero gradient washes, zero frosted glass. Hierarchy comes from surface elevation, typography, and the two brand accents used sparingly.
-2. **Execution First, Chrome Second:** The full-width Agent Execution Canvas is the hero. Navigation, telemetry, and file trees stay compact or live in on-demand slide-over drawers.
+1. **Solid & Matte, Never Flashy:** Surfaces are opaque near-blacks separated by `1px` hairlines. Zero neon, zero gradient washes, zero frosted glass. Hierarchy comes from surface elevation, typography, and the two brand accents used sparingly. **Option A Login-only Showcase Exception (G8):** the left showcase panel of the split-screen `/login` screen alone may use an animated obsidian-to-cherry radial mesh gradient (`#111215`, `#2b1219`, `#8e132d`, `#a81837`) with solid `#16181D` / `#23262E` / `#F2F4F7` showcase tiles; the workspace and the right-hand auth form remain strictly solid and matte.
+2. **Execution First, Chrome Second:** The full-width Agent Execution Canvas is the hero. Navigation, telemetry, and file trees stay compact or live in on-demand drawers; on desktop the right drawers dock in-flow and the left sidebar resizes without stealing focus from the canvas.
 3. **Explicit State & Safety:** Because the agent runs real commands on a Linux VPS, every destructive action, permission level, and tool state (running, passed, failed, aborted) must be unmistakable through color-coded badges and clear keyboard-accessible controls.
 
 ---
@@ -31,6 +31,15 @@ royal secondary carry the PRD values.
 They are **not** the preset's verbatim defaults. Where a brand colour cannot meet
 the contrast threshold for a role, an accessible variant is used for that role
 only and the measurement is recorded in §2.7.
+
+**G8 Option A Login-only Showcase Exception:** every workspace surface, component
+and state stays strictly solid and matte (no blur, no translucency, no gradient
+washes). The one exception is the left showcase panel of the split-screen Login
+screen, which renders the animated `.login-showcase-mesh` obsidian-to-cherry
+radial mesh using `#111215`, `#2b1219`, `#8e132d` and `#a81837`, with solid
+`#16181D` / `#23262E` / `#F2F4F7` feature tiles. The right auth panel keeps the
+standard solid tokens and the real single-admin password form (no fake OAuth
+buttons).
 
 ### 2.1 Rule: two brand accents, semantic colour only where it means something
 
@@ -178,7 +187,9 @@ Rules:
 4. **One component tree.** Appearance is expressed only through CSS custom
    properties, never through conditional markup or a second set of components.
 5. **Solid surfaces only.** No appearance may introduce translucency, blur,
-   gradients or a glow. Borders and elevation do the work.
+   gradients or a glow. Borders and elevation do the work. (The sole exception is
+   the documented G8 Option A login-only showcase panel mesh in §1/§6.1; the
+   workspace and auth form never use it.)
 6. **The accents do not move.** Both themes keep the same cherry red and the
    same royal blue; only the neutral ramp and the accessible variants of the
    surface / text roles differ between them.
@@ -256,9 +267,21 @@ Tailwind's standard scale, strictly: `1, 1.5, 2, 2.5, 3, 4, 5, 6, 8`. Fixed stru
 | :--- | :--- |
 | Top Workspace Tab Bar | `h-[44px]` |
 | Workspace Sub-Header | `h-[44px]` |
-| Left Collapsible Sidebar | `w-[240px]` |
-| Right Drawers | `w-[340px]` (VPS Files) / `w-[360px]` (Context) |
-| Agent Execution Canvas | `max-w-[896px]`, centered |
+| Left Collapsible Sidebar | default `240px`, resizable `180px–380px` (persisted), off-canvas below `lg` |
+| Right Drawers | `340px` (VPS Files) / `360px` (Context), docked in-flow at `lg+`, overlay below `lg` |
+| Agent Execution Canvas | `max-w-[960px]` Comfortable / `max-w-[1200px]` Wide, centered with `px-6 sm:px-8` |
+
+**G8 layout and brand notes:** the desktop sidebar width is persisted as
+`sidebarWidth` (`180..380`, default `240`) with an RTL-aware pointer/keyboard
+resize separator (double-click resets to `240`). On `lg+`, open right drawers are
+static flex children inside the workspace row so `<main>` stays symmetrically
+centred between panels; below `lg` they remain anchored overlays. The
+`MothershipMark` logo is theme-aware: `/mothership-logo.png` (dark navy tile,
+`dark:hidden`) in Light and `/mothership-logo-dark.png` (pale tile,
+`hidden dark:block`) in Dark, both 512×512. The live model activity strip
+(`Thinking…` / `Working…` / `Writing…`) uses a compact solid `bg-surface` card
+with a pure-CSS animated orbital SVG and 3-bar telemetry pulse, accented royal
+for thinking/working and cherry for writing, paused under reduced motion.
 
 ### Border Radius
 Derived from `--radius: 0.625rem` (`10px`):
@@ -400,31 +423,49 @@ no new colour, and logical properties throughout (`ps-*`/`pe-*`, `ms-*`/`me-*`,
 * **VPS Files drawer preview:** collapsible directory/file tree (`<details>/<summary>`, caret rotates, `data-file-tree`), click a file to fetch `GET /api/v1/workspaces/:id/file?path=...`; read-only line-numbered preview with `Copy` and `Insert @path in prompt`, a loading spinner, crimson `role="alert"` errors, and a `text-amber-text` note when truncated at 500 lines / 50 KB.
 
 ### 5.11 Preferences & Repository Removal (G5)
-* **Preferences** (`localStorage` key `mothership.preferences`, guarded like `theme.ts`) control real UI: timeline width (`Comfortable` `max-w-[896px]` / `Wide` `max-w-[1120px]`), wrap code blocks, collapse long assistant messages (with `Show full message` / `Show less`), expand diff viewer automatically, show bottom IDE status bar, show Welcome Tour on startup, default composer mode (`Build`/`Plan`/`Ask`) and default reasoning effort.
+* **Preferences** (`localStorage` key `mothership.preferences`, guarded like `theme.ts`) control real UI: timeline width (`Comfortable` `max-w-[960px]` / `Wide` `max-w-[1200px]`), persisted resizable sidebar width (`180–380px`, default `240px`), wrap code blocks, collapse long assistant messages (with `Show full message` / `Show less`), expand diff viewer automatically, show bottom IDE status bar, show Welcome Tour on startup, default composer mode (`Build`/`Plan`/`Ask`) and default reasoning effort.
 * **Remove repository:** confirmation dialog (`max-w-md`) naming the repo, explaining sessions/history are soft-deleted, an optional checkbox **Also delete repository files from /workspaces**, `Cancel` and crimson `Remove Repo` buttons; errors use `role="alert"` and a crimson toast. Available from WorkspaceDetails and Settings → Projects.
 
 ---
 
 ## 6. Page Layouts
 
-### 6.1 Single-Admin Login Screen (`/login`)
-Full-viewport base canvas, centered `380px` card (`--card`, hairline border, `rounded-xl`, `p-6`):
-1. Mothership logo mark + `Mothership Code` title + host subtitle
-2. Single `Admin Password` input with an error state
-3. Full-width cherry `Sign In` button with a loading spinner
-4. Footer note: `Self-hosted VPS · HTTP-only JWT session`
+### 6.1 Single-Admin Login Screen (`/login`, G8 Option A split screen)
+Responsive two-column split (`grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2 lg:p-8`):
+1. **Left Showcase Panel (Option A login-only exception):** rounded frame
+   (`rounded-2xl border border-cherry-border`) with the animated
+   `.login-showcase-mesh` obsidian-to-cherry radial mesh (`#111215`, `#2b1219`,
+   `#8e132d`, `#a81837`; pure CSS, no `color-mix(`/blur, paused under reduced
+   motion), decorative horizontal ruler ticks on both edges, `MothershipMark` +
+   `Mothership Code` lockup, animated orbital/beacon visual, display headline
+   `Ship code from any browser`, subtitle `Self-hosted AI coding workspace on
+   your VPS with path-jailed tools, Nexus Auto vision, and one-click GitHub PRs.`,
+   and a cluster of crisp solid feature tiles (`Workspace Jail`,
+   `Nexus Auto Vision`, `Git Diff & PRs`, `Isolated Shell`, `@file & /compact`)
+   using solid `#16181D` / `#23262E` / `#F2F4F7` and subtle CSS float motion;
+   bright text uses `text-primary-foreground`, never `text-white`.
+2. **Right Auth Panel:** centered on solid `bg-canvas` inside `max-w-[380px]`
+   with `MothershipMark`, `Welcome to Mothership Code`, mono host domain, and a
+   solid `bg-surface border border-line rounded-xl p-6` form containing the
+   single `Admin Password` input, inline validation/401/429/network `role="alert"`
+   errors, full-width cherry `Sign In` button (loading `Signing in…`), and footer
+   note `Self-hosted VPS · HTTP-only JWT session`. Real single-admin auth only —
+   no fake OAuth buttons.
+3. **Mobile (`390px`):** the columns stack with a compact showcase header above
+   the form and zero horizontal overflow.
 
 ### 6.2 Main Agent Workspace (`/`)
 Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 1. **Top Horizontal Workspace Tab Bar (`44px`):** Sidebar toggle, brand mark, VPS SSD indicator from `GET /api/v1/system`, horizontally scrollable repo tabs with close (`×`), `+ Clone Repo` trigger, and a `tok/s` readout shown only while streaming.
-2. **Left Collapsible Sidebar (`240px`):** `Home`, live `Search sessions...`, `Automations` with a quiet `/next` label, `New session` button (`border-line bg-surface hover:border-line-strong hover:bg-elevated`), a `VPS Projects` accordion with nested chat sessions (active `Home`/session rows use `bg-elevated font-medium text-ink border-s-2 border-cherry`; active project summaries use `text-ink font-medium`; `plan` is quiet mono `text-royal-text`), and a footer with the `/workspaces` mount path plus a `Docker OK` status dot.
-3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed centred at `max-w-[896px]` (**Comfortable**) or `max-w-[1120px]` (**Wide**), quiet read-only tool rows, collapsed grouped exploration batches (hairline `<details>`, summary + preview, expandable to `border-t border-line` rows), collapsible Shell cards, `Edit File` badges, summaries, long assistant messages collapsed with `Show full message` when the preference is on, and collapsible `Changed files` diff cards (auto-expanded per preference) with a **Commit & Open PR** button. WorkspaceDetails adds **Remove Repo** with the purge confirmation.
-4. **On-Demand Slide-Over Right Drawers:**
+2. **Left Resizable Collapsible Sidebar (`240px` default, `180–380px`):** `Home`, live `Search sessions...`, `Automations` with a quiet `/next` label, `New session` button (`border-line bg-surface hover:border-line-strong hover:bg-elevated`), a `VPS Projects` accordion with nested chat sessions (active `Home`/session rows use `bg-elevated font-medium text-ink border-s-2 border-cherry`; active project summaries use `text-ink font-medium`; `plan` is quiet mono `text-royal-text`), and a footer with the `/workspaces` mount path plus a `Docker OK` status dot. A desktop-only trailing-edge separator (`role="separator"`, `180..380`) resizes and persists the width with RTL-aware pointer drag, keyboard arrows (`±16px`, `Home`/`End`) and double-click reset to `240px`; below `lg` the sidebar remains an off-canvas drawer.
+3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed centred at `max-w-[960px]` (**Comfortable**) or `max-w-[1200px]` (**Wide**) with symmetric `px-6 sm:px-8` spacing, quiet read-only tool rows, collapsed grouped exploration batches (hairline `<details>`, summary + preview, expandable to `border-t border-line` rows), collapsible Shell cards, `Edit File` badges, summaries, long assistant messages collapsed with `Show full message` when the preference is on, and collapsible `Changed files` diff cards (auto-expanded per preference) with a **Commit & Open PR** button. While `useChat()` is `submitted`/`streaming`, a solid `AgentActivityIndicator` strip at the bottom of the feed derives `Thinking…` / `Working…` / `Writing…` from the trailing assistant parts (with the running tool verb and an animated orbital + 3-bar telemetry pulse, royal for thinking/working and cherry for writing, paused under reduced motion) and vanishes when the run completes. WorkspaceDetails adds **Remove Repo** with the purge confirmation.
+4. **On-Demand Right Drawers (docked `lg+`, overlay below `lg`):**
    * **Context & Telemetry Inspector (`360px`):** metric grid, raw message log, `Export JSON`, and **Compact** action (spinner while summarizing into a continuation session).
    * **VPS Files & `PLAN.md` Drawer (`340px`):** collapsible workspace file tree (5 levels) with read-only line-numbered preview, `Copy`, `Insert @path in prompt`, `Changed on VPS` list, `Attachments` (quiet `Loading attachments…` line) and the `/next` slice queue — all four sections separated by `border-t border-line pt-3` hairlines, with the queue on a neutral `mt-4 rounded-lg border border-line bg-card p-3` card (never a royal surface).
-5. **Floating Bottom Composer (`max-w-[896px]` / `max-w-[1120px] mx-auto`):** removable context chips, an auto-growing textarea supporting keyboard-navigable `@file` mention and `/` command popovers (`bg-popover border-border` above the composer), `#` skills and an honest `! shell (disabled)` hint when D2.1 disables shell execution, plus a bottom toolbar where only the **VPS SSD Permission** pill is bordered.
+   * On `lg+` both drawers are static flex children inside the workspace row (`border-s border-line bg-sidebar`, no shadow) so the canvas stays symmetrically centred between open panels; below `lg` they remain anchored overlay drawers with `max-lg:shadow-drawer`.
+5. **Floating Bottom Composer (`max-w-[960px]` / `max-w-[1200px] mx-auto`, `px-6 sm:px-8`):** removable context chips, an auto-growing textarea supporting keyboard-navigable `@file` mention and `/` command popovers (`bg-popover border-border` above the composer), `#` skills and an honest `! shell (disabled)` hint when D2.1 disables shell execution, plus a bottom toolbar where only the **VPS SSD Permission** pill is bordered.
 6. **Bottom IDE Status Bar (`28px`, toggleable):** live/ready dot, `workspace@branch`, changed-files shortcut, shell/permission status, `tok/s`, API health and `Settings / About`, using 6px semantic dots + neutral labels per §5.6 and `py-0.5 leading-4` so text never clips.
-7. **Full-Pane Settings & About (overlay workspace):** replaces the Settings popup; sections Preferences, Appearance, Shortcuts, Providers (connected keys + popular `+ Connect` presets), Models (live browser with Search/All/Free/Paid/Refresh/badges/default), Projects (search, PLAN badge, PAT add/rotate, `+ Clone Repo`, remove), Server & Security and About (`MothershipMark`, Version 1.0.0, stack, Buildathon credit, domain/GitHub/Docs links, Replay Welcome Tour).
+7. **Full-Pane Settings & About (overlay workspace):** replaces the Settings popup; sections Preferences, Appearance, Shortcuts, Providers (connected keys + popular `+ Connect` presets), Models (live browser with Search/All/Free/Paid/Refresh/badges/default), Projects (search, PLAN badge, PAT add/rotate, `+ Clone Repo`, remove), Server & Security and About (`MothershipMark` theme-aware `/mothership-logo.png` Light / `/mothership-logo-dark.png` Dark, Version 1.0.0, stack, Buildathon credit, domain/GitHub/Docs links, Replay Welcome Tour).
 
 ### 6.3 Modals
 * **Welcome & Feature Tour (`max-w-lg`):** five-card first-login tour with Previous/Next, `1 / 5` step indicator, Skip, and Get Started / Clone Your First Repo; reopenable from Settings → Product Tour and WorkspaceDetails.

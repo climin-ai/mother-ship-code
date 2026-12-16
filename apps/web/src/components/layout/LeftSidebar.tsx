@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   CaretDown,
   FileCode,
@@ -10,6 +18,14 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type { SessionDto, WorkspaceDto } from '@mothership/shared';
+import {
+  clampSidebarWidth,
+  DEFAULT_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  updatePreferences,
+  usePreferences,
+} from '@/lib/preferences';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -51,8 +67,73 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     selectedProvider,
   } = useSessionStore();
 
+  const preferences = usePreferences();
+  const sidebarWidth = preferences.sidebarWidth;
+  const asideRef = useRef<HTMLElement>(null);
+  const stopResizeRef = useRef<(() => void) | null>(null);
+
   const [creating, setCreating] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  // G8: clean up a live resize if the sidebar unmounts mid-drag.
+  useEffect(() => () => stopResizeRef.current?.(), []);
+
+  /** RTL-aware: dragging the trailing edge outward widens the sidebar. */
+  function isRtlSidebar(): boolean {
+    const aside = asideRef.current;
+    return aside ? getComputedStyle(aside).direction === 'rtl' : false;
+  }
+
+  function handleResizePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    stopResizeRef.current?.();
+
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    const rtl = isRtlSidebar();
+    const previousUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = 'none';
+
+    function onPointerMove(moveEvent: PointerEvent): void {
+      if (moveEvent.pointerId !== pointerId) return;
+      const delta = (moveEvent.clientX - startX) * (rtl ? -1 : 1);
+      updatePreferences({ sidebarWidth: clampSidebarWidth(startWidth + delta) });
+    }
+
+    function stop(): void {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      document.body.style.userSelect = previousUserSelect;
+      if (stopResizeRef.current === stop) stopResizeRef.current = null;
+    }
+
+    stopResizeRef.current = stop;
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  }
+
+  function handleResizeKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    const rtl = isRtlSidebar();
+    let next: number | null = null;
+
+    if (event.key === 'ArrowLeft') {
+      next = sidebarWidth + (rtl ? 16 : -16);
+    } else if (event.key === 'ArrowRight') {
+      next = sidebarWidth + (rtl ? -16 : 16);
+    } else if (event.key === 'Home') {
+      next = MIN_SIDEBAR_WIDTH;
+    } else if (event.key === 'End') {
+      next = MAX_SIDEBAR_WIDTH;
+    }
+
+    if (next === null) return;
+    event.preventDefault();
+    updatePreferences({ sidebarWidth: clampSidebarWidth(next) });
+  }
 
   /** E3-R1: Escape closes the mobile drawer and puts focus back on its trigger. */
   useEffect(() => {
@@ -145,12 +226,14 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
       ) : null}
 
       <aside
+        ref={asideRef}
         aria-label="Projects and sessions"
         role={mobileSidebarOpen ? 'dialog' : undefined}
         aria-modal={mobileSidebarOpen ? true : undefined}
         data-mobile-open={mobileSidebarOpen ? 'true' : 'false'}
+        style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}
         className={cn(
-          'flex w-[240px] shrink-0 flex-col border-e border-line bg-sidebar',
+          'relative flex w-[240px] shrink-0 flex-col border-e border-line bg-sidebar lg:w-[var(--sidebar-width)]',
           'max-lg:fixed max-lg:inset-y-0 max-lg:start-0 max-lg:z-40 max-lg:w-[280px] max-lg:max-w-[85vw] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:ps-[env(safe-area-inset-left)]',
           'max-lg:shadow-drawer max-lg:transition-transform max-lg:duration-150',
           mobileSidebarOpen
@@ -396,6 +479,25 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             </button>
           </div>
         </div>
+
+        {/* G8: desktop-only trailing-edge resize handle (180–380px, persisted). */}
+        {!sidebarCollapsed ? (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            aria-valuemin={MIN_SIDEBAR_WIDTH}
+            aria-valuemax={MAX_SIDEBAR_WIDTH}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            onPointerDown={handleResizePointerDown}
+            onKeyDown={handleResizeKeyDown}
+            onDoubleClick={() => updatePreferences({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH })}
+            className="absolute inset-y-0 end-0 z-20 hidden lg:flex w-2 cursor-col-resize touch-none items-center justify-center transition-colors duration-150 hover:bg-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span aria-hidden="true" className="h-8 w-0.5 rounded-full bg-line" />
+          </div>
+        ) : null}
       </aside>
     </>
   );

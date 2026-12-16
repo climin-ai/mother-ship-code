@@ -87,16 +87,18 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
             </div>
           )}
         </main>
+
+        {/* G8: right drawers live inside the workspace flex row so on `lg+` they
+            dock in-flow and keep `<main>` symmetrically centred between panels. */}
+        <ContextDrawer open={drawer === 'context'} onClose={() => setDrawer(null)} />
+        <VpsFilesDrawer
+          open={drawer === 'files'}
+          onClose={() => setDrawer(null)}
+          onExecuteNextSlice={(prompt) => setQueuedPrompt(prompt)}
+        />
       </div>
 
       {preferences.showStatusBar ? <StatusBar /> : null}
-
-      <ContextDrawer open={drawer === 'context'} onClose={() => setDrawer(null)} />
-      <VpsFilesDrawer
-        open={drawer === 'files'}
-        onClose={() => setDrawer(null)}
-        onExecuteNextSlice={(prompt) => setQueuedPrompt(prompt)}
-      />
 
       <CloneRepoModal />
       <SettingsDialog

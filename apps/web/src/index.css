@@ -151,6 +151,120 @@
   }
 }
 
+/* G8: live agent activity indicator (orbital ring + 3-bar telemetry pulse). */
+@keyframes agent-activity-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes agent-activity-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes agent-activity-beacon {
+  0%,
+  100% {
+    transform: scale(0.85);
+  }
+  50% {
+    transform: scale(1.15);
+  }
+}
+
+/* G8: Option A login-only showcase mesh and motion. */
+@keyframes login-mesh-drift {
+  0%,
+  100% {
+    background-position:
+      0% 0%,
+      100% 0%,
+      50% 100%;
+  }
+  50% {
+    background-position:
+      30% 20%,
+      70% 30%,
+      40% 80%;
+  }
+}
+
+@keyframes login-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes login-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.agent-activity-orbit {
+  animation: agent-activity-orbit 1.8s linear infinite;
+}
+
+.agent-activity-bar {
+  height: 100%;
+  transform-origin: bottom;
+  animation: agent-activity-bar 0.9s ease-in-out infinite;
+}
+
+.agent-activity-beacon {
+  transform-origin: center;
+  animation: agent-activity-beacon 1.2s ease-in-out infinite;
+}
+
+.login-showcase-mesh {
+  background-color: #111215;
+  background-image:
+    radial-gradient(circle at 18% 22%, #8e132d 0%, transparent 44%),
+    radial-gradient(circle at 84% 16%, #a81837 0%, transparent 40%),
+    radial-gradient(circle at 54% 92%, #2b1219 0%, transparent 56%);
+  background-size:
+    140% 140%,
+    130% 130%,
+    160% 160%;
+  background-position:
+    0% 0%,
+    100% 0%,
+    50% 100%;
+  animation: login-mesh-drift 18s ease-in-out infinite;
+}
+
+.login-float {
+  animation: login-float 5s ease-in-out infinite;
+}
+
+.login-ruler-ticks {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    #23262e 0,
+    #23262e 1px,
+    transparent 1px,
+    transparent 12px
+  );
+}
+
+.login-orbit {
+  animation: login-orbit 16s linear infinite;
+}
+
+.login-orbit-reverse {
+  animation: login-orbit 24s linear infinite reverse;
+}
+
 /* ── Light ─────────────────────────────────────────────────────────────────── */
 :root {
   --background: #ffffff;
@@ -367,5 +481,15 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .agent-activity-orbit,
+  .agent-activity-bar,
+  .agent-activity-beacon,
+  .login-showcase-mesh,
+  .login-float,
+  .login-orbit,
+  .login-orbit-reverse {
+    animation: none !important;
   }
 }

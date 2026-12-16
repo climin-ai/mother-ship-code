@@ -8,7 +8,7 @@ import { readableRunError } from '@/lib/run-error';
 import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
 import { runSubmission } from '@/lib/submission';
 import { isProviderKeyMissing } from '@/lib/model-selection';
-import { usePreferences } from '@/lib/preferences';
+import { timelineWidthClass, usePreferences } from '@/lib/preferences';
 import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
 import {
   attachmentsBlockReason,
@@ -141,8 +141,7 @@ function AgentCanvas({
   } = useSessionStore();
   const { refreshDiff, refreshTelemetry } = useInspectorStore();
   const preferences = usePreferences();
-  const timelineMaxWidth =
-    preferences.timelineWidth === 'wide' ? 'max-w-[1120px]' : 'max-w-[896px]';
+  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
 
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<SessionMode>(activeSession?.mode ?? 'build');
@@ -555,12 +554,13 @@ function AgentCanvas({
       <div className="min-h-0 min-w-0 w-full flex-1 overflow-y-auto">
         <AgentFeed
           messages={messages as UIMessage[]}
+          status={status}
           onQuickStart={disabled ? undefined : submit}
           disabled={disabled || streaming}
           attachments={sessionAttachments}
         />
 
-        <div className={cn('mx-auto w-full px-4 pb-4', timelineMaxWidth)}>
+        <div className={cn('mx-auto w-full px-6 pb-4 sm:px-8', timelineMaxWidth)}>
           <DiffViewerCard />
         </div>
       </div>

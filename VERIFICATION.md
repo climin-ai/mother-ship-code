@@ -4269,3 +4269,150 @@ uncommitted for review.
 
 PLAN.md: C2 checked; R3 remains unchecked. All C2 changes are unstaged and
 uncommitted for review.
+
+---
+
+## 52. G8 — Launch UI/UX polish, Option A split login and theme-aware logo (16 Dec 2026)
+
+### Implemented
+* **Theme-aware logo:** resized the supplied 1024×1024 dark logo with `sharp`
+  to a 512×512 `apps/web/public/mothership-logo-dark.png` (matching the 512×512
+  `mothership-logo.png`). `MothershipMark` now renders `/mothership-logo.png`
+  (`dark:hidden`) in Light and `/mothership-logo-dark.png` (`hidden dark:block`)
+  in Dark, both with `alt="Mothership Code"` and the same sizing `className`.
+* **Resizable sidebar:** `preferences.ts` exports `MIN_SIDEBAR_WIDTH = 180`,
+  `MAX_SIDEBAR_WIDTH = 380`, `DEFAULT_SIDEBAR_WIDTH = 240`,
+  `clampSidebarWidth`, `timelineWidthClass` (`comfortable -> max-w-[960px]`,
+  `wide -> max-w-[1200px]`) and persists `sidebarWidth` (rounded/clamped,
+  fallback 240). `LeftSidebar` reads the persisted width into a CSS custom
+  property (`w-[240px] lg:w-[var(--sidebar-width)]`), keeps the `max-lg`
+  off-canvas drawer behaviour, and adds a desktop-only `role="separator"`
+  trailing-edge handle (180–380, RTL-aware pointer drag on window events,
+  `ArrowLeft`/`ArrowRight` ±16px, `Home`/`End`, double-click reset to 240) with
+  solid `hover:bg-ring` and visible focus outline.
+* **Centred canvas and docked drawers:** `WorkspacePage` now renders
+  `ContextDrawer` and `VpsFilesDrawer` inside the workspace flex row after
+  `<main>`. `SlideOverDrawer` stays an anchored overlay below `lg`
+  (`max-lg:absolute ... max-lg:shadow-drawer`) and docks in-flow at `lg+`
+  (`lg:static lg:inset-auto lg:shrink-0 lg:shadow-none`, `340px` files /
+  `360px` context, `border-s border-line bg-sidebar`). `AgentFeed`,
+  `AgentWorkspace`, `FloatingComposer` and `WorkspaceDetails` share
+  `timelineWidthClass(preferences.timelineWidth)` with symmetric
+  `px-6 sm:px-8` spacing while preserving the existing `min-w-0` / overflow
+  contract strings.
+* **Live model activity indicator:** added `lib/agent-activity.ts`
+  (`deriveAgentActivity(status, messages)`) returning `null` for `ready`/`error`
+  and deriving `thinking` / `working` / `writing` from the trailing assistant
+  message: running `tool-*` parts (`input-streaming`/`input-available`) map to
+  `Working…` + a tool verb (`Reading file`, `Listing files`, `Searching code`,
+  `Writing file`, `Running shell command`, `Inspecting diff`, fallback
+  `Running tool`); submitted/reasoning-without-text/no-text-yet map to
+  `Thinking…`; otherwise `Writing…`. Added `AgentActivityIndicator` (solid
+  `bg-surface` strip, inline orbital SVG + 3-bar telemetry pulse, royal for
+  thinking/working and cherry for writing, `role="status"`,
+  `aria-live="polite"`, `data-agent-activity`) with pure-CSS keyframes in
+  `index.css` and a reduced-motion guard. `AgentWorkspace` passes `status` into
+  `AgentFeed`, which renders the indicator inside the timeline even with only
+  the user prompt; it disappears when the run completes.
+* **Option A split login:** `LoginPage` is now a responsive two-column split
+  (`grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2 lg:p-8`). The left
+  showcase card uses the documented login-only animated `.login-showcase-mesh`
+  obsidian-to-cherry radial mesh (`#111215`, `#2b1219`, `#8e132d`, `#a81837`),
+  ruler ticks, brand lockup, orbital/beacon visual, headline
+  `Ship code from any browser`, subtitle, and five solid feature tiles
+  (`Workspace Jail`, `Nexus Auto Vision`, `Git Diff & PRs`, `Isolated Shell`,
+  `@file & /compact`) with `text-primary-foreground` (no `text-white`). The
+  right column keeps the real single-admin password form (`Welcome to Mothership
+  Code`, mono domain, `Admin Password`, validation/401/429/network `role="alert"`,
+  `Signing in…`, `Sign In`, footer) with no fake OAuth. Mobile stacks a compact
+  showcase header above the form.
+* **Docs:** updated `DESIGN.md` §1/§2/§2.6/§4/§5.11/§6.1/§6.2 (Option A
+  login-only exception, resizable sidebar, docked drawers, 960/1200 canvas,
+  activity indicator, theme-aware mark), `ARCHITECTURE.md` §2 (new files and
+  layout notes), `PLAN.md` (G8 `[x]`; R3 remains `[ ]`), and this section.
+
+### Tests added
+* `apps/web/src/lib/__tests__/preferences.test.ts` (+4 tests): sidebar bounds and
+  defaults, clamp/round/fallback behaviour, parse fallback, timeline width class
+  mapping.
+* `apps/web/src/lib/__tests__/agent-activity.test.ts` (+8 tests): ready/error
+  null, submitted thinking, reasoning thinking, running tool working with verb
+  mapping (including unknown fallback), completed tool + streaming text writing,
+  reasoning followed by text writing, blank text thinking, and prior assistant
+  followed by new user prompt thinking.
+* `apps/web/src/lib/__tests__/g8-ui.test.ts` (+9 tests): 512×512 dual logo PNG
+  dimensions and `MothershipMark` light/dark assets, Option A login split
+  showcase and real password form with no fake OAuth/`text-white`, login-only
+  mesh/activity keyframes and reduced-motion guard, resizable separator contract,
+  workspace row drawer docking, wider centred timeline/symmetric padding across
+  all four surfaces, and activity indicator wiring.
+
+### Isolated browser verification
+Fresh production build served by `apps/server` on `127.0.0.1:4320` with isolated
+temp SQLite/workspaces, local mock OpenAI-compatible SSE provider on `:4321`
+(delayed tool call `run_command sleep 1.4` + delayed streaming text), C2 runner
+sidecar on `:4322`, and headless Helium 0.23.1.1 / Chromium 159 via CDP on
+`:4323`. All temporary processes/ports were stopped after the run.
+
+* **Login:** Dark 1440×900 and Light 1440×900 show the split showcase card
+  (`688×836` at x=32), 2 ruler tick sets, headline, all 5 feature tiles, one
+  `Sign In` button, no horizontal overflow (`scrollWidth === innerWidth`).
+  Visible logo assets switch: Dark → `/mothership-logo-dark.png` (×2),
+  Light → `/mothership-logo.png` (×2). Mobile Dark 390×844 stacks a compact
+  showcase (`358×333`) above the form with `scrollWidth = innerWidth = 390`.
+  Real password login with `g8-demo-password` reached the authenticated
+  workspace shell; `document.cookie` does not expose `mothership_session`.
+* **Workspace symmetry at 1440×900 (Dark + Light):**
+  * Dark, VPS Files closed: `<main>` `240..1440` (width 1200), feed
+    `360..1320` (width 960) → left gutter `120px`, right gutter `120px`
+    (difference `0px`).
+  * Dark, VPS Files open: `<main>` `240..1100` (width 860), feed `240..1100`
+    (width 860) → gutters `0px / 0px` (difference `0px`); drawer
+    `1100..1440` width `340px`, computed position `static`.
+  * Light closed/open: same `120/120` and `0/0` gutters (difference `0px`);
+    drawer width `340px`, position `static`; visible logo
+    `/mothership-logo.png`.
+* **Sidebar resize:** dragged the separator `+80px` → live width updated
+  `240px → 320px` before release; after release width `320px`, `<main>` width
+  `1120px`, feed gutters `80px / 80px` (difference `0px`). Persisted
+  `localStorage` preferences contain `"sidebarWidth":320`; after reload the
+  sidebar width is `320px` and CSS var `--sidebar-width: 320px`.
+* **Live activity:** on a fresh session the indicator was observed as
+  `thinking` (`Thinking… Reasoning and planning next step`, at 8 ms),
+  `working` (`Working… Running shell command`, at 940 ms), and `writing`
+  (`Writing… Streaming response`, at 2859 ms); after completion
+  `[data-agent-activity]` was absent and the response `All done.` was visible.
+* **Mobile 390×844 (Dark + Light):** `scrollWidth = innerWidth = 390`
+  everywhere (no overflow). Off-canvas sidebar opens as a `280px` overlay
+  (`left 0..280`), VPS Files and Context drawers render as `position: absolute`
+  overlays width `374px` (`left 16..390`) inside the viewport; visible logo
+  switches between dark/light assets.
+* **Console / CSP:** 0 runtime console API errors, 0 JS exceptions, 0 CSP
+  violations, 0 network failures. The only browser network log entries were 8
+  expected `401 (Unauthorized)` responses from anonymous `GET /api/v1/auth/me`
+  checks while loading the login screen.
+* **Screenshots** (`/tmp/opencode/g8/shots/`): `login-dark-1440.png`,
+  `login-light-1440.png`, `login-dark-390.png`,
+  `workspace-dark-1440-closed.png`, `workspace-dark-1440-files-open.png`,
+  `workspace-light-1440-closed.png`, `workspace-light-1440-files-open.png`,
+  `workspace-dark-1440-sidebar-320.png`, `activity-thinking.png`,
+  `activity-working.png`, `activity-writing.png`, `activity-complete.png`,
+  `mobile-dark-workspace.png`, `mobile-dark-sidebar.png`,
+  `mobile-dark-files.png`, `mobile-dark-context.png`,
+  `mobile-light-workspace.png`, `mobile-light-sidebar.png`,
+  `mobile-light-files.png`, `mobile-light-context.png`.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **347 web passed** (29 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `git diff --check` | clean |
+
+PLAN.md: G8 checked; R3 remains unchecked. All G8 changes are unstaged and
+uncommitted for review.

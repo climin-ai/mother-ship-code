@@ -7,7 +7,9 @@ import { indexAttachments, readAttachmentReference } from '@/lib/attachment-card
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
 import { groupMessageParts, summarizeToolGroup, visibleFeedMessages } from '@/lib/feed-parts';
-import { usePreferences } from '@/lib/preferences';
+import { deriveAgentActivity } from '@/lib/agent-activity';
+import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { AgentActivityIndicator } from '@/components/canvas/AgentActivityIndicator';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -21,6 +23,8 @@ import { Card, CardContent } from '@/components/ui/card';
  */
 interface AgentFeedProps {
   messages: UIMessage[];
+  /** G8: live `useChat()` status for the animated activity indicator. */
+  status?: string;
   /** Shown when the session has no turns yet. */
   onQuickStart?: (prompt: string) => void;
   disabled?: boolean;
@@ -50,6 +54,7 @@ function isToolPart(part: { type: string }): boolean {
 
 export function AgentFeed({
   messages,
+  status,
   onQuickStart,
   disabled = false,
   attachments = [],
@@ -57,11 +62,11 @@ export function AgentFeed({
   const attachmentIndex = indexAttachments(attachments);
   const visibleMessages = visibleFeedMessages(messages);
   const preferences = usePreferences();
-  const timelineMaxWidth =
-    preferences.timelineWidth === 'wide' ? 'max-w-[1120px]' : 'max-w-[896px]';
+  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
+  const activity = deriveAgentActivity(status, messages);
   if (visibleMessages.length === 0) {
     return (
-      <div className={cn('mx-auto w-full min-w-0 px-4 py-10', timelineMaxWidth)}>
+      <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col gap-2 p-6">
             <h1 className="text-page-title text-ink">No prompts yet</h1>
@@ -95,7 +100,10 @@ export function AgentFeed({
     <div
       aria-live="polite"
       aria-label="Agent conversation"
-      className={cn('mx-auto flex w-full min-w-0 flex-col gap-4 px-4 py-6', timelineMaxWidth)}
+      className={cn(
+        'mx-auto flex w-full min-w-0 flex-col gap-4 px-6 py-6 sm:px-8',
+        timelineMaxWidth,
+      )}
     >
       {visibleMessages.map((message) => {
         const isUser = message.role === 'user';
@@ -203,6 +211,8 @@ export function AgentFeed({
           </article>
         );
       })}
+
+      {activity ? <AgentActivityIndicator activity={activity} /> : null}
     </div>
   );
 }

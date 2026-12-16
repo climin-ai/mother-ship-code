@@ -10,11 +10,17 @@ import { dismissWelcomeTour, resetWelcomeTour } from './welcome-tour';
  */
 export const PREFERENCES_STORAGE_KEY = 'mothership.preferences';
 
+/** G8: desktop sidebar resize bounds in CSS pixels. */
+export const MIN_SIDEBAR_WIDTH = 180;
+export const MAX_SIDEBAR_WIDTH = 380;
+export const DEFAULT_SIDEBAR_WIDTH = 240;
+
 export type TimelineWidth = 'comfortable' | 'wide';
 export type DefaultComposerMode = Extract<SessionMode, 'build' | 'plan' | 'ask'>;
 
 export interface Preferences {
   timelineWidth: TimelineWidth;
+  sidebarWidth: number;
   wrapCodeBlocks: boolean;
   collapseLongMessages: boolean;
   expandDiffViewer: boolean;
@@ -26,6 +32,7 @@ export interface Preferences {
 
 export const DEFAULT_PREFERENCES: Preferences = {
   timelineWidth: 'comfortable',
+  sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   wrapCodeBlocks: false,
   collapseLongMessages: true,
   expandDiffViewer: true,
@@ -34,6 +41,17 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultComposerMode: 'build',
   defaultReasoningEffort: 'max',
 };
+
+/** G8: clamp any persisted or dragged sidebar width to the documented bounds. */
+export function clampSidebarWidth(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SIDEBAR_WIDTH;
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(value)));
+}
+
+/** G8: map the timeline width preference to its centred canvas class. */
+export function timelineWidthClass(timelineWidth: TimelineWidth): string {
+  return timelineWidth === 'wide' ? 'max-w-[1200px]' : 'max-w-[960px]';
+}
 
 export interface PreferencesStorage {
   getItem(key: string): string | null;
@@ -75,6 +93,7 @@ export function parsePreferences(raw: unknown): Preferences {
 
   return {
     timelineWidth,
+    sidebarWidth: clampSidebarWidth(record.sidebarWidth),
     wrapCodeBlocks: booleanOr(record.wrapCodeBlocks, DEFAULT_PREFERENCES.wrapCodeBlocks),
     collapseLongMessages: booleanOr(
       record.collapseLongMessages,
@@ -136,6 +155,11 @@ export function setPreferences(patch: Partial<Preferences>): Preferences {
   writePreferences(next);
   for (const listener of listeners) listener();
   return next;
+}
+
+/** G8: readable alias used by live layout interactions (sidebar resize). */
+export function updatePreferences(patch: Partial<Preferences>): Preferences {
+  return setPreferences(patch);
 }
 
 export function subscribePreferences(listener: () => void): () => void {

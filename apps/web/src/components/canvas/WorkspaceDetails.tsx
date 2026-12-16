@@ -3,6 +3,8 @@ import { CircleNotch, Key, ShieldCheck } from '@phosphor-icons/react';
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
 import { ApiClientError, api, type WorkspacePullRequest } from '@/lib/api';
 import { formatShippedPrDate, safePullRequestUrl } from '@/lib/shipped-prs';
+import { timelineWidthClass, usePreferences } from '@/lib/preferences';
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -20,6 +22,8 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
   const { activeWorkspace, openCloneModal, refresh } = useWorkspaceStore();
   const { plan } = useInspectorStore();
+  const preferences = usePreferences();
+  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
 
   const patInputId = useId();
   const [patFormOpen, setPatFormOpen] = useState(false);
@@ -80,7 +84,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
 
   if (!activeWorkspace) {
     return (
-      <div className="mx-auto w-full max-w-[896px] px-4 py-10">
+      <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
             <h1 className="text-page-title text-ink">No repositories yet</h1>
@@ -134,7 +138,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
   return (
     <section
       aria-label="Workspace details"
-      className="mx-auto flex w-full max-w-[896px] flex-col gap-3 px-4 py-6"
+      className={cn('mx-auto flex w-full flex-col gap-3 px-6 py-6 sm:px-8', timelineMaxWidth)}
     >
       <Card>
         <CardContent className="p-4">

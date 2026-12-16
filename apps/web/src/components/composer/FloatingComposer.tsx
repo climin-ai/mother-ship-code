@@ -25,7 +25,7 @@ import {
   type SessionMode,
 } from '@mothership/shared';
 import { cn } from '@/lib/utils';
-import { usePreferences } from '@/lib/preferences';
+import { timelineWidthClass, usePreferences } from '@/lib/preferences';
 import { api } from '@/lib/api';
 import {
   filterFileMentions,
@@ -125,8 +125,7 @@ export function FloatingComposer({
   onRetryAttachment,
 }: FloatingComposerProps) {
   const preferences = usePreferences();
-  const timelineMaxWidth =
-    preferences.timelineWidth === 'wide' ? 'max-w-[1120px]' : 'max-w-[896px]';
+  const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** Enter/leave depth so moving over a child element does not flicker the hint. */
@@ -362,7 +361,7 @@ export function FloatingComposer({
   return (
     <div
       className={cn(
-        'mx-auto flex w-full min-w-0 flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]',
+        'mx-auto flex w-full min-w-0 flex-col gap-2 px-6 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8',
         timelineMaxWidth,
       )}
     >

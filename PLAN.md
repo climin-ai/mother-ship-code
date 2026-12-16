@@ -362,6 +362,12 @@
   * Files: `apps/server/src/runner/server.ts`, `apps/server/src/runner/index.ts`, `apps/server/src/agent/tools/sandbox-core.ts`, `apps/server/src/agent/tools/sandbox.ts`, `apps/server/src/agent/tools/run-command.ts`, `apps/server/src/config.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/package.json`, `Dockerfile`, `docker-compose.yml`, `.env.example`, `PRD.md`, `ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/SETUP.md`, `PLAN.md`, `VERIFICATION.md`
   * **Verify:** `pnpm --filter @mothership/server test:e2e`
 
+- [x] **G8 Launch UI/UX polish, Option A split login and theme-aware logo**
+  * Priority: High
+  * Build: Add theme-aware `MothershipMark` (`/mothership-logo.png` Light, `/mothership-logo-dark.png` Dark, both 512×512); add persisted resizable `LeftSidebar` (`180–380px`, default `240px`, RTL-aware pointer/keyboard/double-click reset); dock right drawers in-flow on `lg+` while keeping anchored overlays below `lg`; widen the centred canvas (`Comfortable: max-w-[960px]`, `Wide: max-w-[1200px]`) with symmetric `px-6 sm:px-8` spacing across feed, diff, composer and workspace details; add a pure-CSS animated `Thinking…`/`Working…`/`Writing…` activity indicator derived from `useChat()` status and trailing assistant parts; redesign `LoginPage` as the Option A split screen with the login-only obsidian-to-cherry showcase mesh and the real single-admin password form (no fake OAuth).
+  * Files: `apps/web/public/mothership-logo-dark.png`, `apps/web/src/components/brand/MothershipMark.tsx`, `apps/web/src/lib/preferences.ts`, `apps/web/src/components/layout/LeftSidebar.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/components/drawers/SlideOverDrawer.tsx`, `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/canvas/AgentWorkspace.tsx`, `apps/web/src/components/canvas/WorkspaceDetails.tsx`, `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/lib/agent-activity.ts`, `apps/web/src/components/canvas/AgentActivityIndicator.tsx`, `apps/web/src/pages/LoginPage.tsx`, `apps/web/src/index.css`, `apps/web/src/lib/__tests__/preferences.test.ts`, `apps/web/src/lib/__tests__/agent-activity.test.ts`, `apps/web/src/lib/__tests__/g8-ui.test.ts`, `DESIGN.md`, `ARCHITECTURE.md`, `PLAN.md`, `VERIFICATION.md`
+  * **Verify:** `pnpm test`
+
 ## Phase R: Release verification and submission
 
 - [x] **R1 Complete release regression testing**

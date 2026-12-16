@@ -122,6 +122,10 @@ mother-ship-code/
         ├── vite.config.ts            # Vite build + HTTPS /api/v1 dev proxy to Hono
         ├── tailwind.config.ts        # Locked DESIGN.md tokens
         ├── index.html                # Dark class default, no external font links
+        ├── public/
+        │   ├── mothership-logo.png       # G8: Light-mode brand mark (512×512)
+        │   ├── mothership-logo-dark.png  # G8: Dark-mode brand mark (512×512)
+        │   └── csp-eval-guard.js         # G6: same-origin CSP eval guard
         └── src/
             ├── main.tsx              # React root, local @fontsource/inter and @fontsource/jetbrains-mono imports
             ├── App.tsx               # Auth gate (/login vs /)
@@ -129,7 +133,8 @@ mother-ship-code/
             ├── lib/
             │   ├── api.ts            # Typed fetch wrapper with credentials & error normalization
             │   ├── welcome-tour.ts   # First-login tour dismissal persistence (localStorage)
-            │   ├── preferences.ts    # G5: persisted IDE/workspace preferences (useSyncExternalStore)
+            │   ├── preferences.ts    # G5/G8: persisted preferences incl. sidebarWidth clamp (180–380) + timelineWidthClass
+            │   ├── agent-activity.ts # G8: derive Thinking…/Working…/Writing… from useChat status + trailing parts
             │   ├── code-highlight.ts # G5: zero-dependency syntax tokenizer for code blocks
             │   ├── file-tree.ts      # G5: flat workspace file list → collapsible tree
             │   ├── composer-menus.ts # G2: @file mention and / slash-command helpers
@@ -141,17 +146,18 @@ mother-ship-code/
             │   ├── session-store.tsx   # Providers, sessions, streaming state and /compact handoff
             │   └── inspector-store.tsx # Diff, plan, file tree and telemetry fetches
             ├── pages/
-            │   ├── LoginPage.tsx     # Single-admin password login screen
-            │   └── WorkspacePage.tsx # 5-zone OpenCode-inspired main workspace shell
+            │   ├── LoginPage.tsx     # G8: Option A split-screen showcase + real single-admin password auth
+            │   └── WorkspacePage.tsx # 5-zone shell; drawers live inside the flex row for symmetric lg+ docking
             └── components/
                 ├── ui/               # shadcn/ui primitives styled strictly to DESIGN.md
                 ├── layout/
                 │   ├── TopWorkspaceBar.tsx   # Horizontal repo tabs, + Clone Repo, tok/s pill
                 │   ├── StatusBar.tsx          # G5: 28px IDE status bar (live, branch, changed, shell, tok/s)
-                │   ├── LeftSidebar.tsx       # Search, Automations/PLAN.md, VPS projects & sessions
+                │   ├── LeftSidebar.tsx       # G8: resizable persisted sidebar (180–380px) + mobile off-canvas drawer
                 │   └── WorkspaceSubHeader.tsx# Breadcrumb, ... menu, Context Ring, Extensions, Files
                 ├── canvas/
-                │   ├── AgentFeed.tsx         # Streaming feed; G5 timeline width + long-message collapse
+                │   ├── AgentFeed.tsx         # Streaming feed; G8 wider centred timeline + activity indicator wiring
+                │   ├── AgentActivityIndicator.tsx # G8: animated orbital/3-bar Thinking…/Working…/Writing… strip
                 │   ├── AgentWorkspace.tsx    # Chat controller, composer, streaming + @path handoff
                 │   ├── MarkdownText.tsx      # Safe Markdown; G5 line-numbered syntax-tinted code blocks
                 │   ├── WorkspaceDetails.tsx  # Repo summary, PAT, PLAN, PR history, Product Tour, Remove Repo
@@ -163,6 +169,7 @@ mother-ship-code/
                 │   ├── AttachmentBar.tsx     # F0: picker, drop target, chips, progress, errors
                 │   └── PermissionSelector.tsx# 4-tier VPS SSD permission popover
                 ├── drawers/
+                │   ├── SlideOverDrawer.tsx   # G8: overlay below lg, inline-docked flex panel at lg+ (340/360px)
                 │   ├── ContextDrawer.tsx     # Telemetry grid, raw message log, Export JSON
                 │   └── VpsFilesDrawer.tsx    # G5 file tree + read-only preview, changed files, PLAN.md /next
                 ├── settings/
