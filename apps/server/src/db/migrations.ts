@@ -172,6 +172,34 @@ const MIGRATIONS: readonly { id: string; sql: string }[] = [
         ON pull_requests(workspace_id, created_at DESC);
     `,
   },
+  {
+    // F1: session-scoped attachment metadata (docs/DATABASE.md §2.8). The bytes
+    // live under ${DATA_DIR}/attachments, never in the Git workspace.
+    id: '011_create_attachments',
+    sql: `
+      CREATE TABLE IF NOT EXISTS attachments (
+        id            TEXT PRIMARY KEY,
+        session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        original_name TEXT NOT NULL,
+        media_type    TEXT NOT NULL,
+        size_bytes    INTEGER NOT NULL CHECK (size_bytes >= 0),
+        kind          TEXT NOT NULL CHECK (kind IN ('text', 'image')),
+        storage_key   TEXT NOT NULL,
+        derived_json  TEXT DEFAULT NULL,
+        status        TEXT NOT NULL DEFAULT 'processing'
+                      CHECK (status IN ('processing', 'ready', 'failed')),
+        created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_attachments_session_created
+        ON attachments(session_id, created_at);
+
+      CREATE INDEX IF NOT EXISTS idx_attachments_status_updated
+        ON attachments(status, updated_at);
+    `,
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATIONS.map((migration) => migration.id);

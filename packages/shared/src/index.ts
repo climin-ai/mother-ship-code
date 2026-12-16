@@ -11,3 +11,4 @@ export * from './workspace.schema.js';
 export * from './errors.schema.js';
 export * from './chat.schema.js';
 export * from './cost.js';
+export * from './attachment.schema.js';

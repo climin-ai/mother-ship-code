@@ -976,3 +976,158 @@ export function countPullRequests(workspaceId: string): number {
       .get(workspaceId)?.total ?? 0
   );
 }
+
+/* ── Attachments (F1) ──────────────────────────────────────────────────────── */
+
+export interface AttachmentRow {
+  id: string;
+  session_id: string;
+  workspace_id: string;
+  original_name: string;
+  media_type: string;
+  size_bytes: number;
+  kind: 'text' | 'image';
+  /** Relative `<session_id>/<attachment_id>`; never an absolute path. */
+  storage_key: string;
+  derived_json: string | null;
+  status: 'processing' | 'ready' | 'failed';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InsertAttachmentInput {
+  id: string;
+  session_id: string;
+  workspace_id: string;
+  original_name: string;
+  media_type: string;
+  size_bytes: number;
+  kind: 'text' | 'image';
+  storage_key: string;
+  derived_json: string | null;
+  status: 'processing' | 'ready' | 'failed';
+}
+
+export function insertAttachment(input: InsertAttachmentInput): void {
+  getDb()
+    .prepare(
+      `INSERT INTO attachments
+         (id, session_id, workspace_id, original_name, media_type, size_bytes, kind,
+          storage_key, derived_json, status, created_at, updated_at)
+       VALUES
+         (@id, @session_id, @workspace_id, @original_name, @media_type, @size_bytes, @kind,
+          @storage_key, @derived_json, @status, ${NOW}, ${NOW})`,
+    )
+    .run(input);
+}
+
+/**
+ * F1: read an attachment only when its session **and** its workspace are both
+ * active. A soft-deleted session or workspace makes the row invisible, so a
+ * caller can never resolve an attachment through a deleted owner.
+ */
+export function findAttachmentOwned(id: string): AttachmentRow | null {
+  const row = getDb()
+    .prepare(
+      `SELECT a.* FROM attachments a
+         JOIN sessions s ON s.id = a.session_id
+         JOIN workspaces w ON w.id = a.workspace_id
+        WHERE a.id = ?
+          AND s.deleted_at IS NULL
+          AND w.deleted_at IS NULL
+        LIMIT 1`,
+    )
+    .get(id) as AttachmentRow | undefined;
+
+  return row ?? null;
+}
+
+/** F1: the same ownership check, additionally pinned to one session. */
+export function findAttachmentInSession(sessionId: string, id: string): AttachmentRow | null {
+  const row = getDb()
+    .prepare(
+      `SELECT a.* FROM attachments a
+         JOIN sessions s ON s.id = a.session_id
+         JOIN workspaces w ON w.id = a.workspace_id
+        WHERE a.id = ?
+          AND a.session_id = ?
+          AND s.deleted_at IS NULL
+          AND w.deleted_at IS NULL
+        LIMIT 1`,
+    )
+    .get(id, sessionId) as AttachmentRow | undefined;
+
+  return row ?? null;
+}
+
+export function listAttachmentsForSession(sessionId: string): AttachmentRow[] {
+  return getDb()
+    .prepare(
+      `SELECT a.* FROM attachments a
+         JOIN sessions s ON s.id = a.session_id
+         JOIN workspaces w ON w.id = a.workspace_id
+        WHERE a.session_id = ?
+          AND s.deleted_at IS NULL
+          AND w.deleted_at IS NULL
+        ORDER BY a.created_at ASC, a.rowid ASC`,
+    )
+    .all(sessionId) as AttachmentRow[];
+}
+
+export interface UpdateAttachmentInput {
+  id: string;
+  status: 'processing' | 'ready' | 'failed';
+  derived_json: string | null;
+  media_type: string;
+  size_bytes: number;
+}
+
+export function updateAttachment(input: UpdateAttachmentInput): void {
+  getDb()
+    .prepare(
+      `UPDATE attachments SET
+         status = @status,
+         derived_json = @derived_json,
+         media_type = @media_type,
+         size_bytes = @size_bytes,
+         updated_at = ${NOW}
+       WHERE id = @id`,
+    )
+    .run(input);
+}
+
+/** F1: bytes currently stored for an active session, for the 100 MB quota. */
+export function sumAttachmentBytesForSession(sessionId: string): number {
+  return (
+    getDb()
+      .prepare<[string], { total: number }>(
+        `SELECT COALESCE(SUM(a.size_bytes), 0) AS total FROM attachments a
+           JOIN sessions s ON s.id = a.session_id
+           JOIN workspaces w ON w.id = a.workspace_id
+          WHERE a.session_id = ?
+            AND s.deleted_at IS NULL
+            AND w.deleted_at IS NULL`,
+      )
+      .get(sessionId)?.total ?? 0
+  );
+}
+
+export function deleteAttachmentRow(id: string): boolean {
+  return getDb().prepare('DELETE FROM attachments WHERE id = ?').run(id).changes > 0;
+}
+
+/** F1: does this session exist, and is it inside an active workspace? */
+export function findActiveSession(sessionId: string): { id: string; workspace_id: string } | null {
+  const row = getDb()
+    .prepare(
+      `SELECT s.id, s.workspace_id FROM sessions s
+         JOIN workspaces w ON w.id = s.workspace_id
+        WHERE s.id = ?
+          AND s.deleted_at IS NULL
+          AND w.deleted_at IS NULL
+        LIMIT 1`,
+    )
+    .get(sessionId) as { id: string; workspace_id: string } | undefined;
+
+  return row ?? null;
+}

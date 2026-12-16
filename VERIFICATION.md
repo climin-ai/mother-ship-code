@@ -2332,3 +2332,95 @@ was written.** Eight specifications were updated and checked against each other.
 * The 24-hour abandoned-upload retention window and the proxy body limit are
   documented defaults that F2/F7 will implement and F2 will align in `Caddyfile`.
 * No F1–F7 code exists yet; every document above describes intended behaviour.
+
+---
+
+## 32. F1 — session-scoped attachment storage (16 Dec 2026)
+
+### What was built
+
+| Piece | File |
+| :--- | :--- |
+| Shared contract | `packages/shared/src/attachment.schema.ts` (exported from `index.ts`) |
+| Migration | `apps/server/src/db/migrations.ts` — `011_create_attachments` |
+| Queries | `apps/server/src/db/queries.ts` — attachment helpers |
+| Storage service | `apps/server/src/services/attachments.service.ts` |
+| Tests | `apps/server/src/services/__tests__/attachments.service.test.ts` (17) |
+
+**Shared contract.** `attachmentKindSchema`, `attachmentStatusSchema`,
+`attachmentDerivedSchema`, the public `attachmentMetadataSchema` DTO,
+`ATTACHMENT_LIMITS` (2 MB text, 10 MB image, 10 files/message, 25 MB/message,
+100 MB/session, 1568 px, 3 images/turn), the extension allowlists,
+`sanitizeAttachmentName`, `attachmentExtension` and `attachmentKindForName`. The
+DTO has **no `storage_key`** and no path field.
+
+**Migration `011_create_attachments`.** The exact twelve columns with the
+`CHECK` constraints from `docs/DATABASE.md` §2.8 (`size_bytes >= 0`,
+`kind IN ('text','image')`, `status IN ('processing','ready','failed')`), both
+foreign keys `ON DELETE CASCADE`, and both indexes
+(`idx_attachments_session_created`, `idx_attachments_status_updated`). Every
+statement is `IF NOT EXISTS`, so `runMigrations()` stays idempotent.
+
+**Queries.** `insertAttachment`, `findAttachmentOwned`,
+`findAttachmentInSession`, `listAttachmentsForSession`,
+`updateAttachment`, `sumAttachmentBytesForSession`, `deleteAttachmentRow`,
+`findActiveSession`. Every read joins `sessions` and `workspaces` with
+`deleted_at IS NULL`, so a soft-deleted owner makes the row invisible.
+
+**Service.** Root is `path.resolve(config.dataDir, 'attachments')`, outside
+`config.workspacesDir`. Ids must match `^[A-Za-z0-9_-]{1,128}$` before any
+filesystem call. Directory and file paths are proven inside the root with
+`realpath` (including a symlinked attachment directory), the original is written
+as the server-controlled `original` inside `<session_id>/<attachment_id>/`, and
+`storage_key` is the relative `<session_id>/<attachment_id>`. A failed write or a
+failed insert rolls the other half back. Ownership failures all answer
+`NOT_FOUND`, and no error message or `details` contains `config.dataDir`, the
+temp root, or an `attachments/` path fragment.
+
+### Test coverage
+
+| Area | Cases |
+| :--- | :--- |
+| Migration | creates the 12 columns and both indexes; `runMigrations()` twice is a no-op; rejects `kind`, `status`, negative `size_bytes`; cascade on workspace delete |
+| Storage layout | bytes under `DATA_DIR/attachments` and **not** under `workspacesDir`; hostile `original_name` sanitized; `storage_key` relative; oldest-first listing; byte sum; single delete and full session-tree removal |
+| Ownership | matching session+workspace succeeds; cross-session `NOT_FOUND`; mismatched `workspace_id` `NOT_FOUND`; missing session; soft-deleted session; soft-deleted workspace |
+| Path-jail | traversal / slash / backslash / NUL / empty ids → `VALIDATION_ERROR`; symlinked `original` → `SANDBOX_VIOLATION`; symlinked attachment directory → `SANDBOX_VIOLATION`; hostile names; no absolute path in any error |
+| Contract | extension classification and the seven `ATTACHMENT_LIMITS` values |
+
+### Mutation evidence
+
+| Mutation | Result |
+| :--- | :--- |
+| `findAttachmentInSession`: `a.session_id = ?` weakened to `(a.session_id = ? OR 1 = 1)` | **1 failure** — `fails closed for a cross-session lookup → expected function to throw an error, but it didn't` |
+| `assertContainedFile`: `path.relative` containment check removed | **1 failure** — `refuses to read through a symlink planted in the attachment directory → promise resolved instead of rejecting` |
+
+Both mutations were reverted and verified by `grep`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/server test` | **334 passed** (317 + 17) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **334 server + 193 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 37 completed, 10 pending, `next_slice` = F2 |
+
+### Remaining scope (F2–F7)
+
+* **F2** — the four HTTP endpoints, multipart parsing, quotas, and adding
+  `PAYLOAD_TOO_LARGE` to `errors.schema.ts`; **F3** — `sharp` / `file-type`
+  installation and text/image normalization; **F4** — chat pipeline integration
+  and the vision capability flag; **F5** — composer UI; **F6** — feed cards and
+  the Files-drawer group; **F7** — lifecycle sweeps (interrupted `processing`,
+  24-hour abandoned uploads).
+* `sharp` and `file-type` remain **approved but not installed**.
+* `updateAttachmentStatus` and `removeSessionAttachmentFiles` exist for F3/F7 but
+  no caller wires them yet; the abandoned-upload sweep and the boot recovery of
+  `processing` rows are F7.
+* The service does not yet enforce the per-message / per-session byte quotas —
+  `sessionAttachmentBytes` is exposed for F2 to check.

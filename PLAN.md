@@ -262,7 +262,7 @@
   * Files: `PRD.md`, `ARCHITECTURE.md`, `DESIGN.md`, `docs/API.md`, `docs/DATABASE.md`, `docs/AUTH_SECURITY.md`, `docs/SECURITY.md`, `docs/DEPENDENCIES.md`
   * **Verify:** `pnpm format:check`
 
-- [ ] **F1 Add session-scoped attachment storage**
+- [x] **F1 Add session-scoped attachment storage**
   * Priority: High
   * Build: Store originals under `${DATA_DIR}/attachments/<session_id>/<attachment_id>/` outside the Git workspace, with an idempotent `attachments` migration, session and workspace ownership checks, and no absolute paths exposed to the model.
   * Files: `apps/server/src/db/migrations.ts`, `apps/server/src/services/attachments.service.ts`, `docs/DATABASE.md`
