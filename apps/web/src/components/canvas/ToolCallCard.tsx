@@ -13,9 +13,9 @@ import { cn } from '@/lib/utils';
 /**
  * Tool execution card (DESIGN.md §5.3, §6.2).
  *
- * Read / Search / List stay as compact royal-blue pills; Shell and Edit File get
- * collapsible cards. Running shows a royal RUNNING badge, a failure shows a
- * crimson EXIT badge, and a sandbox refusal shows BLOCKED.
+ * Read / Search / List stay as quiet inline rows with a royal icon; Shell and
+ * Edit File get collapsible cards. Running shows a royal RUNNING badge, a
+ * failure shows a crimson EXIT badge, and a sandbox refusal shows BLOCKED.
  */
 export type ToolState = 'input-streaming' | 'input-available' | 'output-available' | 'output-error';
 
@@ -77,29 +77,32 @@ export function ToolCallCard({
 
   const target = describeTarget(name, input);
 
-  // Compact pill for the read-only tools, matching the trace-pill design.
+  // G6: quiet flat inline row for read-only tools; the icon carries the royal
+  // accent while the verb and target stay neutral and scannable.
   const isPill = name === 'read_file' || name === 'search_code' || name === 'list_files';
 
   if (isPill && !failed && !blocked) {
     return (
-      <div className="flex items-center gap-2 py-0.5">
-        <span className="inline-flex items-center gap-1.5 rounded border border-royal-border bg-royal px-1.5 py-0.5 font-mono text-code text-royal-text">
-          <Icon aria-hidden="true" className="h-3 w-3" />
+      <div className="flex min-w-0 items-center gap-2 py-0.5">
+        <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-code text-ink-secondary">
+          <Icon aria-hidden="true" className="h-3 w-3 text-royal-text" />
           {meta.label}
         </span>
         {target ? (
-          <span className="truncate font-mono text-code text-ink-secondary" title={target}>
+          <span className="min-w-0 flex-1 truncate font-mono text-code text-ink" title={target}>
             {target}
           </span>
-        ) : null}
+        ) : (
+          <span className="flex-1" />
+        )}
         {running ? (
-          <span className="flex items-center gap-1 font-mono text-micro text-royal-text">
+          <span className="flex shrink-0 items-center gap-1 font-mono text-micro text-royal-text">
             <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-royal-text" />
             RUNNING
           </span>
         ) : null}
         {result?.truncated ? (
-          <span className="font-mono text-micro text-amber-text">TRUNCATED</span>
+          <span className="shrink-0 font-mono text-micro text-amber-text">TRUNCATED</span>
         ) : null}
       </div>
     );

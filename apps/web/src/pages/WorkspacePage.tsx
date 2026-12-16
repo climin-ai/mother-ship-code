@@ -42,13 +42,13 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
   );
 
   return (
-    <div className="flex h-full max-h-full w-full flex-col overflow-hidden bg-canvas h-dvh pb-[env(safe-area-inset-bottom)]">
+    <div className="flex h-full max-h-full w-full min-w-0 flex-col overflow-hidden bg-canvas h-dvh pb-[env(safe-area-inset-bottom)]">
       <TopWorkspaceBar tokensPerSecond={tokensPerSecond} />
 
-      <div className="relative flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1 min-w-0 w-full overflow-hidden">
         <LeftSidebar onSignOut={onSignedOut} />
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <WorkspaceSubHeader />
 
           {loading ? (

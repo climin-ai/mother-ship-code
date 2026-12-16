@@ -5,11 +5,11 @@ import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 /**
- * G5 — 28px bottom IDE status bar.
+ * G5 — 28px bottom IDE status bar (DESIGN.md §5.6).
  *
- * Shows the live/idle indicator, workspace@branch, changed-files shortcut,
- * production shell policy, permission, throughput and a quick Settings/About
- * trigger. Toggleable from Settings → Preferences.
+ * Shows the live/idle dot, workspace@branch, changed-files shortcut, production
+ * shell policy, permission, throughput and a quick Settings/About trigger.
+ * Toggleable from Settings → Preferences.
  */
 export function StatusBar() {
   const { activeWorkspace, system, healthy, drawer, setDrawer, openSettings } = useWorkspaceStore();
@@ -22,17 +22,18 @@ export function StatusBar() {
   return (
     <footer
       aria-label="IDE status bar"
-      className="flex h-7 shrink-0 items-center justify-between gap-2 overflow-hidden border-t border-line bg-sidebar px-2.5 font-mono text-micro text-ink-secondary"
+      className="flex h-7 shrink-0 items-center justify-between gap-2 overflow-hidden border-t border-line bg-sidebar px-2.5 py-0.5 font-mono text-micro leading-4 text-ink-secondary"
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <span
-          className={cn(
-            'flex shrink-0 items-center gap-1',
-            streaming ? 'text-emerald-text' : 'text-ink-secondary',
-          )}
-        >
-          <span aria-hidden="true">●</span>
-          <span>{streaming ? 'session streaming' : 'ready'}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className={cn(
+              'h-1.5 w-1.5 rounded-full',
+              streaming ? 'bg-emerald-text' : 'bg-ink-secondary',
+            )}
+          />
+          <span className="text-ink-secondary">{streaming ? 'session streaming' : 'ready'}</span>
         </span>
 
         <span className="min-w-0 truncate" title={activeWorkspace?.repo_url}>
@@ -53,7 +54,13 @@ export function StatusBar() {
 
       <div className="flex min-w-0 shrink-0 items-center gap-2">
         {shellDisabled ? (
-          <span className="hidden shrink-0 text-amber-text sm:inline">Shell disabled</span>
+          <span
+            className="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
+            title="Shell disabled"
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-text" />
+            <span className="text-ink-secondary">Shell disabled</span>
+          </span>
         ) : null}
         {activeSession ? (
           <span className="hidden shrink-0 text-ink-secondary md:inline">
@@ -64,13 +71,17 @@ export function StatusBar() {
           {formatTokensPerSecond(tokensPerSecond)}
         </span>
         <span
-          className={cn(
-            'hidden shrink-0 sm:inline',
-            healthy ? 'text-emerald-text' : 'text-crimson-text',
-          )}
+          className="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
           title={healthy ? 'API healthy' : 'API unavailable'}
         >
-          {healthy ? 'API OK' : 'API DOWN'}
+          <span
+            aria-hidden="true"
+            className={cn(
+              'h-1.5 w-1.5 rounded-full',
+              healthy ? 'bg-emerald-text' : 'bg-crimson-text',
+            )}
+          />
+          <span className="text-ink-secondary">{healthy ? 'API OK' : 'API DOWN'}</span>
         </span>
         <button
           type="button"

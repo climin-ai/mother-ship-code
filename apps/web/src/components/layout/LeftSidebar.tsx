@@ -11,7 +11,6 @@ import {
 } from '@phosphor-icons/react';
 import type { SessionDto, WorkspaceDto } from '@mothership/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useInspectorStore } from '@/store/inspector-store';
@@ -176,8 +175,10 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             aria-current={!activeSession ? 'page' : undefined}
             onClick={() => closeDrawerAnd(() => selectSession(null))}
             className={cn(
-              'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-ui transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-              !activeSession ? 'bg-cherry-surface text-cherry-text' : 'text-ink-secondary',
+              'flex w-full items-center gap-2 rounded-md border-s-2 px-2 py-1.5 text-ui transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              !activeSession
+                ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
+                : 'border-transparent text-ink-secondary',
             )}
           >
             <House aria-hidden="true" className="h-3.5 w-3.5" />
@@ -230,7 +231,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             type="button"
             onClick={() => void handleNewSession()}
             disabled={!canCreateSession || creating}
-            className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-ink-secondary bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+            className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-line-strong hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
           >
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{creating ? 'Creating…' : 'New session'}</span>
@@ -266,7 +267,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                       <summary
                         className={cn(
                           'flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-ui transition-colors duration-150 hover:bg-surface',
-                          isActive ? 'text-cherry-text' : 'text-ink-secondary hover:text-ink',
+                          isActive ? 'text-ink font-medium' : 'text-ink-secondary hover:text-ink',
                         )}
                       >
                         <CaretDown
@@ -282,9 +283,9 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                           {workspace.name}
                         </button>
                         {workspace.has_plan_md ? (
-                          <Badge variant="outline" className="font-mono text-code">
+                          <span dir="ltr" className="font-mono text-micro text-royal-text">
                             plan
-                          </Badge>
+                          </span>
                         ) : null}
                       </summary>
 
@@ -314,10 +315,10 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                     })
                                   }
                                   className={cn(
-                                    'flex w-full flex-col rounded-md px-1.5 py-1 text-start transition-colors duration-150',
+                                    'flex w-full flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
                                     isCurrent
-                                      ? 'bg-cherry-surface text-cherry-text'
-                                      : 'text-ink-secondary hover:bg-surface hover:text-ink',
+                                      ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
+                                      : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
                                   )}
                                   title={session.title}
                                 >

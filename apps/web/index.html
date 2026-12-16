@@ -13,6 +13,11 @@
       `src/lib/theme.ts` — see `src/lib/theme-bootstrap.ts`. With no stored
       preference it leaves the `dark` class above untouched.
     -->
+    <!--
+      G6: a same-origin classic script that keeps Zod v4's CSP eval probe from
+      emitting a console security entry; the real UA is restored on load.
+    -->
+    <script src="/csp-eval-guard.js"></script>
     <script src="/theme.js"></script>
     <meta
       name="description"

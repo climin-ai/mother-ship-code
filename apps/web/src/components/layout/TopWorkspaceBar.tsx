@@ -1,5 +1,6 @@
-import { HardDrives, TerminalWindow, Plus, SidebarSimple, X } from '@phosphor-icons/react';
+import { HardDrives, Plus, SidebarSimple, X } from '@phosphor-icons/react';
 import { shellIndicator } from '@/lib/capabilities';
+import { usePreferences } from '@/lib/preferences';
 import { cn, formatBytes, formatTokensPerSecond } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { MothershipMark } from '@/components/brand/MothershipMark';
@@ -31,6 +32,8 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
     openCloneModal,
   } = useWorkspaceStore();
 
+  const preferences = usePreferences();
+  const shell = shellIndicator(system);
   const throughputActive = tokensPerSecond > 0;
 
   return (
@@ -68,7 +71,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
       </div>
 
       <span
-        className="hidden items-center gap-1.5 rounded border border-line bg-surface px-2 py-1 font-mono text-code text-ink-secondary xl:flex"
+        className="hidden items-center gap-1.5 font-mono text-micro text-ink-secondary xl:flex"
         title="VPS SSD usage of the workspaces volume"
       >
         <HardDrives aria-hidden="true" className="h-3 w-3" />
@@ -77,26 +80,16 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
           : 'VPS metrics unavailable'}
       </span>
 
-      {shellIndicator(system) ? (
-        <>
-          {/* Wide: label and icon. Narrow: an icon-only chip with the same
-              accessible name, so the state is never hidden on a phone. */}
-          <span
-            className="hidden items-center gap-1.5 rounded border border-amber-border bg-amber-bg px-2 py-1 text-ui text-amber-text md:flex"
-            title={shellIndicator(system)?.title}
-          >
-            <TerminalWindow aria-hidden="true" className="h-3 w-3" />
-            {shellIndicator(system)?.label}
-          </span>
-          <span
-            role="img"
-            aria-label={shellIndicator(system)?.title}
-            title={shellIndicator(system)?.title}
-            className="flex items-center rounded border border-amber-border bg-amber-bg px-1.5 py-1 text-amber-text md:hidden"
-          >
-            <TerminalWindow aria-hidden="true" className="h-3.5 w-3.5" />
-          </span>
-        </>
+      {/* DESIGN.md §5.6: one quiet status dot, shown only when the bottom
+          StatusBar is hidden so "Shell disabled" never appears twice. */}
+      {!preferences.showStatusBar && shell ? (
+        <span
+          className="flex shrink-0 items-center gap-1.5 font-mono text-micro text-ink-secondary"
+          title={shell.title}
+        >
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-text" />
+          <span>{shell.label}</span>
+        </span>
       ) : null}
 
       <nav

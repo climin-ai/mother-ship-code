@@ -3910,3 +3910,97 @@ uncommitted for review.
 
 PLAN.md: G5 checked; R3 remains unchecked. All Part 2 (G5) changes are unstaged
 and uncommitted for review.
+
+## 49. G6 — visual polish for calmer IDE hierarchy and DESIGN.md §2.1/§5.6 alignment (16 Dec 2026)
+
+### Implemented
+* **Top bar / StatusBar de-duplication:** `TopWorkspaceBar` now renders the VPS SSD
+  readout as quiet plain mono text (`hidden items-center gap-1.5 font-mono
+  text-micro text-ink-secondary xl:flex`), reads `usePreferences()` and shows one
+  compact `Shell disabled` dot (`h-1.5 w-1.5 rounded-full bg-amber-text`) + plain
+  label only when `!preferences.showStatusBar`. `StatusBar` keeps the 28px `h-7`
+  frame and all G5 strings/controls, switches live/ready, `Shell disabled`,
+  `API OK` and `API DOWN` to 6px semantic dots + neutral labels, and adds
+  `py-0.5 leading-4` so text never clips at the bottom edge.
+* **Grouped read-only exploration:** `feed-parts.ts` adds `groupMessageParts`,
+  `isGroupableReadOnlyToolPart` and `summarizeToolGroup`; consecutive completed
+  clean `read_file`/`list_files`/`search_code` calls (>=2) collapse while single,
+  running, error, blocked, truncated, `write_file`, `git_diff`, `run_command`,
+  text, attachment and approval parts stay in order. `AgentFeed` renders a quiet
+  collapsed hairline `<details data-tool-group>` with `CaretRight`, summary +
+  target preview and `border-t border-line` rows when expanded.
+* **Calm ToolCallCard:** compact read-only rows are now flat inline rows with a
+  `text-royal-text` icon, neutral mono verb and truncated `text-ink` target (no
+  filled royal pill); expanded `Edit File`/`Git Diff`/`Shell` cards and their
+  `RUNNING`/`BLOCKED`/`EXIT`/`TRUNCATED` states and `overflow-auto` output are
+  unchanged.
+* **VpsFilesDrawer:** `Workspace Files`, `Changed on VPS` and `Attachments` use
+  `border-t border-line pt-3` hairlines; attachments loading is a quiet single
+  `Loading attachments…` line; `PLAN.md Queue` is a neutral
+  `mt-4 rounded-lg border border-line bg-card p-3` card (no `bg-royal`) while
+  keeping royal labels, exact empty/missing copy and `Execute /next Slice`.
+* **LeftSidebar:** active `Home` and session rows use
+  `bg-elevated font-medium text-ink border-s-2 border-cherry`; active project
+  summaries use `text-ink font-medium`; `+ New session` uses
+  `border-line bg-surface hover:border-line-strong hover:bg-elevated`; the `plan`
+  marker is plain mono `text-royal-text` (no outlined Badge). All aria/mobile/
+  Escape/`Ctrl/Cmd+K`/`Close sidebar` behavior is preserved.
+* **Strict-CSP console cleanliness:** added same-origin classic script
+  `/csp-eval-guard.js` loaded before the module bundle (same pattern as
+  `/theme.js`) so Zod v4's `allowsEval` probe skips `new Function("")` under the
+  strict production CSP and restores the real UA on `load`; zero console/CSP
+  entries on reload.
+* Updated `DESIGN.md` §5.3/§5.5/§5.6/§6.2/§6.3 and `PLAN.md` (G6 `[x]`, R3
+  remains `[ ]`).
+
+### G6-R1 / G6-R2 layout regression fixes (re-review)
+* **G6-R1 — mobile StatusBar overlap:** the left group is now
+  `flex min-w-0 flex-1 items-center gap-2 overflow-hidden`, so `workspace@branch`
+  truncates and left items clip before the right group. `Shell disabled` and
+  `API OK` / `API DOWN` use `hidden shrink-0 items-center gap-1.5 sm:inline-flex`,
+  so `<640px` shows only `ready`, truncated `workspace@branch`, `N changed` and
+  `Settings / About`; `sm+` shows the full set.
+* **G6-R2 — desktop horizontal clipping:** `WorkspacePage` shell now has
+  `min-w-0` on the root, `min-w-0 w-full overflow-hidden` on the
+  `LeftSidebar + main` row, and `overflow-hidden` on `main`; `AgentWorkspace`'s
+  scroll container is `min-w-0 w-full flex-1 overflow-y-auto`; `AgentFeed` and
+  `FloatingComposer` wrappers add `min-w-0`.
+* `g6-ui.test.ts` adds assertions for `flex-1 overflow-hidden`, the two mobile
+  `sm:inline-flex` visibility guards and the shell/scroll width guards.
+
+### Tests
+* `feed-parts.test.ts`: grouping of >=2 clean read-only calls, single ungrouped,
+  summary strings (`Read 3 files`, `Explored 4 files & searches`), isolation of
+  running/error/blocked/truncated/mutating/attachment/approval parts in order,
+  and `AgentFeed` rendered grouped `<details>` vs single inline row.
+* New `g6-ui.test.ts`: TopWorkspaceBar/StatusBar de-duplication and dot styles,
+  neutral VpsFilesDrawer queue + hairlines + loading copy, LeftSidebar active
+  hierarchy/plan mono, quiet ToolCallCard compact rows, AgentFeed grouped details.
+
+### Browser verification (isolated production build on port 4330)
+
+| Check | Result |
+| :--- | :--- |
+| G6-R2 desktop geometry (1440×900 Dark & Light) | `aside` `0..240` (`width=240`); `main` `240..1440` (`width=1200`); `header` / `subheader` / `footer` `scrollWidth === clientWidth` (`1440` / `1200` / `1440`); `+ Clone Repo` right `1430`; ContextRing right `1164`; VPS Files right `1202`; provider button right `1428`; diff card `408..1272`; composer `392..1288`; Settings/About right `1430`; all `<= 1440` |
+| G6-R1 footer overlap (1440 / 390 / 320, Dark & Light) | Left-group max right vs right-group min left: `210 < 1007` at 1440; `210 < 271` at 390; `193 < 201` at 320. Footer `scrollWidth === clientWidth` at every width. At 390/320 footer text is `ready g6-demo@main 1 changed Settings / About`; `Shell disabled` / `API OK` are hidden below `sm` |
+| Mobile geometry (390×844 and 320×844, Dark & Light) | `header` / `subheader` / `footer` `scrollWidth === clientWidth`; clone right `380` / `310`; ContextRing right `292` / `222`; VPS Files right `330` / `260`; provider right `378` / `308`; composer right `390` / `320`; Settings/About right `380` / `310`; all `<= viewport`; document `scrollWidth === innerWidth` |
+| No duplicate Shell disabled | Default StatusBar visible: exactly 1 occurrence at 1440 (`sm+`), 0 on `<sm` by design; with **Show bottom IDE status bar** off: footer absent and top bar shows the compact dot + `Shell disabled`; restored on |
+| Grouped read-only tool summary | Collapsed `<details data-tool-group>` summary `Explored 4 files & searches` with preview `README.md · . · "greet" +1`; expanding shows 4 rows with `border-t border-line px-3 py-1.5` (`Read File README.md`, `List Files .`, `Search Code "greet"`, `Read File src/demo.ts`); collapsing returns closed |
+| Neutral PLAN.md Queue in VPS Files | Queue card class `mt-4 rounded-lg border border-line bg-card p-3`, royal labels retained, 3 `border-t border-line pt-3` section hairlines, `No attachments in this session`; no `bg-royal` in drawer |
+| Screenshots | Overwritten under `/tmp/opencode/g6/screenshots/`: `desktop-dark-1440.png`, `desktop-light-1440.png`, `desktop-dark-1440-drawer.png`, `mobile-dark-390.png`, `mobile-light-390.png`; all captured at exact target viewport (`1440×900` / `390×844`) after the fixes |
+| Console / CSP | Zero console entries on reload of the authenticated workspace (`errorsOnly` read returned `[]`); temp server stopped and port 4330 free |
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **324 web passed** (26 files) + **410 server passed** (26 files) |
+| `pnpm --filter @mothership/server test:e2e` | **72 passed** (1 file) |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+PLAN.md: G6 checked; R3 remains unchecked. All G6 changes are unstaged and
+uncommitted for review.

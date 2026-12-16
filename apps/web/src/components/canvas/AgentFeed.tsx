@@ -1,11 +1,12 @@
 import { useState } from 'react';
+import { CaretRight } from '@phosphor-icons/react';
 import type { UIMessage } from 'ai';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
 import { indexAttachments, readAttachmentReference } from '@/lib/attachment-cards';
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
-import { visibleFeedMessages } from '@/lib/feed-parts';
+import { groupMessageParts, summarizeToolGroup, visibleFeedMessages } from '@/lib/feed-parts';
 import { usePreferences } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -60,7 +61,7 @@ export function AgentFeed({
     preferences.timelineWidth === 'wide' ? 'max-w-[1120px]' : 'max-w-[896px]';
   if (visibleMessages.length === 0) {
     return (
-      <div className={cn('mx-auto w-full px-4 py-10', timelineMaxWidth)}>
+      <div className={cn('mx-auto w-full min-w-0 px-4 py-10', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col gap-2 p-6">
             <h1 className="text-page-title text-ink">No prompts yet</h1>
@@ -94,7 +95,7 @@ export function AgentFeed({
     <div
       aria-live="polite"
       aria-label="Agent conversation"
-      className={cn('mx-auto flex w-full flex-col gap-4 px-4 py-6', timelineMaxWidth)}
+      className={cn('mx-auto flex w-full min-w-0 flex-col gap-4 px-4 py-6', timelineMaxWidth)}
     >
       {visibleMessages.map((message) => {
         const isUser = message.role === 'user';
@@ -115,7 +116,19 @@ export function AgentFeed({
             )}
 
             <div className="flex flex-col gap-2">
-              {message.parts.map((part, index) => {
+              {groupMessageParts(message.parts).map((entry) => {
+                if (entry.kind === 'tool-group') {
+                  return (
+                    <ReadOnlyToolGroup
+                      key={`${message.id}-tool-group-${entry.startIndex}`}
+                      parts={entry.parts}
+                    />
+                  );
+                }
+
+                const part = entry.part;
+                const index = entry.index;
+
                 if (isTextPart(part)) {
                   if (part.text.trim().length === 0) return null;
 
@@ -191,6 +204,67 @@ export function AgentFeed({
         );
       })}
     </div>
+  );
+}
+
+function describeToolGroupTarget(part: UIMessage['parts'][number]): string {
+  if (typeof part !== 'object' || part === null) return '';
+  const input = (part as { input?: unknown }).input;
+  if (typeof input !== 'object' || input === null) return '';
+  const record = input as Record<string, unknown>;
+  if (typeof record.path === 'string') return record.path;
+  if (typeof record.query === 'string') return `"${record.query}"`;
+  return '';
+}
+
+function ReadOnlyToolGroup({ parts }: { parts: UIMessage['parts'] }) {
+  const targets = parts.map(describeToolGroupTarget).filter((target) => target.length > 0);
+  const preview =
+    targets.length > 3
+      ? `${targets.slice(0, 3).join(' · ')} +${targets.length - 3}`
+      : targets.join(' · ');
+
+  return (
+    <details
+      data-tool-group
+      className="group overflow-hidden rounded-lg border border-line bg-surface"
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <CaretRight
+          aria-hidden="true"
+          className="h-3 w-3 shrink-0 text-ink-muted transition-transform duration-150 group-open:rotate-90"
+        />
+        <span className="shrink-0 text-ui text-ink-secondary">{summarizeToolGroup(parts)}</span>
+        {preview.length > 0 ? (
+          <span className="min-w-0 flex-1 truncate text-end font-mono text-code text-ink-secondary">
+            {preview}
+          </span>
+        ) : (
+          <span className="flex-1" />
+        )}
+      </summary>
+      <div>
+        {parts.map((part, index) => {
+          const toolPart = part as unknown as {
+            type: string;
+            state: ToolState;
+            input?: unknown;
+            output?: unknown;
+          };
+
+          return (
+            <div key={`${toolPart.type}-${index}`} className="border-t border-line px-3 py-1.5">
+              <ToolCallCard
+                name={toolPart.type.replace(/^tool-/, '')}
+                state={toolPart.state}
+                input={toolPart.input}
+                output={toolPart.output}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }
 

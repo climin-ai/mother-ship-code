@@ -362,7 +362,7 @@ export function FloatingComposer({
   return (
     <div
       className={cn(
-        'mx-auto flex w-full flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]',
+        'mx-auto flex w-full min-w-0 flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]',
         timelineMaxWidth,
       )}
     >

@@ -307,6 +307,8 @@ Default uses the component surface. Hover uses `--muted` on interactive children
 * Focus: `ring-2 ring-ring` on the trigger
 * Loading: a `--secondary` badge with a static `RUNNING` label and a pulsing dot
 * Error: header border `--destructive`; badge switches to the error surface
+* **Read-only tool rows (G6):** compact `Read File` / `Search Code` / `List Files` calls render as quiet flat inline rows — a small `text-royal-text` icon, a neutral mono verb (`text-ink-secondary`) and a truncated mono target (`text-ink`) — never a filled royal pill. Mutating `Edit File`, `Git Diff`, `Shell` cards and their `RUNNING` / `BLOCKED` / `EXIT` / `TRUNCATED` states stay unchanged.
+* **Grouped exploration (G6):** two or more consecutive completed, clean read-only calls collapse into a hairline `<details className="rounded-lg border border-line bg-surface">` (collapsed by default, `CaretRight` summary with muted label + count + file/query preview); expanding renders each `ToolCallCard` in a `border-t border-line` row. Running, failed, blocked, truncated, mutating and non-tool parts remain individual in order.
 
 ### 5.4 Modals & Popovers
 * Backdrop: opaque `--backdrop`. No blur.
@@ -318,12 +320,15 @@ Default uses the component surface. Hover uses `--muted` on interactive children
 ### 5.5 Top Workspace Bar
 * Container: `h-[44px] bg-sidebar border-b border-border px-2.5`
 * Tab states: default `text-muted-foreground`; hover `bg-card text-foreground`; active `bg-background font-medium` with a `2px --primary` top accent bar (`border-t-2 border-cherry`, `rounded-b-md`); focus ring per §7.
+* The VPS SSD readout is quiet plain mono text (`font-mono text-micro text-ink-secondary xl:flex`), never a bordered pill.
+* When the bottom StatusBar is hidden (`!preferences.showStatusBar`), the top bar carries one compact `Shell disabled` dot + plain label; when the StatusBar is visible it owns that status so it never appears twice.
 * The `tok/s` readout is plain mono text in the success colour, shown only while a run streams.
 
 ### 5.6 Status indicators
-* A status is a `6px` dot plus neutral text — never a filled chip. The dot carries the semantic colour.
+* A status is a `6px` dot (`h-1.5 w-1.5 rounded-full`) plus neutral text (`text-ink-secondary`) — never a filled chip. The dot carries the semantic colour (`bg-emerald-text`, `bg-amber-text`, `bg-crimson-text`).
 * A command (like `/next`) is plain mono text.
 * Telemetry readouts are plain mono text, not bordered pills.
+* The StatusBar uses comfortable vertical padding (`py-0.5 leading-4`) inside its `h-7` frame so text never clips at the bottom edge; `Shell disabled`, `API OK` and `API DOWN` all use the dot + neutral label pattern.
 
 ### 5.7 Attachments (F0)
 
@@ -412,13 +417,13 @@ Full-viewport base canvas, centered `380px` card (`--card`, hairline border, `ro
 ### 6.2 Main Agent Workspace (`/`)
 Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 1. **Top Horizontal Workspace Tab Bar (`44px`):** Sidebar toggle, brand mark, VPS SSD indicator from `GET /api/v1/system`, horizontally scrollable repo tabs with close (`×`), `+ Clone Repo` trigger, and a `tok/s` readout shown only while streaming.
-2. **Left Collapsible Sidebar (`240px`):** `Home`, live `Search sessions...`, `Automations` with a quiet `/next` label, `New session` button, a `VPS Projects` accordion with nested chat sessions, and a footer with the `/workspaces` mount path plus a `Docker OK` status dot.
-3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed centred at `max-w-[896px]` (**Comfortable**) or `max-w-[1120px]` (**Wide**), streaming trace pills, collapsible Shell cards, `Edit File` badges, summaries, long assistant messages collapsed with `Show full message` when the preference is on, and collapsible `Changed files` diff cards (auto-expanded per preference) with a **Commit & Open PR** button. WorkspaceDetails adds **Remove Repo** with the purge confirmation.
+2. **Left Collapsible Sidebar (`240px`):** `Home`, live `Search sessions...`, `Automations` with a quiet `/next` label, `New session` button (`border-line bg-surface hover:border-line-strong hover:bg-elevated`), a `VPS Projects` accordion with nested chat sessions (active `Home`/session rows use `bg-elevated font-medium text-ink border-s-2 border-cherry`; active project summaries use `text-ink font-medium`; `plan` is quiet mono `text-royal-text`), and a footer with the `/workspaces` mount path plus a `Docker OK` status dot.
+3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed centred at `max-w-[896px]` (**Comfortable**) or `max-w-[1120px]` (**Wide**), quiet read-only tool rows, collapsed grouped exploration batches (hairline `<details>`, summary + preview, expandable to `border-t border-line` rows), collapsible Shell cards, `Edit File` badges, summaries, long assistant messages collapsed with `Show full message` when the preference is on, and collapsible `Changed files` diff cards (auto-expanded per preference) with a **Commit & Open PR** button. WorkspaceDetails adds **Remove Repo** with the purge confirmation.
 4. **On-Demand Slide-Over Right Drawers:**
    * **Context & Telemetry Inspector (`360px`):** metric grid, raw message log, `Export JSON`, and **Compact** action (spinner while summarizing into a continuation session).
-   * **VPS Files & `PLAN.md` Drawer (`340px`):** collapsible workspace file tree (5 levels) with read-only line-numbered preview, `Copy`, `Insert @path in prompt`, changed-files list, attachments, and the `/next` slice queue trigger.
+   * **VPS Files & `PLAN.md` Drawer (`340px`):** collapsible workspace file tree (5 levels) with read-only line-numbered preview, `Copy`, `Insert @path in prompt`, `Changed on VPS` list, `Attachments` (quiet `Loading attachments…` line) and the `/next` slice queue — all four sections separated by `border-t border-line pt-3` hairlines, with the queue on a neutral `mt-4 rounded-lg border border-line bg-card p-3` card (never a royal surface).
 5. **Floating Bottom Composer (`max-w-[896px]` / `max-w-[1120px] mx-auto`):** removable context chips, an auto-growing textarea supporting keyboard-navigable `@file` mention and `/` command popovers (`bg-popover border-border` above the composer), `#` skills and an honest `! shell (disabled)` hint when D2.1 disables shell execution, plus a bottom toolbar where only the **VPS SSD Permission** pill is bordered.
-6. **Bottom IDE Status Bar (`28px`, toggleable):** live/ready dot, `workspace@branch`, changed-files shortcut, shell/permission badges, `tok/s`, API health and `Settings / About`.
+6. **Bottom IDE Status Bar (`28px`, toggleable):** live/ready dot, `workspace@branch`, changed-files shortcut, shell/permission status, `tok/s`, API health and `Settings / About`, using 6px semantic dots + neutral labels per §5.6 and `py-0.5 leading-4` so text never clips.
 7. **Full-Pane Settings & About (overlay workspace):** replaces the Settings popup; sections Preferences, Appearance, Shortcuts, Providers (connected keys + popular `+ Connect` presets), Models (live browser with Search/All/Free/Paid/Refresh/badges/default), Projects (search, PLAN badge, PAT add/rotate, `+ Clone Repo`, remove), Server & Security and About (`MothershipMark`, Version 1.0.0, stack, Buildathon credit, domain/GitHub/Docs links, Replay Welcome Tour).
 
 ### 6.3 Modals
@@ -427,6 +432,7 @@ Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 * **Clone GitHub Repo Modal (`max-w-md`):** repository URL, optional encrypted PAT, `Cancel` and `Clone to /workspaces`.
 * **Remove Repository Dialog (`max-w-md`):** names the repository, explains soft-deletion of sessions/history, checkbox **Also delete repository files from /workspaces**, `Cancel` and crimson `Remove Repo` with loading state; errors show `role="alert"`.
 * **Full-Pane Settings & About:** see §5.4 — viewport-covering workspace with `← Back to app`, searchable left rail, responsive mobile section picker, and Escape/focus return.
+* **VPS Files drawer sections:** hairline-separated `Workspace Files`, `Changed on VPS`, `Attachments`, and neutral `PLAN.md Queue` card; grouped read-only exploration lives in the feed as described in §5.3.
 
 ---
 

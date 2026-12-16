@@ -344,6 +344,12 @@
   * Files: `apps/server/src/services/files.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `apps/web/src/lib/preferences.ts`, `apps/web/src/lib/code-highlight.ts`, `apps/web/src/lib/file-tree.ts`, `apps/web/src/components/layout/StatusBar.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/components/modals/RemoveWorkspaceDialog.tsx`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/components/canvas/MarkdownText.tsx`, `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/store/workspace-store.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `docs/API.md`, `DESIGN.md`, `ARCHITECTURE.md`, `VERIFICATION.md`
   * **Verify:** `pnpm test`
 
+- [x] **G6 Visual polish pass for calmer IDE hierarchy and DESIGN.md §2.1/§5.6 alignment**
+  * Priority: Critical
+  * Build: De-duplicate Shell disabled between TopWorkspaceBar and StatusBar (compact 6px semantic dots, quiet VPS SSD mono text), group consecutive completed clean read-only tool calls into a collapsed hairline `<details>` batch with summary and target preview, calm compact read-only ToolCallCard rows, separate VpsFilesDrawer sections with hairlines and replace the royal PLAN.md Queue card with a neutral hairline card, and calm LeftSidebar active hierarchy with a 2px cherry indicator and plain mono `plan` label.
+  * Files: `apps/web/src/components/layout/TopWorkspaceBar.tsx`, `apps/web/src/components/layout/StatusBar.tsx`, `apps/web/src/components/layout/LeftSidebar.tsx`, `apps/web/src/lib/feed-parts.ts`, `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/canvas/ToolCallCard.tsx`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/lib/__tests__/feed-parts.test.ts`, `apps/web/src/lib/__tests__/g6-ui.test.ts`, `apps/web/index.html`, `apps/web/public/csp-eval-guard.js`, `PLAN.md`, `DESIGN.md`, `VERIFICATION.md`
+  * **Verify:** `pnpm test`
+
 ## Phase R: Release verification and submission
 
 - [x] **R1 Complete release regression testing**
