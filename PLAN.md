@@ -292,7 +292,7 @@
   * Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/components/composer/`
   * **Verify:** `pnpm --filter @mothership/web test`
 
-- [ ] **F6 Display persistent attachment cards in conversations**
+- [x] **F6 Display persistent attachment cards in conversations**
   * Priority: High
   * Build: Filenames, sizes, types, authorized image previews, downloads, survival across reload, graceful handling of unavailable attachments, and an Attachments group in the Files drawer.
   * Files: `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
-import type { PermissionMode, SessionMode } from '@mothership/shared';
+import type { AttachmentMetadata, PermissionMode, SessionMode } from '@mothership/shared';
 import { api } from '@/lib/api';
 import { readableRunError } from '@/lib/run-error';
 import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
@@ -58,6 +58,8 @@ export function AgentWorkspace() {
   const sessionId = activeSession?.id ?? null;
 
   const [history, setHistory] = useState<{ sessionId: string; messages: UIMessage[] } | null>(null);
+  /** F6: live metadata for the persistent attachment cards in the feed. */
+  const [sessionAttachments, setSessionAttachments] = useState<AttachmentMetadata[]>([]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -67,10 +69,16 @@ export function AgentWorkspace() {
     void (async () => {
       try {
         const detail = await api.sessions.get(sessionId);
-        if (!cancelled) setHistory({ sessionId, messages: detail.messages.map(toUIMessage) });
+        if (!cancelled) {
+          setHistory({ sessionId, messages: detail.messages.map(toUIMessage) });
+          setSessionAttachments(detail.attachments ?? []);
+        }
       } catch {
         // History is a convenience; a failure must not block a new prompt.
-        if (!cancelled) setHistory({ sessionId, messages: [] });
+        if (!cancelled) {
+          setHistory({ sessionId, messages: [] });
+          setSessionAttachments([]);
+        }
       }
     })();
 
@@ -94,10 +102,25 @@ export function AgentWorkspace() {
     );
   }
 
-  return <AgentCanvas key={sessionId ?? 'no-session'} initialMessages={history?.messages ?? []} />;
+  return (
+    <AgentCanvas
+      key={sessionId ?? 'no-session'}
+      initialMessages={history?.messages ?? []}
+      attachments={sessionAttachments}
+      onAttachmentsChange={setSessionAttachments}
+    />
+  );
 }
 
-function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
+function AgentCanvas({
+  initialMessages,
+  attachments: sessionAttachments,
+  onAttachmentsChange: setSessionAttachments,
+}: {
+  initialMessages: UIMessage[];
+  attachments: AttachmentMetadata[];
+  onAttachmentsChange: (next: React.SetStateAction<AttachmentMetadata[]>) => void;
+}) {
   const { activeWorkspace } = useWorkspaceStore();
   const {
     activeSession,
@@ -232,6 +255,13 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
             progress: 100,
             abort: undefined,
           });
+          // F6: make the metadata available to the feed card immediately, so a
+          // just-sent attachment does not flash "unavailable" before the next
+          // session refresh.
+          setSessionAttachments((current) => [
+            ...current.filter((entry) => entry.id !== metadata.id),
+            metadata,
+          ]);
         })
         .catch((caught: unknown) => {
           if (activeSessionIdRef.current !== sessionId) return;
@@ -397,6 +427,8 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
       try {
         const detail = await api.sessions.get(activeSession.id);
         if (cancelled) return;
+        // F6: a finished turn may have uploaded attachments; refresh the cards.
+        setSessionAttachments(detail.attachments ?? []);
         const latest = detail.runs[0] as { tokens_per_sec?: number } | undefined;
         if (typeof latest?.tokens_per_sec === 'number') {
           setTokensPerSecond(latest.tokens_per_sec);
@@ -488,6 +520,7 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
           messages={messages as UIMessage[]}
           onQuickStart={disabled ? undefined : submit}
           disabled={disabled || streaming}
+          attachments={sessionAttachments}
         />
 
         <div className="mx-auto w-full max-w-[896px] px-4 pb-4">

@@ -479,6 +479,9 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
     ],
     "runs": [
       { "id": "550e8400-e29b-41d4-a716-446655440004", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "status": "completed", "input_tokens": 12000, "output_tokens": 600, "cache_read_tokens": 2400, "context_tokens": 12600, "context_limit": 128000, "tokens_per_sec": 1284.5, "cost_usd": null, "cost_status": "unavailable", "duration_ms": 2150 }
+    ],
+    "attachments": [
+      { "id": "att_01", "session_id": "sess_init_01", "original_name": "PLAN.md", "media_type": "text/markdown", "size_bytes": 4211, "kind": "text", "status": "ready", "derived": { "truncated": false, "characters": 4211, "originalCharacters": 4211 }, "created_at": "2026-12-16T10:00:00.000Z", "updated_at": "2026-12-16T10:00:00.000Z" }
     ]
   }
   ```

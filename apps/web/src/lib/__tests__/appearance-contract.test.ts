@@ -281,6 +281,54 @@ describe('F5 composer attachment contract', () => {
   });
 });
 
+describe('F6 persistent attachment cards contract', () => {
+  const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
+
+  it('renders an inert feed card on solid tokens only', () => {
+    const card = file('components/canvas/AttachmentCard.tsx');
+    expect(card).not.toBe('');
+    // DESIGN.md §5.7: solid tokens, no blur/translucency, no suppressed focus.
+    expect(card).not.toMatch(/backdrop-blur|shadow-|\/\d{1,2}\b|outline-none/);
+    expect(card).toContain('bg-card');
+    expect(card).toContain('border-border');
+    expect(card).toContain('rounded-lg');
+    // Inert: never cherry or royal classes on a feed attachment card.
+    expect(card).not.toMatch(/(?:bg|text|border)-(?:cherry|royal)/);
+    // The unavailable fallback keeps the card in place with no preview.
+    expect(card).toContain('Attachment unavailable');
+    expect(card).toContain('data-state');
+    // Authorized preview + download from the same-origin raw endpoint.
+    expect(card).toContain('attachmentPreviewUrl');
+    expect(card).toContain('onError={() => setPreviewFailed(true)}');
+    expect(card).toContain('Download');
+    expect(card).toContain('max-h-48');
+    expect(card).toContain('Truncated for the model');
+    expect(card).toContain(
+      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    );
+  });
+
+  it('renders attachment parts in the feed', () => {
+    const feed = file('components/canvas/AgentFeed.tsx');
+    expect(feed).toContain("part.type === 'data-attachment'");
+    expect(feed).toContain('AttachmentCard');
+    expect(feed).toContain('attachments = []');
+  });
+
+  it('lists session attachments in the Files drawer, separate from Git files', () => {
+    const drawer = file('components/drawers/VpsFilesDrawer.tsx');
+    expect(drawer).toContain('label-micro">Attachments');
+    expect(drawer).toContain('No attachments in this session');
+    expect(drawer).toContain('attachmentPreviewUrl');
+    expect(drawer).toContain('border border-border bg-card');
+    expect(drawer).toContain("attachment.status === 'ready'");
+    // Loaded from the active session and reset on a session change.
+    expect(drawer).toContain('api.sessions.get(sessionId)');
+    expect(drawer).toContain('setAttachments([])');
+    expect(drawer).not.toMatch(/(?:bg|text|border)-(?:cherry)/);
+  });
+});
+
 describe('E3 review corrections', () => {
   const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
 

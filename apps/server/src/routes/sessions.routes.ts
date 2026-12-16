@@ -25,6 +25,7 @@ import {
   updateSession,
 } from '../db/queries.js';
 import { resolveModelId } from '../services/session-model.js';
+import { listSessionAttachments } from '../services/attachments.service.js';
 
 export function createSessionRoutes(): Hono {
   const sessions = new Hono();
@@ -134,6 +135,12 @@ export function createSessionRoutes(): Hono {
       })),
       // D6: cost is reported with its availability, not as a bare zero.
       runs: listRecentRuns(id).map(toRunDto),
+      /**
+       * F6: the session's attachments, resolved through the service so the
+       * active session/workspace ownership is enforced and only the public DTO
+       * (no `storage_key`, no path) leaves the server.
+       */
+      attachments: listSessionAttachments(id),
     });
   });
 

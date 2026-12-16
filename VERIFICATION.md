@@ -2865,3 +2865,96 @@ Screenshots: `/tmp/opencode/f5/desktop-dark-chip.png`,
   contract and the same `addFiles` code path as paste.
 * Upload of a chip removed before sending is best-effort; if the DELETE fails the
   orphan is swept by F7.
+
+---
+
+## 37. F6 — persistent attachment cards and the Files-drawer group (16 Dec 2026)
+
+### What was built
+
+| Piece | File |
+| :--- | :--- |
+| Session detail | `apps/server/src/routes/sessions.routes.ts` — `attachments: listSessionAttachments(id)` |
+| Client API | `apps/web/src/lib/api.ts` — `SessionDetail.attachments`, `api.attachments.metadata(id)` (404 → `null`) |
+| Card resolution | `apps/web/src/lib/attachment-cards.ts` |
+| Feed card | `apps/web/src/components/canvas/AttachmentCard.tsx` |
+| Feed wiring | `apps/web/src/components/canvas/AgentFeed.tsx`, `AgentWorkspace.tsx` |
+| Drawer group | `apps/web/src/components/drawers/VpsFilesDrawer.tsx` |
+| Docs | `docs/API.md` §3.4 example now carries `attachments` |
+
+**Server.** `GET /api/v1/sessions/:id` now includes `attachments` from the
+existing `listSessionAttachments` helper — active session/workspace ownership is
+enforced and only the public DTO leaves the server (no `storage_key`, no path).
+
+**Card.** `AttachmentCard` renders `bg-card border border-border rounded-lg`,
+logical properties only, no blur/translucency/`outline-none`, and is **inert** —
+never cherry or royal. Filename (`truncate`), size, sentence-case type badge,
+optional "Truncated for the model" note, a quiet `Download` link
+(`/api/v1/attachments/:id/raw`), and for ready images an authorized preview at
+`max-h-48 object-contain` on `bg-canvas` with `onError` switching to the
+unavailable state. A missing, `failed`, `processing` or deleted attachment keeps
+the card in place as **"Attachment unavailable"** with no preview and no broken
+image.
+
+**Feed.** `AgentFeed` renders `data-attachment` parts through `AttachmentCard`,
+indexed by the session's live attachments (seeded on session load and updated as
+soon as an upload completes, so a just-sent attachment is ready immediately).
+
+**Drawer.** `VpsFilesDrawer` gained an **Attachments** section, separate from
+"Changed on VPS", loaded from the active session on open and reset on session
+change: rows with thumbnail (ready images), filename, size and a quiet download
+action; `"No attachments in this session"` when empty.
+
+### Tests
+
+* Server (`attachments.routes.test.ts`): session detail lists only that session's
+  attachments, never another session's, and the payload contains no
+  `storage_key` or `DATA_DIR`.
+* Web (`attachment-cards.test.ts`): reference parsing (rejects URLs),
+  ready/unavailable resolution, truncation flag, missing/failed/processing →
+  unavailable, indexing, type labels.
+* `appearance-contract.test.ts`: card tokens/inertness/unavailable fallback/
+  preview `onError`/download; feed renders `data-attachment`; drawer has a
+  separate Attachments group, the empty state and the `/raw` preview.
+
+### Browser verification (isolated production build behind Hono)
+
+| Check | Result |
+| :--- | :--- |
+| Drop `notes.md` + `shot.png`, type a prompt, Send | 2 cards render `state="ready"` immediately: `notes.md · 26 B · Markdown · Download`, `shot.png · 70 B · Image · Download`; `<img>` loaded from `/api/v1/attachments/<id>/raw` (`naturalWidth > 0`) |
+| Reload and reopen the session | cards and the authorized preview survive (`messages.parts_json` hydration) |
+| VPS Files drawer | **Attachments** section separate from **Changed on VPS**; 4 rows, 2 image previews |
+| Fresh session, drawer open | `"No attachments in this session"`, 0 rows |
+| Delete `notes.md` via API, reload | card stays in the feed as `state="unavailable"` with `"Attachment unavailable"`; 0 broken images |
+| Mobile 390 light | `scrollWidth === innerWidth` (no overflow) |
+| Console | **0 errors, 0 warnings, 0 CSP violations** |
+
+Screenshots: `/tmp/opencode/f6/desktop-dark-cards.png`,
+`desktop-dark-drawer.png`, `mobile-light-drawer.png`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/web test` | **234 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **377 server + 234 web** |
+| `pnpm --filter @mothership/server test:e2e` | **59 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 42 completed, 5 pending, `next_slice` = F7 |
+
+### Remaining F7 scope and limitations
+
+* **F7** — boot recovery of interrupted `processing` rows and the 24-hour
+  abandoned-upload sweep are not implemented; a removed chip whose DELETE failed
+  still leaves an orphan until F7.
+* The feed card resolves status from the session's attachment list; a card for an
+  attachment deleted in another tab shows unavailable after the next refresh,
+  not instantly.
+* Images in the drawer and feed use the normalized preview; the original upload
+  is not exposed.
+* No DOM test library is installed, so component behaviour is covered by pure
+  logic tests plus source-contract assertions.

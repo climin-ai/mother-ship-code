@@ -1,5 +1,15 @@
-import { useEffect } from 'react';
-import { ArrowsClockwise, CircleNotch, NotePencil, Play } from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
+import {
+  ArrowsClockwise,
+  CircleNotch,
+  DownloadSimple,
+  NotePencil,
+  Play,
+} from '@phosphor-icons/react';
+import type { AttachmentMetadata } from '@mothership/shared';
+import { api } from '@/lib/api';
+import { attachmentPreviewUrl } from '@/lib/attachments';
+import { formatAttachmentSize } from '@/lib/attachment-drafts';
 import { cn } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
@@ -26,6 +36,38 @@ export function VpsFilesDrawer({
   const { setDrawer } = useWorkspaceStore();
   const { plan, files, filesLoading, refreshFiles, refreshPlan, diff } = useInspectorStore();
   const { activeSession } = useSessionStore();
+
+  /**
+   * F6: the session's attachments. Loaded from the session detail when the
+   * drawer opens and reset on a session change, so another session's
+   * attachments can never be shown.
+   */
+  const [attachments, setAttachments] = useState<AttachmentMetadata[]>([]);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(false);
+
+  useEffect(() => {
+    const sessionId = activeSession?.id;
+    setAttachments([]);
+    if (!open || !sessionId) return;
+
+    let cancelled = false;
+    setAttachmentsLoading(true);
+
+    void (async () => {
+      try {
+        const detail = await api.sessions.get(sessionId);
+        if (!cancelled) setAttachments(detail.attachments ?? []);
+      } catch {
+        if (!cancelled) setAttachments([]);
+      } finally {
+        if (!cancelled) setAttachmentsLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeSession?.id]);
 
   // Load the tree the first time the drawer opens.
   useEffect(() => {
@@ -101,6 +143,64 @@ export function VpsFilesDrawer({
           +{diff.additions} / -{diff.deletions} across {diff.files_changed} file(s)
         </p>
       ) : null}
+
+      {/* F6: session attachments, separate from the Git changed-files list. */}
+      <div className="mt-4">
+        <p className="label-micro">Attachments</p>
+
+        {attachmentsLoading && attachments.length === 0 ? (
+          <div className="mt-2 flex flex-col gap-1.5" aria-hidden="true">
+            <Skeleton className="h-3 w-3/4" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+        ) : attachments.length === 0 ? (
+          <p className="mt-2 text-ui text-ink-secondary">No attachments in this session</p>
+        ) : (
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {attachments.map((attachment) => {
+              const ready = attachment.status === 'ready';
+
+              return (
+                <li
+                  key={attachment.id}
+                  data-drawer-attachment={attachment.id}
+                  className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1.5"
+                >
+                  {ready && attachment.kind === 'image' ? (
+                    <img
+                      src={attachmentPreviewUrl(attachment.id)}
+                      alt=""
+                      className="h-8 w-8 shrink-0 rounded border border-border bg-canvas object-contain"
+                    />
+                  ) : null}
+                  <span className="min-w-0 flex-1 text-start">
+                    <span className="block truncate text-ui text-ink">
+                      {attachment.original_name}
+                    </span>
+                    <span className="block text-micro text-ink-secondary">
+                      {ready
+                        ? formatAttachmentSize(attachment.size_bytes)
+                        : attachment.status === 'failed'
+                          ? 'Unavailable'
+                          : 'Processing…'}
+                    </span>
+                  </span>
+                  {ready ? (
+                    <a
+                      href={attachmentPreviewUrl(attachment.id)}
+                      download={attachment.original_name}
+                      aria-label={`Download ${attachment.original_name}`}
+                      className="shrink-0 rounded p-1 text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <DownloadSimple aria-hidden="true" className="h-3.5 w-3.5" />
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
 
       <div className="mt-4 rounded-lg border border-royal-border bg-royal p-3">
         <p className="label-micro text-royal-text">PLAN.md Queue</p>

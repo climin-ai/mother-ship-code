@@ -609,3 +609,32 @@ describe('F3 normalization through the endpoints', () => {
     expect(metadata.derived.characters).toBeLessThan(metadata.derived.originalCharacters);
   });
 });
+
+describe('F6 session detail lists attachments', () => {
+  it("includes only this session's attachments, without storage_key or DATA_DIR", async () => {
+    const mine = await upload(sessionId, { name: 'mine.txt', bytes: Buffer.from('mine') });
+    const mineId = ((await mine.json()) as { id: string }).id;
+
+    const theirs = await upload(otherSessionId, {
+      name: 'theirs.txt',
+      bytes: Buffer.from('theirs'),
+    });
+    const theirsId = ((await theirs.json()) as { id: string }).id;
+
+    const detail = await api(`/api/v1/sessions/${sessionId}`);
+    expect(detail.status).toBe(200);
+
+    const body = (await detail.json()) as {
+      attachments: Array<Record<string, unknown>>;
+    };
+
+    expect(body.attachments.map((a) => a.id)).toEqual([mineId]);
+    expect(body.attachments.map((a) => a.id)).not.toContain(theirsId);
+    expect(JSON.stringify(body.attachments)).not.toContain('storage_key');
+    expect(JSON.stringify(body.attachments)).not.toContain(config.dataDir);
+
+    const otherDetail = await api(`/api/v1/sessions/${otherSessionId}`);
+    const otherBody = (await otherDetail.json()) as { attachments: Array<{ id: string }> };
+    expect(otherBody.attachments.map((a) => a.id)).toEqual([theirsId]);
+  });
+});

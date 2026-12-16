@@ -1,5 +1,6 @@
 import type {
   ApiErrorBody,
+  AttachmentMetadata,
   AuthMeResponse,
   Paginated,
   PermissionMode,
@@ -139,6 +140,8 @@ export interface SessionDetail {
     created_at: string;
   }>;
   runs: Array<Record<string, unknown>>;
+  /** F6: the session's attachments (public DTO only). */
+  attachments: AttachmentMetadata[];
 }
 
 export interface DiffFileEntry {
@@ -201,6 +204,22 @@ export const api = {
     login: (password: string) =>
       post<{ authenticated: true; role: 'admin' }>('/auth/login', { password }),
     logout: () => post<{ authenticated: false }>('/auth/logout'),
+  },
+
+  attachments: {
+    /**
+     * F6: live metadata for one attachment, or `null` when it is gone (deleted,
+     * another session, soft-deleted owner). A 404 is an expected answer here,
+     * not an error, so the card can fall back to "Attachment unavailable".
+     */
+    metadata: async (id: string): Promise<AttachmentMetadata | null> => {
+      try {
+        return await get<AttachmentMetadata>(`/attachments/${encodeURIComponent(id)}`);
+      } catch (caught) {
+        if (caught instanceof ApiClientError && caught.status === 404) return null;
+        throw caught;
+      }
+    },
   },
 
   system: {

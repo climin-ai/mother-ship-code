@@ -1,4 +1,7 @@
 import type { UIMessage } from 'ai';
+import type { AttachmentMetadata } from '@mothership/shared';
+import { AttachmentCard } from '@/components/canvas/AttachmentCard';
+import { indexAttachments, readAttachmentReference } from '@/lib/attachment-cards';
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -15,6 +18,8 @@ interface AgentFeedProps {
   /** Shown when the session has no turns yet. */
   onQuickStart?: (prompt: string) => void;
   disabled?: boolean;
+  /** F6: the active session's live attachments, for the persistent cards. */
+  attachments?: AttachmentMetadata[];
 }
 
 const QUICK_STARTS = [
@@ -37,7 +42,13 @@ function isToolPart(part: { type: string }): boolean {
   return part.type.startsWith('tool-');
 }
 
-export function AgentFeed({ messages, onQuickStart, disabled = false }: AgentFeedProps) {
+export function AgentFeed({
+  messages,
+  onQuickStart,
+  disabled = false,
+  attachments = [],
+}: AgentFeedProps) {
+  const attachmentIndex = indexAttachments(attachments);
   if (messages.length === 0) {
     return (
       <div className="mx-auto w-full max-w-[896px] px-4 py-10">
@@ -122,6 +133,23 @@ export function AgentFeed({ messages, onQuickStart, disabled = false }: AgentFee
                       state={toolPart.state}
                       input={toolPart.input}
                       output={toolPart.output}
+                    />
+                  );
+                }
+
+                if (part.type === 'data-attachment') {
+                  const reference = readAttachmentReference(
+                    part as { type?: string; data?: unknown },
+                  );
+                  if (!reference) return null;
+
+                  return (
+                    <AttachmentCard
+                      key={`${message.id}-attachment-${index}`}
+                      id={reference.id}
+                      fallbackName={reference.name}
+                      fallbackKind={reference.kind}
+                      metadata={attachmentIndex.get(reference.id)}
                     />
                   );
                 }
