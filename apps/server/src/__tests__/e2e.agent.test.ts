@@ -2572,6 +2572,7 @@ describe('G7.2 doom-loop circuit breaker', () => {
     const sessionId = await createSession();
     const response = await api('/api/v1/chat', {
       method: 'POST',
+      headers: { 'x-forwarded-for': '10.12.0.1' },
       body: chatBody(sessionId, 'Retry the same failing command until it works'),
     });
 
@@ -2605,7 +2606,11 @@ describe('G7.3/G7.4 repo AGENTS.md reaches the dynamic prompt', () => {
     script = [{ kind: 'text', text: 'First turn.', prompt: 10, completion: 2 }];
     callCount = 0;
     await readStream(
-      await api('/api/v1/chat', { method: 'POST', body: chatBody(sessionId, 'First turn') }),
+      await api('/api/v1/chat', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '10.12.0.2' },
+        body: chatBody(sessionId, 'First turn'),
+      }),
     );
     const before = lastSystemPrompt();
 
@@ -2614,7 +2619,11 @@ describe('G7.3/G7.4 repo AGENTS.md reaches the dynamic prompt', () => {
       script = [{ kind: 'text', text: 'Second turn.', prompt: 10, completion: 2 }];
       callCount = 0;
       await readStream(
-        await api('/api/v1/chat', { method: 'POST', body: chatBody(sessionId, 'Second turn') }),
+        await api('/api/v1/chat', {
+          method: 'POST',
+          headers: { 'x-forwarded-for': '10.12.0.3' },
+          body: chatBody(sessionId, 'Second turn'),
+        }),
       );
       const after = lastSystemPrompt();
 
@@ -2754,5 +2763,77 @@ describe('G7.5 snapshot-bound Git undo', () => {
     });
     expect(cleanRevert.status).toBe(409);
     await expect(cleanRevert.json()).resolves.toMatchObject({ error: { code: 'CONFLICT' } });
+  });
+});
+
+describe('C2 isolated runner delegation', () => {
+  it('routes run_command through RUNNER_URL with Bearer auth and cwd_relative', async () => {
+    const { config } = await import('../config.js');
+    const originalUrl = config.runnerUrl;
+    const originalSecret = config.runnerSharedSecret;
+    const secret = 'e2e-runner-secret-'.padEnd(64, 'x');
+    const requests: Array<{
+      authorization: string | null;
+      body: Record<string, unknown>;
+    }> = [];
+
+    const mockRunner = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        requests.push({
+          authorization: req.headers.authorization ?? null,
+          body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
+        });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, output: 'from runner', exitCode: 0 }));
+      });
+    });
+    await new Promise<void>((resolve) => mockRunner.listen(0, '127.0.0.1', resolve));
+    const { port } = mockRunner.address() as AddressInfo;
+    config.runnerUrl = `http://127.0.0.1:${port}`;
+    config.runnerSharedSecret = secret;
+
+    try {
+      script = [
+        {
+          kind: 'tool',
+          name: 'run_command',
+          args: { command: 'echo delegated', cwd: '.' },
+          prompt: 10,
+          completion: 2,
+        },
+        { kind: 'text', text: 'Runner replied.', prompt: 10, completion: 2 },
+      ];
+      callCount = 0;
+      const sessionId = await createSession();
+      const response = await api('/api/v1/chat', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '10.12.0.4' },
+        body: chatBody(sessionId, 'Run through the isolated runner'),
+      });
+
+      expect(response.status).toBe(200);
+      const stream = await readStream(response);
+      expect(stream).toContain('Runner replied.');
+
+      const tools = toolRows(sessionId);
+      expect(tools).toHaveLength(1);
+      expect(tools[0]?.status).toBe('success');
+      expect(String(tools[0]?.output_preview)).toContain('from runner');
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.authorization).toBe(`Bearer ${secret}`);
+      expect(requests[0]?.body).toMatchObject({
+        workspace_slug: SLUG,
+        cwd_relative: '.',
+        command: 'echo delegated',
+        timeout_ms: config.runCommandTimeoutMs,
+      });
+    } finally {
+      config.runnerUrl = originalUrl;
+      config.runnerSharedSecret = originalSecret;
+      await new Promise<void>((resolve) => mockRunner.close(() => resolve()));
+    }
   });
 });

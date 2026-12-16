@@ -14,10 +14,15 @@ must do about the difference. The authentication and OWASP detail lives in
 
 ```text
 browser ──HTTPS──▶ Caddy ──▶ Hono (non-root, read-only rootfs)
-                                  ├── SQLite        /app/data/mothership.db
-                                  ├── workspaces    /workspaces/<slug>
-                                  └── child procs   sh, git, pnpm, python
-                                          │
+                                  ├── SQLite        /app/data/mothership.db   (app only)
+                                  ├── workspaces    /workspaces/<slug>        (shared)
+                                  ├── file tools    read/write inside workspace
+                                  └── runner RPC ──HTTP Bearer──▶ runner sidecar
+                                          │                         (no /app/data,
+                                          │                          no MOTHERSHIP_*)
+                                          │                         ├── /workspaces
+                                          │                         ├── /cache
+                                          │                         └── child procs sh, pnpm, python
                                           ├──▶ provider  (your API key, your code)
                                           └──▶ GitHub    (your PAT, your branches)
 ```
@@ -37,11 +42,12 @@ repository you did not write.
 | **Protected paths** | `packages/shared/tools.schema.ts` | reads, writes **and search hits** for `.git` and `.env` — `search_code` filters its own output with the same rule, so a search cannot return what `read_file` refuses; `.env.example` / `.env.sample` stay usable |
 | **Data-volume guard** | `checkCommand` | `rm -rf /app/data`, `rm -rf /workspaces/*`, `rm -rf --no-preserve-root /`, and writes (not only deletes) into a sibling workspace or the data directory through `rm`, `mv`, `cp`, `tee`, `dd`, `ln`, `chmod`, `chown`, `touch`, `mkdir`, `truncate` |
 | **Non-root, read-only rootfs** | `Dockerfile`, `docker-compose.yml` | privilege escalation, writes to the image, `cap_drop: [ALL]`, `no-new-privileges` |
-| **Secrets not inherited** | `shell-env.ts`, `config.ts` | the encryption key, JWT secret and admin password are deleted from `process.env` after boot; children get an allowlist plus package caches only. This stops inheritance, not same-user access — see §3.7, and §4.2 for the deployment response |
+| **Secrets not inherited** | `shell-env.ts`, `config.ts`, `runner/server.ts` | the encryption key, JWT secret, admin password and runner shared secret are deleted from `process.env` after boot; children get an allowlist plus package caches only. The runner container has no `MOTHERSHIP_*` env at all. This stops inheritance; the C2 runner removes same-container access — see §3.7 |
+| **Isolated command runner (C2)** | `runner/server.ts`, `docker-compose.yml` | `run_command` executes in a separate hardened sidecar sharing only `/workspaces` and `/cache`; no `mothership_data`, no SQLite, no `MOTHERSHIP_*` env, no PATs/API keys, no Docker socket. `/exec` requires timing-safe Bearer auth, strict Zod validation, canonical workspace path-jail and command denylist, 20 KB cap, timeout and client-abort process-tree kill. `/app` is an empty tmpfs in runner so `/app/data` does not exist. |
 | **Provider URL scheme** | `packages/shared/provider.schema.ts` | `base_url` must be http(s): the server sends the stored key there, so `file:`, `gopher:` and `data:` are refused |
 | **Encryption at rest** | `auth/crypto.ts` | provider keys and GitHub PATs are AES-256-GCM with a per-record IV; `GET` returns `has_api_key` booleans, never the value |
 | **Output and time caps** | `TOOL_LIMITS` | a single call cannot flood the context window or hold the VPS: 500 lines / 50 KB read, 50 hits / 5 s search, 20 KB output, operator-set shell timeout (default 60 s, max 600 s) |
-| **Process-tree kill** | `run-command.ts` | a timeout or Stop kills the whole group, so `sleep 31337` does not survive the shell |
+| **Process-tree kill** | `run-command.ts`, `runner/server.ts` | a timeout, Stop or closed runner request kills the whole process group, so `sleep 31337` does not survive the shell |
 | **Audit trail** | `runs`, `tool_calls`, `messages`, `pull_requests` | every call is a row with exit code, duration and output preview; a tool call cannot stay `running` after its run ends |
 | **Review-bound shipping** | `services/diff.service.ts` | a stale or incomplete review cannot be pushed; only reviewed paths are staged, never `git add -A` |
 | **One-time approvals** | `agent/approvals.ts` | a decision is bound to run, session, mode, tool and arguments; a timeout is a rejection; a replay is a conflict |
@@ -63,6 +69,7 @@ the control regresses; "live" means a command run against the running container.
 | 8 | Non-root execution | `docker compose exec app id` → `uid=10001(mothership) gid=10001(mothership)` |
 | 9 | Container hardening | `docker inspect` → `ReadonlyRootfs=true`, `CapDrop=[ALL]`, `SecurityOpt=[no-new-privileges:true]`, `Privileged=false`, `PortBindings={}`; only Caddy publishes 80/443 |
 | 10 | Residual isolation | §3 below, including the `/proc` finding in §3.7 |
+| 11 | C2 isolated runner smoke | `docker compose -p mothership-c2-smoke` hardened runner: `/app/data` absent (`No such file or directory`), child `env` zero `MOTHERSHIP_*`/`RUNNER_*`, `/proc/1/environ` zero `MOTHERSHIP_ENCRYPTION_KEY`/`MOTHERSHIP_JWT_SECRET`/`MOTHERSHIP_ADMIN_PASSWORD`, `node -v && pnpm --version` exit 0, timeout/abort leave zero child processes; `VERIFICATION.md` §51 |
 
 ---
 
@@ -71,24 +78,31 @@ the control regresses; "live" means a command run against the running container.
 The sandbox is a set of strong defaults, not a container boundary between tenants.
 These limits are real and should drive how you deploy it.
 
-### 3.1 The shell is not confined to the workspace
+### 3.1 The shell is not confined to the workspace (C2 update)
 
-`run_command` runs as the app user with the workspace as its working directory.
-The path-jail governs the *file tools*; it does not chroot the shell. A shell
-command can `cd /` and read `/etc/passwd`, another workspace's `.env`, or the
-SQLite file itself.
+In v1.0 the shell ran as the app user with only the workspace as its working
+directory. C2 moves `run_command` into a separate hardened `runner` sidecar:
+the runner has no `/app/data`, no SQLite, no `MOTHERSHIP_*` secrets, no provider
+keys or PATs, and only the shared `/workspaces` and `/cache` volumes. Its child
+processes get the safe env allowlist and the runner re-enforces the canonical
+workspace path-jail and command denylist.
 
-- **What environment filtering does:** a child process is started with an
-  allowlist, so the server's configuration is not *inherited* by the shell. That
-  is a real protection against the most common accident.
-- **What it does not do:** it does not isolate the application's secrets from a
-  process running as the same user. It is one control among several, not a
-  guarantee, and §3.7 describes the concrete way it is bypassed.
-- **Writes** to the data directory, the workspaces root and sibling workspaces
-  are refused by the denylist. Reads are still possible.
-- **Residual risk:** **run one deployment per tenant.** A full isolation boundary
-  (separate user, namespace or container per run) is tracked as `PLAN.md` C2 and
-  is not in v1.0.
+- **What holds now:** the shell cannot read `/app/data` (the path does not exist
+  in runner; `/app` is an empty tmpfs), cannot read application secrets from its
+  own `/proc/1/environ`, cannot inherit `MOTHERSHIP_*`/`RUNNER_*`, and cannot
+  reach the Docker socket or the app's database volume.
+- **Residual risk:** the runner shares the whole `mothership_workspaces` volume
+  because Docker Compose mounts volumes per container, not per request. Writes to
+  sibling workspaces are blocked by `checkCommand`, but **reads of sibling
+  workspaces remain possible when `RUNNER_SANDBOX=off`**. Bubblewrap would hide
+  siblings, but the probe in the hardened image (`cap_drop: [ALL]`,
+  `no-new-privileges:true`, `read_only: true`, non-root `10001:10001`) failed
+  with `No permissions to create new namespace` on this kernel; we keep the
+  hardening intact and default `RUNNER_SANDBOX=off`. **Run one tenant per
+  deployment and clone trusted repositories.**
+- **What does not hold:** the denylist is still a backstop, not a kernel
+  boundary; a shell command can still `cd /` and read world-readable system
+  files inside the runner image. Prompt injection remains in scope (§3.3).
 
 ### 3.2 The denylist is a backstop, not a boundary
 
@@ -165,6 +179,16 @@ delivery path. Those are isolation changes tracked as `PLAN.md` C2. The approved
 interim response is the deployment-level restriction in §4.2, implemented as
 `D2.1`.
 
+**C2 update (current revision).** `run_command` now runs in the isolated
+`runner` sidecar. The runner container has **no** `MOTHERSHIP_ENCRYPTION_KEY`,
+`MOTHERSHIP_JWT_SECRET` or `MOTHERSHIP_ADMIN_PASSWORD` in its environment at
+all, never mounts `mothership_data`, and its child commands receive only the
+safe allowlist (`env` contains zero `MOTHERSHIP_*`/`RUNNER_*`). The §3.7
+same-container exposure therefore no longer applies to agent shell commands in
+the C2 Compose stack; the live smoke evidence is recorded in
+`VERIFICATION.md` §51. The remaining sibling-workspace read limitation under
+`RUNNER_SANDBOX=off` is described in §3.1.
+
 ---
 
 ### 3.8 Attachments are untrusted input (F0)
@@ -219,6 +243,10 @@ Run through this before exposing the instance:
 - [ ] Four secrets are freshly generated on the VPS: `MOTHERSHIP_ADMIN_PASSWORD`,
       `MOTHERSHIP_ENCRYPTION_KEY`, `MOTHERSHIP_JWT_SECRET` (32 random bytes as 64
       hex characters), and `.env` is not in Git.
+- [ ] If enabling C2 shell execution, `RUNNER_SHARED_SECRET` is freshly generated
+      with `openssl rand -hex 32` (32+ chars), `RUNNER_URL` is
+      `http://runner:3001`, and `docker compose ps` shows the hardened `runner`
+      healthy with no `mothership_data` mount or `MOTHERSHIP_*` env.
 - [ ] HTTPS is active for `MOTHERSHIP_DOMAIN`; the session cookie shows `HttpOnly`,
       `Secure`, `SameSite=Strict`.
 - [ ] `docker compose ps` shows the app healthy and the app port is **not**
@@ -245,32 +273,37 @@ isolation; each is a C2-scale change.
 | Execute commands in a separate service or namespace | Removes the application's filesystem and environment from the command's view entirely | Requires the workspace to be mounted, a transport to be secured, and egress to be bounded; a misconfigured mount reintroduces the exposure |
 | Deliver secrets through a root-owned, mode-0600 file read at boot | Keeps secrets out of the environment and out of the process filesystem for the app user | Protects only the delivery path; a same-user process that can read application memory or the database still matters |
 
-`PLAN.md` C2 remains the long-term solution: a verified isolation boundary, not a
-collection of partial measures. Until it exists, the release relies on the
-deployment restriction below.
+`PLAN.md` C2 is now implemented as the isolated `runner` sidecar; the remaining
+bubblewrap probe result is documented in §3.1/§3.7 and `VERIFICATION.md` §51.
+The deployment decision below remains the operator default (`RUN_COMMAND_ENABLED`
+defaults to `false`).
 
 ## 4.2 Approved Buildathon deployment decision
 
 The D2 release gate was **triggered** by §3.7. The project owner reviewed it and
 approved **Option 2 + Option 1**:
 
-1. **Shell execution is disabled on the deployed Buildathon instance** until
-   Phase C2 is implemented and verified. This is a server-enforced deployment
-   policy (`RUN_COMMAND_ENABLED`, implemented as `D2.1`), not a UI toggle.
+1. **Shell execution defaults to disabled** (`RUN_COMMAND_ENABLED=false`), a
+   server-enforced deployment policy (`D2.1`), not a UI toggle.
 2. **Controlled shell execution is retained** for explicitly enabled, isolated
-   local development and testing.
+   local development/testing and for C2 production deployments that configure
+   `RUNNER_URL` + `RUNNER_SHARED_SECRET`; standalone production with
+   `RUN_COMMAND_ENABLED=true` still refuses to boot.
 3. **Trusted repositories, disposable data and restricted credentials** remain
    required for the demonstration.
 
 Consequences for the release:
 
-- `D2.1` must be implemented and verified **before** the deployment task `R2`.
-- `R2` cannot proceed until the deployment restrictions are verified on the live
-  instance.
-- Full command isolation stays deferred to Phase C2, after submission.
+- `D2.1` is implemented and verified; C2 adds the isolated `runner` sidecar
+  and unlocks `RUN_COMMAND_ENABLED=true` in production only when `RUNNER_URL` and
+  `RUNNER_SHARED_SECRET` are configured.
+- The `runner` sidecar shares only `mothership_workspaces` and
+  `mothership_cache`; never `mothership_data`, `MOTHERSHIP_*`, provider keys,
+  PATs or the Docker socket.
 - The six agent tools, the permission modes and the approval contract are
-  unchanged; only the availability of shell execution is governed by deployment
-  policy.
+  unchanged; only the availability and isolation of shell execution changed.
+- `RUNNER_SANDBOX=off` is the verified default because `bwrap` cannot create
+  namespaces under the hardened container on this kernel; see §3.1/§3.7.
 
 A consequence worth stating explicitly: on the deployed instance the agent cannot
 install packages or run dependency lifecycle scripts, so it cannot compile a native

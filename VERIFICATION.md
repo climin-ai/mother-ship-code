@@ -4118,3 +4118,154 @@ uncommitted for review.
 
 PLAN.md: G7 checked; R3 remains unchecked. All G7 changes are unstaged and
 uncommitted for review.
+
+## 51. C2 — isolated command execution runner sidecar (16 Dec 2026)
+
+### Implemented
+* **Runner micro-service:** added `apps/server/src/runner/server.ts` and
+  `apps/server/src/runner/index.ts`, bundled separately as `dist/runner.js`
+  (`apps/server/package.json` build now emits both `dist/index.js` and
+  `dist/runner.js`). Runner reads only `RUNNER_PORT` (default `3001`),
+  `RUNNER_SHARED_SECRET`, `WORKSPACES_DIR` (default `/workspaces`) and
+  `RUNNER_SANDBOX` (`off` | `bwrap`, default `off`); `index.ts` deletes
+  `RUNNER_SHARED_SECRET` from `process.env` immediately after boot.
+  * `GET /health` → `200 { status: 'ok', sandbox }`.
+  * `POST /exec`: timing-safe Bearer auth (`401` missing/wrong, `503` when
+    secret unprovisioned), strict Zod schema (`workspace_slug`, `cwd_relative`,
+    `command`, `timeout_ms` bounded by `TOOL_LIMITS`), canonical
+    `assertInsideRoot`/`resolveSandboxPath`/`assertNotProtected` path-jail,
+    `checkCommand` defense-in-depth (including redirection targets), detached
+    process group with timeout and client-close/abort process-tree kill, exact
+    20 KB output cap, and `ToolResult` JSON.
+  * Child env uses `shellEnv()` allowlist only; no `MOTHERSHIP_*`/`RUNNER_*`
+    secrets.
+* **Shared sandbox core:** extracted pure path-jail, `assertInsideRoot`,
+  `resolveSandboxPath`, `assertNotProtected`, `checkCommand`,
+  `requiresApproval` and `assertToolAllowed` into
+  `apps/server/src/agent/tools/sandbox-core.ts`; `sandbox.ts` remains the
+  server wrapper with configured roots and D2.1 deployment policy; runner
+  imports the core without loading server config.
+* **Server config/proxy:** `config.ts` adds `RUNNER_URL` and
+  `RUNNER_SHARED_SECRET` (optional, together required, secret min 32 chars,
+  empty values treated as unset, secret wiped from `process.env` after boot).
+  Production `RUN_COMMAND_ENABLED=true` is accepted only when both runner values
+  are configured; standalone production with `true` still refuses to boot.
+  `run-command.ts` proxies validated commands to `${RUNNER_URL}/exec` with
+  Bearer auth, `workspace_slug` (or basename fallback), `cwd_relative`, timeout
+  and abort propagation (`timeoutMs + 5000` safety timer), returning structured
+  failures if the runner is unreachable/aborts. Local dev/tests without runner
+  keep the original local spawn path untouched.
+* **Container stack:** `Dockerfile` installs `bubblewrap` and copies the
+  standalone runner to `/usr/local/lib/mothership-runner.js`.
+  `docker-compose.yml` adds hardened `runner` (`image:
+  mothership-code:local`, `command: ['node','/app/dist/runner.js']`, non-root
+  `10001:10001`, `cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`,
+  `tmpfs: /tmp:mode=1777` and `/app:mode=1777`, mounts only
+  `mothership_workspaces:/workspaces` and `mothership_cache:/cache`, no
+  `mothership_data`, no `MOTHERSHIP_*`, no published ports, internal network,
+  healthcheck `/health`). Runner entrypoint copies the read-only bundle into the
+  empty `/app` tmpfs so `/app/data` does not exist in runner. App service adds
+  `RUNNER_URL=http://runner:3001`, `RUNNER_SHARED_SECRET`, and
+  `RUN_COMMAND_ENABLED: ${RUN_COMMAND_ENABLED:-false}` (default still false).
+  `.env.example`, `PRD.md` §4/§6, `ARCHITECTURE.md` §2/§5.2,
+  `docs/SECURITY.md` §1/§2/§3.1/§3.7/§4.2, `docs/SETUP.md`, `PLAN.md` and
+  `VERIFICATION.md` updated.
+
+### Tests added
+* `apps/server/src/runner/__tests__/runner.test.ts` (12 tests): health, missing/
+  wrong auth `401`, unprovisioned secret `503`, strict schema `400`, traversal/
+  protected cwd/sibling write/denylist blocks, allowed execution in workspace
+  cwd, 20 KB truncation, child env excludes `MOTHERSHIP_*`/`RUNNER_*`/secret,
+  timeout and client-abort process-tree kill, runner config parsing.
+* `apps/server/src/__tests__/config.test.ts` (+5): production with runner
+  accepted, standalone production refused, partial runner config rejected,
+  short secret rejected, empty env treated as unset.
+* `apps/server/src/agent/tools/__tests__/tools.test.ts` (+3): proxy delegation
+  with Bearer auth + `cwd_relative` + timeout, abort propagation, structured
+  unreachable/502 failures.
+* `apps/server/src/__tests__/e2e.agent.test.ts` (+1): real chat stream delegates
+  `run_command` through `RUNNER_URL` with Bearer auth and records success.
+
+### Mutation checks
+* **Production runner gate:** temporarily added `false &&` to the production
+  `RUN_COMMAND_ENABLED` gate in `config.ts`; targeted config test failed with
+  `expected [Function] to throw an error`. Restored exact backup (`cmp` clean)
+  and targeted test passed.
+* **Runner Bearer check:** temporarily bypassed the `bearerMatches` check in
+  `runner/server.ts`; targeted runner auth test failed with `expected 200 to be
+  401`. Restored exact backup (`cmp` clean) and targeted test passed.
+
+### Docker build, bwrap probe and live C2 adversarial smoke
+* `docker compose build` succeeded; image `mothership-code:local` ID
+  `sha256:6101033ddba62b327dfc9e4987f4940060c6bbb52c2b69dccd1a2266d5d9aa8c`,
+  size `1,027,699,622` bytes.
+* **bwrap probe** inside hardened image (`--cap-drop ALL --security-opt
+  no-new-privileges:true --read-only --tmpfs /tmp:mode=1777 --user 10001:10001`):
+  `bwrap --ro-bind / / --dev /dev --proc /proc true` exited `1` with
+  `bwrap: No permissions to create new namespace, likely because the kernel does
+  not allow non-privileged user namespaces.` Bubblewrap is installed but
+  `RUNNER_SANDBOX` stays `off`; hardening is not weakened and the residual
+  sibling-workspace read limitation under `off` is documented in
+  `docs/SECURITY.md` §3.1/§3.7.
+* **Standalone production refusal:** `docker run` with `NODE_ENV=production`,
+  `RUN_COMMAND_ENABLED=true` and no `RUNNER_URL`/secret exited with
+  `RUN_COMMAND_ENABLED: command execution cannot be enabled in production
+  without RUNNER_URL and RUNNER_SHARED_SECRET`.
+* **Isolated Compose stack `mothership-c2-smoke`** (`app` + `runner`, no Caddy,
+  no host ports, test secret; torn down with `down -v --remove-orphans`; zero
+  leftover containers/volumes/networks):
+  * `GET /api/v1/system` → `200`, `run_command_enabled: true`.
+  * Seeded `/workspaces/c2-smoke`; runner `/exec` `node -v && pnpm --version` →
+    `{ ok: true, exitCode: 0, output: "v22.24.0\n...\n12.28.0" }`.
+  * `ls /app/data` → `{ ok: false, exitCode: 2, output: "ls: cannot access
+    '/app/data': No such file or directory" }`.
+  * `env` → `hasMothers: false`, `hasRunner: false`, `hasSharedSecret: false`.
+  * `tr "\0" "\n" < /proc/1/environ` → `hasEncryptionKey: false`,
+    `hasJwtSecret: false`, `hasAdminPassword: false` (the runner's own
+    `RUNNER_SHARED_SECRET` remains in its PID 1 initial env block, but child
+    env never exposes it).
+  * Timeout and abort commands (`sleep 31337` with unique tokens) left
+    `leftover=0` child processes in runner.
+  * Runner inspect: `user=10001:10001`, `read_only=true`,
+    `cap_drop=[ALL]`, `security_opt=[no-new-privileges:true]`,
+    `Mounts=volume:/cache volume:/workspaces`, `no MOTHERSHIP_* env in runner`.
+  * Residual observed honestly: with `RUNNER_SANDBOX=off`, runner can list the
+    sibling `/workspaces/c2-sibling` fixture (`secret.txt`); writes to siblings
+    are still blocked by `checkCommand`. One-tenant-per-deployment/trusted repos
+    remains required until bwrap/namespace isolation is available.
+
+### C2-R1 — untouched-`.env` compatibility fix
+* Changed `docker-compose.yml` app env from `RUNNER_URL: http://runner:3001` to
+  `RUNNER_URL: ${RUNNER_SHARED_SECRET:+http://runner:3001}`; kept
+  `RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-}` and
+  `RUN_COMMAND_ENABLED: ${RUN_COMMAND_ENABLED:-false}` unchanged.
+* `docker compose config --format json` verification:
+  * `RUNNER_SHARED_SECRET=""` → `RUNNER_URL: ""`, secret empty,
+    `RUN_COMMAND_ENABLED: "false"`.
+  * `RUNNER_SHARED_SECRET=<64-hex>` → `RUNNER_URL: "http://runner:3001"`,
+    secret set, `RUN_COMMAND_ENABLED: "true"`.
+* Isolated `mothership-c2-compat` boot with `RUN_COMMAND_ENABLED=false` and no
+  `RUNNER_SHARED_SECRET`: `app` + `runner` both healthy; `GET /api/v1/health` →
+  `200 {"status":"ok"}`; authenticated `GET /api/v1/system` →
+  `200 run_command_enabled: false`.
+* `RUN_COMMAND_ENABLED=true` with `RUNNER_SHARED_SECRET=""` via Compose
+  `run --rm --no-deps app` exited `1` with
+  `RUN_COMMAND_ENABLED: command execution cannot be enabled in production without RUNNER_URL and RUNNER_SHARED_SECRET`.
+* `docker compose -p mothership-c2-compat down -v --remove-orphans` completed
+  with `leftover containers: 0`, `leftover volumes: 0`, `leftover networks: 0`.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **326 web passed** (27 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `docker compose build` | clean (image `6101033ddba6...`, 1,027,699,622 bytes) |
+| `git diff --check` | clean |
+
+PLAN.md: C2 checked; R3 remains unchecked. All C2 changes are unstaged and
+uncommitted for review.

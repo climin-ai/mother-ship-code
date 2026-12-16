@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TOOL_LIMITS } from '@mothership/shared';
 import { runTool } from '../index.js';
 import { execFileSync } from 'node:child_process';
@@ -453,5 +453,117 @@ describe('unknown tool', () => {
     // @ts-expect-error deliberately invalid tool name for the guard test
     const result = await runTool('drop_database', ctx(), {});
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('C2 run_command runner proxy', () => {
+  it('delegates to RUNNER_URL with Bearer auth, cwd_relative and timeout', async () => {
+    const originalUrl = config.runnerUrl;
+    const originalSecret = config.runnerSharedSecret;
+    const secret = 'r'.repeat(64);
+    config.runnerUrl = 'http://runner.test:3001/';
+    config.runnerSharedSecret = secret;
+
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true, output: 'runner hi', exitCode: 0 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const result = await executeRunCommand(ctx({ workspaceSlug: 'alpha' }), {
+        command: 'echo hi',
+        cwd: 'src',
+      });
+
+      expect(result).toEqual({ ok: true, output: 'runner hi', exitCode: 0 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe('http://runner.test:3001/exec');
+      expect(init.method).toBe('POST');
+      expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${secret}`);
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        workspace_slug: 'alpha',
+        cwd_relative: 'src',
+        command: 'echo hi',
+        timeout_ms: config.runCommandTimeoutMs,
+      });
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      config.runnerUrl = originalUrl;
+      config.runnerSharedSecret = originalSecret;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('propagates operator abort to the runner request', async () => {
+    const originalUrl = config.runnerUrl;
+    const originalSecret = config.runnerSharedSecret;
+    config.runnerUrl = 'http://runner.test:3001';
+    config.runnerSharedSecret = 'r'.repeat(64);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          }),
+      ),
+    );
+
+    const controller = new AbortController();
+    try {
+      const pending = executeRunCommand(ctx({ abortSignal: controller.signal }), {
+        command: 'sleep 5',
+      });
+      setTimeout(() => controller.abort(), 50);
+      const result = await pending;
+      expect(result).toEqual({ ok: false, output: 'Aborted by operator' });
+    } finally {
+      config.runnerUrl = originalUrl;
+      config.runnerSharedSecret = originalSecret;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('returns structured failures when the runner is unreachable or rejects', async () => {
+    const originalUrl = config.runnerUrl;
+    const originalSecret = config.runnerSharedSecret;
+    config.runnerUrl = 'http://runner.test:3001';
+    config.runnerSharedSecret = 'r'.repeat(64);
+
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response('down', { status: 502 })),
+      );
+      const statusFailure = await executeRunCommand(ctx(), { command: 'echo hi' });
+      expect(statusFailure).toEqual({
+        ok: false,
+        output: 'Runner request failed with status 502',
+      });
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          throw new Error('connect ECONNREFUSED');
+        }),
+      );
+      const networkFailure = await executeRunCommand(ctx(), { command: 'echo hi' });
+      expect(networkFailure.ok).toBe(false);
+      expect(networkFailure.output).toContain('Runner request failed');
+    } finally {
+      config.runnerUrl = originalUrl;
+      config.runnerSharedSecret = originalSecret;
+      vi.unstubAllGlobals();
+    }
   });
 });

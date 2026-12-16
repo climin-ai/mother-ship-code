@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { TOOL_LIMITS, runCommandArgsSchema, type ToolResult } from '@mothership/shared';
 import { config } from '../../config.js';
 import { shellEnv } from '../../shell-env.js';
@@ -32,6 +33,80 @@ export async function executeRunCommand(
   }
 
   const cwd = await resolveSandboxPath(ctx, args.cwd ?? '.');
+
+  /**
+   * C2: when the isolated runner is configured, the server never spawns the
+   * command itself. It proxies the validated request with Bearer auth and
+   * propagates Stop through the fetch signal; the runner re-checks the path-jail
+   * and command denylist before spawning.
+   */
+  if (config.runnerUrl && config.runnerSharedSecret) {
+    const workspaceSlug = ctx.workspaceSlug ?? path.basename(ctx.workspaceRoot);
+    const cwdRelative = path.relative(ctx.workspaceRoot, cwd) || '.';
+    const controller = new AbortController();
+    const abortFromContext = (): void => controller.abort();
+    const safetyTimer = setTimeout(() => controller.abort(), timeoutMs + 5_000);
+
+    if (ctx.abortSignal) {
+      if (ctx.abortSignal.aborted) {
+        clearTimeout(safetyTimer);
+        return { ok: false, output: 'Aborted by operator' };
+      }
+      ctx.abortSignal.addEventListener('abort', abortFromContext, { once: true });
+    }
+
+    try {
+      const response = await fetch(`${config.runnerUrl.replace(/\/+$/, '')}/exec`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${config.runnerSharedSecret}`,
+        },
+        body: JSON.stringify({
+          workspace_slug: workspaceSlug,
+          cwd_relative: cwdRelative,
+          command: args.command,
+          timeout_ms: timeoutMs,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        return {
+          ok: false,
+          output: `Runner request failed with status ${response.status}`,
+        };
+      }
+
+      const payload = (await response.json().catch(() => null)) as Partial<ToolResult> | null;
+      if (
+        !payload ||
+        typeof payload !== 'object' ||
+        typeof payload.ok !== 'boolean' ||
+        typeof payload.output !== 'string'
+      ) {
+        return { ok: false, output: 'Runner returned an invalid response' };
+      }
+
+      return {
+        ok: payload.ok,
+        output: payload.output,
+        ...(typeof payload.exitCode === 'number' ? { exitCode: payload.exitCode } : {}),
+        ...(payload.truncated ? { truncated: true } : {}),
+        ...(payload.blocked ? { blocked: payload.blocked } : {}),
+      };
+    } catch (error) {
+      if (ctx.abortSignal?.aborted) return { ok: false, output: 'Aborted by operator' };
+      if (controller.signal.aborted) return { ok: false, output: 'Runner request timed out' };
+      return {
+        ok: false,
+        output: `Runner request failed: ${error instanceof Error ? error.message : 'network error'}`,
+      };
+    } finally {
+      clearTimeout(safetyTimer);
+      ctx.abortSignal?.removeEventListener('abort', abortFromContext);
+    }
+  }
 
   return new Promise<ToolResult>((resolve) => {
     const child = spawn('sh', ['-c', args.command], {

@@ -64,6 +64,7 @@ RUN apt-get update \
       ripgrep \
       ca-certificates \
       tini \
+      bubblewrap \
       build-essential \
       python3 \
       python3-pip \
@@ -86,6 +87,10 @@ RUN groupadd --gid 10001 mothership \
       --shell /usr/sbin/nologin mothership
 
 COPY --from=build /out/server /app
+# /out/server/dist contains both index.js (API) and runner.js (C2 isolated runner).
+# Keep a copy of the standalone runner outside /app so the runner service can
+# mount an empty tmpfs over /app and expose no /app/data mountpoint at all.
+COPY --from=build /out/server/dist/runner.js /usr/local/lib/mothership-runner.js
 COPY --from=build /repo/apps/web/dist /app/web
 
 RUN mkdir -p /app/data /workspaces \

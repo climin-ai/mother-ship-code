@@ -84,10 +84,12 @@ The agent is strictly limited to **6 core tools** with shared Zod validation and
 | `read_file` | `{ path: string, startLine?: number, endLine?: number }` | Blocks path traversal (`..`); caps output at 500 lines / 50 KB to protect context window. |
 | `write_file` | `{ path: string, content: string }` | Blocks writes outside `/workspaces/<slug>` and blocks overwrites to `.git/` or `.env` files. |
 | `search_code` | `{ query: string, path?: string }` | Executes `ripgrep` (`rg`) with a 5-second timeout and 50-match cap. |
-| `run_command` | `{ command: string, cwd?: string }` | Runs as non-root user inside `/workspaces/<slug>`, operator-configurable hard timeout (`RUN_COMMAND_TIMEOUT_SECONDS`, default 60s, maximum 600s), 20 KB stdout/stderr cap, and denylist for destructive commands (`rm -rf /`, `sudo`, `chmod 777`, fork bombs). |
+| `run_command` | `{ command: string, cwd?: string }` | Runs inside the isolated C2 `runner` sidecar as non-root user in `/workspaces/<slug>`; operator-configurable hard timeout (`RUN_COMMAND_TIMEOUT_SECONDS`, default 60s, maximum 600s), 20 KB stdout/stderr cap, path-jail and denylist for destructive commands (`rm -rf /`, `sudo`, `chmod 777`, fork bombs). |
 | `git_diff` | `{ staged?: boolean }` | Read-only. Limit the LLM's unified diff output to 50 KB and report truncation. |
 
-**Deployment policy for `run_command` (D2.1).** The deployment may withhold shell execution entirely through `RUN_COMMAND_ENABLED` (strict `true`/`false`, default `false`). When it is off, every `run_command` call is refused before a process is spawned and before any approval is requested, and the refusal is a `blocked` tool result with a clear reason. Deployment policy outranks every permission mode: `read_only`, Ask and Plan stay blocked regardless, and no workspace, session or API setting can enable it. The other five tools are unaffected. Until Phase C2 isolates command execution, the Buildathon production deployment must keep it off.
+**Deployment policy for `run_command` (D2.1 + C2).** The deployment may withhold shell execution entirely through `RUN_COMMAND_ENABLED` (strict `true`/`false`, default `false`). When it is off, every `run_command` call is refused before a process is spawned and before any approval is requested, and the refusal is a `blocked` tool result with a clear reason. Deployment policy outranks every permission mode: `read_only`, Ask and Plan stay blocked regardless, and no workspace, session or API setting can enable it. The other five tools are unaffected.
+
+**C2 isolated runner.** Command execution is isolated in a separate `runner` sidecar container that shares only the `mothership_workspaces` volume (`/workspaces`) and the `mothership_cache` volume (`/cache`) — never `mothership_data`, SQLite, application secrets, provider API keys or GitHub PATs. The runner drops all capabilities, enables `no-new-privileges`, uses a read-only rootfs, runs as non-root `10001:10001`, exposes no host ports, and requires `Authorization: Bearer <RUNNER_SHARED_SECRET>` on `/exec` with timing-safe comparison, strict Zod request validation, its own canonical path-jail and command denylist, 20 KB output cap and process-tree kill on timeout/client abort. `RUNNER_URL` and `RUNNER_SHARED_SECRET` must be configured together. In production, `RUN_COMMAND_ENABLED=true` is accepted only when both are configured; standalone production with `true` still refuses to boot. `RUNNER_SANDBOX` is `off` (default) or `bwrap`; when bubblewrap cannot create namespaces under the hardened Docker container, `off` is used and that residual limitation is documented in `docs/SECURITY.md`.
 
 Use `${WORKSPACES_DIR}/<slug>` as the canonical repository root. `WORKSPACES_DIR` defaults to `/workspaces`. A slug is one sanitized directory name. Route IDs identify database records. The tool table describes Workspace Jail by default. The modes below change which roots may be used. All modes retain protected paths, command restrictions, non-root execution and hard limits. Output limits use 1 KB = 1,024 bytes. Stop at the first applicable limit and report truncation.
 
@@ -128,13 +130,14 @@ Never expose the application database, credentials or private service data to to
 
 ## 6. VPS Deployment Specification
 
-* **Container Hardening:** `cap_drop: [ALL]`, `no-new-privileges:true`, non-root Node 22 user, `git` and `ripgrep` preinstalled.
+* **Container Hardening:** `cap_drop: [ALL]`, `no-new-privileges:true`, read-only rootfs, non-root Node 22 user, `git`, `ripgrep` and `bubblewrap` preinstalled. The C2 `runner` sidecar has the same hardening and no host ports.
 * **Persistent Volumes:**
-  * `mothership_data:/app/data` (SQLite database)
-  * `mothership_workspaces:/workspaces` (Cloned GitHub repositories)
+  * `mothership_data:/app/data` (SQLite database — **app only, never mounted in runner**)
+  * `mothership_workspaces:/workspaces` (Cloned GitHub repositories — shared with runner)
+  * `mothership_cache:/cache` (Toolchain caches — shared with runner)
   * `caddy_data` & `caddy_config` (SSL certificates)
-* **Required on the VPS:** `MOTHERSHIP_DOMAIN`, `MOTHERSHIP_ADMIN_PASSWORD`, `MOTHERSHIP_ENCRYPTION_KEY` and `MOTHERSHIP_JWT_SECRET`.
-* **Optional overrides:** `PORT`, `DATA_DIR`, `WORKSPACES_DIR`, `DEFAULT_PROVIDER_URL` and `DEFAULT_MODEL`. See `ARCHITECTURE.md` §5.2 for defaults and key formats.
+* **Required on the VPS:** `MOTHERSHIP_DOMAIN`, `MOTHERSHIP_ADMIN_PASSWORD`, `MOTHERSHIP_ENCRYPTION_KEY`, `MOTHERSHIP_JWT_SECRET`; add `RUNNER_SHARED_SECRET` (32+ chars, `openssl rand -hex 32`) when enabling C2 shell execution.
+* **Optional overrides:** `PORT`, `DATA_DIR`, `WORKSPACES_DIR`, `DEFAULT_PROVIDER_URL`, `DEFAULT_MODEL`, `RUN_COMMAND_ENABLED` (default `false`), `RUNNER_URL` (Compose sets `http://runner:3001`), `RUNNER_SANDBOX` (`off` | `bwrap`, default `off`). See `ARCHITECTURE.md` §5.2 for defaults and key formats.
 
 ---
 

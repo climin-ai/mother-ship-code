@@ -356,6 +356,12 @@
   * Files: `apps/server/src/agent/prune.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/prompts.ts`, `apps/server/src/services/files.service.ts`, `apps/server/src/services/diff.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `packages/shared/src/tools.schema.ts`, `packages/shared/src/workspace.schema.ts`, `apps/web/src/lib/api.ts`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `docs/API.md`, `ARCHITECTURE.md`, `VERIFICATION.md`
   * **Verify:** `pnpm test`
 
+- [x] **C2 Isolated command execution (runner sidecar container)**
+  * Priority: Critical — Unlocks production shell execution safely
+  * Build: Add a zero-extra-dep standalone `runner` HTTP service (`dist/runner.js`) authenticated with `RUNNER_SHARED_SECRET` via timing-safe Bearer auth, strict Zod `/exec` schema, canonical workspace path-jail, command denylist, 20 KB cap, timeout and client-abort process-tree kill, and child env from the safe allowlist only. Run it as a separate hardened Compose sidecar sharing only `mothership_workspaces` and `mothership_cache` (never `mothership_data` or `MOTHERSHIP_*`/PAT/provider secrets), with `cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`, non-root `10001:10001`, no published ports. Add `RUNNER_URL`/`RUNNER_SHARED_SECRET`/`RUNNER_SANDBOX` config, require both together, keep standalone production `RUN_COMMAND_ENABLED=true` refused, proxy `run_command` through the runner when configured, keep local spawn for dev/tests, and document the bwrap probe result honestly (`bwrap` failed under hardened Docker userns; `RUNNER_SANDBOX=off` default).
+  * Files: `apps/server/src/runner/server.ts`, `apps/server/src/runner/index.ts`, `apps/server/src/agent/tools/sandbox-core.ts`, `apps/server/src/agent/tools/sandbox.ts`, `apps/server/src/agent/tools/run-command.ts`, `apps/server/src/config.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/package.json`, `Dockerfile`, `docker-compose.yml`, `.env.example`, `PRD.md`, `ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/SETUP.md`, `PLAN.md`, `VERIFICATION.md`
+  * **Verify:** `pnpm --filter @mothership/server test:e2e`
+
 ## Phase R: Release verification and submission
 
 - [x] **R1 Complete release regression testing**
@@ -557,12 +563,12 @@
 
 Recommended order: **C2 → C1 → C3 → C5 → C4**. C2 is the prerequisite for integrated browser execution.
 
-> **G7 note:** C3 tool-output pruning and C5 bounded `AGENTS.md` auto-loading shipped in G7. C2 isolated command execution remains the next prerequisite slice; summarisation/configurable step caps and the remaining C3/C5 items stay deferred.
+> **G7/C2 note:** C3 tool-output pruning and C5 bounded `AGENTS.md` auto-loading shipped in G7; C2 isolated command execution shipped in Phase G (runner sidecar). Summarisation/configurable step caps and the remaining C3/C5 items stay deferred.
 
 | ID | Feature | Acceptance requirement |
 | :--- | :--- | :--- |
 | C1 | Detached, resumable runs | A run survives a closed or backgrounded tab and re-attaches mid-stream; Stop still aborts. Needs a PRD + `docs/API.md` change first, and possibly the `resumable-stream` package. |
-| C2 | Isolated command execution | The agent shell cannot read `/app/data`, another workspace or the application's secrets. ARCHITECTURE change: a separate runner service or `bwrap`/`nsjail`, never the Docker socket. |
+| C2 | Isolated command execution — **completed in Phase G (C2 runner sidecar)**; `RUNNER_SANDBOX=off` because bwrap namespaces are blocked under hardened Docker, documented in `docs/SECURITY.md` | The agent shell cannot read `/app/data` or application secrets; runner sidecar shares only workspaces/cache, never the Docker socket. |
 | C3 | Context management — **G7 delivered old read-only/diff tool-output pruning**; summarisation and configurable step cap remain deferred | Bounded history: prune old tool results, then summarise; configurable step cap instead of a fixed 25. |
 | C4 | Improved editing tools | Exact-string edit (and optionally glob/todo) after a PRD §4 change, with unique-match, no-match, protected-path and read-only tests. |
 | C5 | Repository instructions and context chips — **G7 delivered bounded root `AGENTS.md` auto-loading**; `@file` chips resolve through read caps (G2) | The repository's `AGENTS.md` (capped) reaches the system prompt; `@file` chips resolve through the read caps. |

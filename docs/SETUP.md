@@ -2,21 +2,31 @@
 
 * **Product:** Mothership Code (`https://github.com/climin-ai/mother-ship-code`)
 * **Target:** One Linux VPS behind Caddy 2 Auto-HTTPS
-* **Architecture:** `docker-compose.yml` runs two services on a private bridge network:
+* **Architecture:** `docker-compose.yml` runs three services on a private bridge network:
   * `app` — Node 22 + Hono + SQLite + the built SPA. It runs as non-root `uid=10001`,
     has a read-only root filesystem, drops every capability (`cap_drop: ALL`),
     sets `no-new-privileges`, and publishes **no host ports**. Only `/tmp` (tmpfs)
     and the named volumes `mothership_data` (`/app/data`), `mothership_workspaces`
     (`/workspaces`) and `mothership_cache` (`/cache`) are writable.
+  * `runner` — the C2 isolated command sidecar (`node /app/dist/runner.js`),
+    hardened the same way (`cap_drop: ALL`, `no-new-privileges:true`,
+    `read_only: true`, non-root `10001:10001`, no host ports, internal network
+    only). It mounts **only** `mothership_workspaces:/workspaces` and
+    `mothership_cache:/cache` — never `mothership_data` — and receives no
+    `MOTHERSHIP_*` secrets, provider keys or PATs. `/app` is an empty tmpfs so
+    `/app/data` does not exist inside the runner.
   * `caddy` — `caddy:2-alpine`, the only ingress. It publishes `80:80` and
     `443:443` (TCP and UDP), obtains/renews Let's Encrypt certificates for
     `MOTHERSHIP_DOMAIN`, redirects HTTP to HTTPS, caps request bodies at
     **11 MB**, disables buffering for agent streaming, exposes `GET /healthz` →
     `ok`, and adds `Strict-Transport-Security`. `Caddyfile` is mounted read-only.
 
-> The server also refuses to boot with `NODE_ENV=production` and
-> `RUN_COMMAND_ENABLED=true` until Phase C2 isolates shell execution (D2.1).
-> Keep the deployed instance at `RUN_COMMAND_ENABLED=false`.
+> **D2.1 + C2 boot rule:** standalone production with
+> `RUN_COMMAND_ENABLED=true` (without `RUNNER_URL` and `RUNNER_SHARED_SECRET`)
+> still refuses to boot. `RUN_COMMAND_ENABLED` defaults to `false`; enable it in
+> production only when the isolated runner is configured with both values.
+> `RUNNER_SANDBOX` defaults to `off` because `bwrap` cannot create namespaces
+> under the hardened container on this kernel (see `docs/SECURITY.md` §3.1).
 
 ---
 
@@ -61,11 +71,13 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-Generate two independent 32-byte keys (each is 64 hex characters):
+Generate the independent keys (the first two are 64 hex characters; the runner
+secret is 32+ characters):
 
 ```bash
 openssl rand -hex 32   # → MOTHERSHIP_ENCRYPTION_KEY
 openssl rand -hex 32   # → MOTHERSHIP_JWT_SECRET
+openssl rand -hex 32   # → RUNNER_SHARED_SECRET (required when enabling C2 shell)
 ```
 
 Fill in `.env` (never commit it, never paste it into chat, logs, or screenshots):
@@ -76,8 +88,13 @@ MOTHERSHIP_ADMIN_PASSWORD=<strong unique admin password, at least 8 chars>
 MOTHERSHIP_ENCRYPTION_KEY=<first 64-char hex output>
 MOTHERSHIP_JWT_SECRET=<second 64-char hex output>
 
-# D2.1 — must stay false on the deployed VPS.
+# D2.1 + C2 — defaults false. Production accepts true only with the runner
+# configured (RUNNER_URL + RUNNER_SHARED_SECRET).
 RUN_COMMAND_ENABLED=false
+RUNNER_SHARED_SECRET=<third 64-char hex output>
+# Compose wires the app to the runner internally; override only for local dev.
+# RUNNER_URL=http://runner:3001
+RUNNER_SANDBOX=off
 
 # Optional defaults (shown with their defaults)
 PORT=3000
@@ -94,9 +111,16 @@ Rules enforced by `apps/server/src/config.ts`:
 * `MOTHERSHIP_ENCRYPTION_KEY` and `MOTHERSHIP_JWT_SECRET` are each required to
   be exactly 64 hex characters (32 random bytes), and must be different values.
 * `RUN_COMMAND_ENABLED` accepts only the literals `true` or `false`; the default
-  is `false`. In production, `true` is a boot-time refusal.
-* `docker-compose.yml` also pins `RUN_COMMAND_ENABLED: 'false'` for the `app`
-  service, so the Compose deployment cannot accidentally enable the shell.
+  is `false`. In production, `true` is accepted **only** when `RUNNER_URL` and
+  `RUNNER_SHARED_SECRET` are both configured; standalone production with `true`
+  is still a boot-time refusal.
+* `RUNNER_URL` and `RUNNER_SHARED_SECRET` must be configured together;
+  `RUNNER_SHARED_SECRET` must be at least 32 characters and is deleted from
+  `process.env` after boot. Compose sets `RUNNER_URL=http://runner:3001` and
+  defaults `RUN_COMMAND_ENABLED` to `false`.
+* The runner sidecar reads only `RUNNER_PORT`, `RUNNER_SHARED_SECRET`,
+  `WORKSPACES_DIR` and `RUNNER_SANDBOX`; it has no `mothership_data` volume and
+  no `MOTHERSHIP_*` env.
 * `MOTHERSHIP_ENCRYPTION_KEY` encrypts provider API keys and GitHub PATs with
   AES-256-GCM. Rotating it makes existing stored secrets undecryptable — re-enter
   provider keys and workspace PATs after a rotation. Rotating
@@ -138,12 +162,14 @@ curl -fsS -b 'mothership_session=<admin-cookie>' \
 
 Expected results:
 
-* `docker compose ps` shows `app` as healthy and only `caddy` publishes `80`/`443`;
-  the `app` service publishes no host port.
+* `docker compose ps` shows `app` and `runner` as healthy and only `caddy`
+  publishes `80`/`443`; neither `app` nor `runner` publishes a host port.
 * The browser session cookie `mothership_session` is `HttpOnly`, `Secure`,
   `SameSite=Strict`, `Path=/`.
 * `GET /api/v1/workspaces` without a cookie returns `401`.
-* `GET /api/v1/system` (authenticated) returns `"run_command_enabled": false`.
+* `GET /api/v1/system` (authenticated) returns `"run_command_enabled": false`
+  with the default `.env`, or `true` only when `RUN_COMMAND_ENABLED=true` and
+  the runner is configured.
 * `GET /api/v1/health` returns only `{"status":"ok"}` without host metadata.
 
 State survives restarts and rebuilds in the named volumes:
@@ -260,7 +286,7 @@ production data.
 
 ---
 
-## 6. Attachments and D2.1 operational boundaries
+## 6. Attachments, D2.1 and C2 operational boundaries
 
 ### Attachment verification
 
@@ -277,6 +303,14 @@ production data.
 Accepted text/code extensions: `.md`, `.txt`, `.log`, `.ts`, `.tsx`, `.js`,
 `.py`, `.css`, `.json`, `.yaml`, `.yml`, `.xml`, `.csv`. Accepted images:
 `.png`, `.jpg`, `.jpeg`, `.webp`.
+
+C2 runner checks (when shell execution is enabled): `docker compose ps` shows the
+hardened `runner` healthy with only `/workspaces` and `/cache` mounted, no
+`mothership_data`, no `MOTHERSHIP_*` env and no published ports. Inside the
+runner, `ls /app/data` fails (`No such file or directory`), `env` contains no
+`MOTHERSHIP_*` or `RUNNER_*`, and `/proc/1/environ` contains no `MOTHERSHIP_*`
+secrets. `RUNNER_SANDBOX=off` is expected because `bwrap` namespaces are blocked
+under the hardened container on this kernel; see `docs/SECURITY.md` §3.1/§3.7.
 
 What to verify on the deployed instance:
 

@@ -97,3 +97,60 @@ describe('parseConfig — RUN_COMMAND_ENABLED', () => {
     expect(() => parse({ RUN_COMMAND_ENABLED: value })).toThrow(/RUN_COMMAND_ENABLED/);
   });
 });
+
+/**
+ * C2: production may enable shell execution only with the isolated runner
+ * configured. Standalone production remains refused, partial runner config is
+ * rejected, and the shared secret must be at least 32 characters.
+ */
+describe('parseConfig — C2 isolated runner', () => {
+  const RUNNER = {
+    RUNNER_URL: 'http://runner:3001',
+    RUNNER_SHARED_SECRET: 'ab'.repeat(32),
+  };
+
+  it('accepts production + RUN_COMMAND_ENABLED=true with RUNNER_URL and secret', () => {
+    const config = parse({
+      NODE_ENV: 'production',
+      RUN_COMMAND_ENABLED: 'true',
+      ...RUNNER,
+    });
+
+    expect(config.runCommandEnabled).toBe(true);
+    expect(config.runnerUrl).toBe('http://runner:3001');
+    expect(config.runnerSharedSecret).toBe('ab'.repeat(32));
+  });
+
+  it('keeps standalone production without runner refused', () => {
+    expect(() => parse({ NODE_ENV: 'production', RUN_COMMAND_ENABLED: 'true' })).toThrow(
+      /RUN_COMMAND_ENABLED/,
+    );
+  });
+
+  it('rejects partial runner configuration in either direction', () => {
+    expect(() => parse({ RUNNER_URL: 'http://runner:3001' })).toThrow(
+      /RUNNER_URL and RUNNER_SHARED_SECRET/,
+    );
+    expect(() => parse({ RUNNER_SHARED_SECRET: 'ab'.repeat(32) })).toThrow(
+      /RUNNER_URL and RUNNER_SHARED_SECRET/,
+    );
+  });
+
+  it('rejects a short RUNNER_SHARED_SECRET', () => {
+    expect(() =>
+      parse({ RUNNER_URL: 'http://runner:3001', RUNNER_SHARED_SECRET: 'short-secret' }),
+    ).toThrow(/RUNNER_SHARED_SECRET/);
+  });
+
+  it('treats empty runner env values as unset so default Compose boots with shell off', () => {
+    const config = parse({
+      NODE_ENV: 'production',
+      RUN_COMMAND_ENABLED: 'false',
+      RUNNER_URL: '',
+      RUNNER_SHARED_SECRET: '',
+    });
+    expect(config.runnerUrl).toBeNull();
+    expect(config.runnerSharedSecret).toBeNull();
+    expect(config.runCommandEnabled).toBe(false);
+  });
+});

@@ -49,6 +49,24 @@ const schema = z.object({
    * is off: a deployment that forgets the variable is safe, not exposed.
    */
   RUN_COMMAND_ENABLED: z.enum(['true', 'false']).default('false'),
+  /**
+   * C2: isolated command runner. Both values are optional for development, but
+   * must be configured together, and production refuses to enable the shell
+   * without them.
+   */
+  RUNNER_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .url()
+      .refine((value) => /^https?:\/\//i.test(value), 'RUNNER_URL must be an HTTP(S) URL')
+      .optional(),
+  ),
+  RUNNER_SHARED_SECRET: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(32, 'RUNNER_SHARED_SECRET must be at least 32 characters').optional(),
+  ),
   RUN_COMMAND_TIMEOUT_SECONDS: z.coerce
     .number()
     .int()
@@ -79,6 +97,10 @@ export interface AppConfig {
   runCommandTimeoutMs: number;
   /** D2.1: whether this deployment allows the agent to run shell commands. */
   runCommandEnabled: boolean;
+  /** C2: isolated runner base URL, or null when commands run locally in dev. */
+  runnerUrl: string | null;
+  /** C2: shared Bearer secret for the runner, or null when unconfigured. */
+  runnerSharedSecret: string | null;
 }
 
 export const SESSION_COOKIE_NAME = 'mothership_session';
@@ -99,14 +121,24 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
 
   const env = parsed.data;
 
-  /**
-   * D2.1: until Phase C2 isolates command execution, a production deployment may
-   * not enable the shell. This is a boot-time refusal, not a runtime warning: an
-   * instance that asks for it does not start.
-   */
-  if (env.NODE_ENV === 'production' && env.RUN_COMMAND_ENABLED === 'true') {
+  if (Boolean(env.RUNNER_URL) !== Boolean(env.RUNNER_SHARED_SECRET)) {
     throw new Error(
-      'Invalid environment.\n  - RUN_COMMAND_ENABLED: command execution cannot be enabled in production until Phase C2 isolates it',
+      'Invalid environment.\n  - RUNNER_URL and RUNNER_SHARED_SECRET must be configured together',
+    );
+  }
+
+  /**
+   * D2.1 + C2: production may only enable shell execution when the isolated
+   * runner is configured with both its URL and shared secret. Standalone
+   * production with RUN_COMMAND_ENABLED=true still refuses to boot.
+   */
+  if (
+    env.NODE_ENV === 'production' &&
+    env.RUN_COMMAND_ENABLED === 'true' &&
+    (!env.RUNNER_URL || !env.RUNNER_SHARED_SECRET)
+  ) {
+    throw new Error(
+      'Invalid environment.\n  - RUN_COMMAND_ENABLED: command execution cannot be enabled in production without RUNNER_URL and RUNNER_SHARED_SECRET',
     );
   }
 
@@ -130,6 +162,8 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     defaultModel: env.DEFAULT_MODEL,
     runCommandTimeoutMs: env.RUN_COMMAND_TIMEOUT_SECONDS * 1000,
     runCommandEnabled: env.RUN_COMMAND_ENABLED === 'true',
+    runnerUrl: env.RUNNER_URL ?? null,
+    runnerSharedSecret: env.RUNNER_SHARED_SECRET ?? null,
   };
 }
 
@@ -156,3 +190,4 @@ export const config: AppConfig = loadConfig();
 delete process.env.MOTHERSHIP_ADMIN_PASSWORD;
 delete process.env.MOTHERSHIP_ENCRYPTION_KEY;
 delete process.env.MOTHERSHIP_JWT_SECRET;
+delete process.env.RUNNER_SHARED_SECRET;

@@ -77,7 +77,7 @@ mother-ship-code/
     │   ├── tsconfig.json
     │   └── src/
     │       ├── index.ts              # Hono entry point, middleware, and static SPA serving
-    │       ├── config.ts             # Env var parsing and validation via Zod
+    │       ├── config.ts             # Env var parsing and validation via Zod (incl. C2 RUNNER_URL/SECRET, D2.1 policy)
     │       ├── db/
     │       │   ├── client.ts         # better-sqlite3 connection (WAL mode enabled)
     │       │   ├── migrations.ts     # Idempotent CREATE TABLE startup migrations
@@ -92,17 +92,21 @@ mother-ship-code/
     │       │   ├── sessions.routes.ts   # CRUD, /compact handoff & JSON export for chat sessions
     │       │   ├── providers.routes.ts  # Manage encrypted API keys, presets and GET /:id/models
     │       │   └── chat.routes.ts       # POST /api/v1/chat and POST /api/v1/runs/:id/approvals
+    │       ├── runner/
+    │       │   ├── index.ts          # C2 runner entrypoint: RUNNER_* env only, wipes shared secret at boot
+    │       │   └── server.ts         # C2 authenticated /health + /exec, path-jail, denylist, caps, process-tree kill
     │       ├── agent/
     │       │   ├── orchestrator.ts   # UIMessage validation, convertToModelMessages(), streamText(), telemetry, G7 pruning/doom-loop breaker
     │       │   ├── prompts.ts        # G7 static/dynamic system prompt split, bounded AGENTS.md & /next PLAN.md slice injection
     │       │   ├── prune.ts          # G7: model-only pruning of bulky old read-only/diff tool outputs
     │       │   └── tools/
-    │       │       ├── sandbox.ts    # Canonical path-jail, permission checks, command denylist
+    │       │       ├── sandbox-core.ts # Shared canonical path-jail, command denylist, approval gates (server + runner)
+    │       │       ├── sandbox.ts    # Server wrapper: configured roots + D2.1 deployment policy
     │       │       ├── list-files.ts # Tool 1: list_files
     │       │       ├── read-file.ts  # Tool 2: read_file (500-line / 50 KB cap)
     │       │       ├── write-file.ts # Tool 3: write_file (blocks .git & .env)
     │       │       ├── search-code.ts# Tool 4: search_code (ripgrep, 5s timeout, 50-hit cap)
-    │       │       ├── run-command.ts# Tool 5: run_command (60s timeout, 20 KB output cap)
+    │       │       ├── run-command.ts# Tool 5: run_command (C2 runner proxy or local dev spawn; timeout + 20 KB cap)
     │       │       └── git-diff.ts   # Tool 6: git_diff (read-only, 50 KB cap)
     │       └── services/
     │           ├── git.service.ts    # git clone, branch, commit, push, and GitHub PR API call
@@ -295,10 +299,13 @@ Avoid Redux or heavy global state libraries. Split state cleanly into three buck
 | `WORKSPACES_DIR` | No | `/workspaces` | Root directory for isolated cloned GitHub repositories. |
 | `DEFAULT_PROVIDER_URL` | No | `https://api.fireworks.ai/inference/v1` | Default OpenAI-compatible base URL. |
 | `DEFAULT_MODEL` | No | `auto` | Default model ID preselected on first boot (Fireworks Nexus Auto). |
-| `RUN_COMMAND_ENABLED` | No | `false` | D2.1 deployment policy for agent shell execution. Strict boolean string (`true`/`false` only); production refuses to boot with `true` until Phase C2 isolates command execution. |
+| `RUN_COMMAND_ENABLED` | No | `false` | D2.1/C2 deployment policy for agent shell execution. Strict boolean string (`true`/`false` only). Production accepts `true` only when `RUNNER_URL` + `RUNNER_SHARED_SECRET` are configured; standalone production with `true` refuses to boot. |
 | `RUN_COMMAND_TIMEOUT_SECONDS` | No | `60` | Per-call shell timeout in seconds (1–600). Operator setting only; the model cannot change it. |
+| `RUNNER_URL` | With C2 | — | Internal HTTP URL of the isolated runner (Compose sets `http://runner:3001`). Must be configured together with `RUNNER_SHARED_SECRET`. |
+| `RUNNER_SHARED_SECRET` | With C2 | — | 32+ character shared Bearer secret for `/exec` (`openssl rand -hex 32`). Wiped from `process.env` after boot; runner reads only `RUNNER_PORT`, `RUNNER_SHARED_SECRET`, `WORKSPACES_DIR`, `RUNNER_SANDBOX`. |
+| `RUNNER_SANDBOX` | No | `off` | Runner sandbox mode: `off` (isolated sidecar only) or `bwrap` when bubblewrap works under container hardening. |
 
-`RUN_COMMAND_ENABLED` is deployment policy, not a workspace preference: it is checked in `sandbox.ts` before the permission matrix and before any approval request, so no session, API request, model output or workspace setting can override it. `docker-compose.yml` pins it to `false` for the deployed instance.
+`RUN_COMMAND_ENABLED` is deployment policy, not a workspace preference: it is checked in `sandbox.ts` before the permission matrix and before any approval request, so no session, API request, model output or workspace setting can override it. `docker-compose.yml` defaults it to `false` and sets `RUNNER_URL=http://runner:3001`; production with `true` requires `RUNNER_URL` + `RUNNER_SHARED_SECRET`. The runner container receives no `MOTHERSHIP_*` variables and never mounts `mothership_data`.
 
 Generate the two keys separately and decode each from hex before use. Validate the domain for VPS deployment and require the three secrets at server startup. Use the configured directories consistently in volume targets, sandbox checks and SQLite paths. Only the first boot uses the provider defaults. Existing provider settings survive restarts.
 

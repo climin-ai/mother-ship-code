@@ -24,11 +24,17 @@ services:
       MOTHERSHIP_ADMIN_PASSWORD: ${MOTHERSHIP_ADMIN_PASSWORD:?MOTHERSHIP_ADMIN_PASSWORD is required}
       MOTHERSHIP_ENCRYPTION_KEY: ${MOTHERSHIP_ENCRYPTION_KEY:?MOTHERSHIP_ENCRYPTION_KEY is required}
       MOTHERSHIP_JWT_SECRET: ${MOTHERSHIP_JWT_SECRET:?MOTHERSHIP_JWT_SECRET is required}
-      # D2.1: production policy. Shell execution stays disabled until Phase C2
-      # isolates it; the server also refuses to boot with this enabled here.
-      RUN_COMMAND_ENABLED: 'false'
+      # D2.1 + C2: shell execution defaults off. Production only allows true
+      # when RUNNER_URL + RUNNER_SHARED_SECRET are configured; standalone
+      # production with true still refuses to boot.
+      RUN_COMMAND_ENABLED: ${RUN_COMMAND_ENABLED:-false}
+      RUNNER_URL: ${RUNNER_SHARED_SECRET:+http://runner:3001}
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-}
       # B2: operator setting only. Defaults to 60 so an untouched host is unchanged.
       RUN_COMMAND_TIMEOUT_SECONDS: ${RUN_COMMAND_TIMEOUT_SECONDS:-60}
+    depends_on:
+      runner:
+        condition: service_healthy
     volumes:
       - mothership_data:/app/data
       - mothership_workspaces:/workspaces
@@ -51,6 +57,56 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+    networks:
+      - internal
+
+  # C2: isolated command runner. Shares only the workspace checkout and toolchain
+  # caches — never mothership_data, database, app secrets, provider keys or PATs.
+  runner:
+    image: mothership-code:local
+    restart: unless-stopped
+    # /app is an empty tmpfs so /app/data does not exist in the runner at all;
+    # the standalone bundle is copied from the read-only image into /app/dist.
+    entrypoint:
+      - /usr/bin/tini
+      - --
+      - sh
+      - -c
+      - 'mkdir -p /app/dist && cp /usr/local/lib/mothership-runner.js /app/dist/runner.js && exec "$@"'
+      - --
+    command: ['node', '/app/dist/runner.js']
+    user: '10001:10001'
+    environment:
+      WORKSPACES_DIR: /workspaces
+      HOME: /tmp
+      COREPACK_HOME: /cache/corepack
+      npm_config_cache: /cache/npm
+      PIP_CACHE_DIR: /cache/pip
+      XDG_CACHE_HOME: /cache/xdg
+      RUNNER_PORT: '3001'
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-}
+      RUNNER_SANDBOX: ${RUNNER_SANDBOX:-off}
+    volumes:
+      - mothership_workspaces:/workspaces
+      - mothership_cache:/cache
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+      - /app:mode=1777
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - internal
 

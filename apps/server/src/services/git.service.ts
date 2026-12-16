@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ApiError } from '@mothership/shared';
 import { shellEnv } from '../shell-env.js';
 import { config } from '../config.js';
+import { assertInsideRoot } from '../agent/tools/sandbox-core.js';
 import { parsePlan, PLAN_MAX_BYTES } from './plan-parser.js';
 
 /**
@@ -153,36 +154,7 @@ function authConfigArgs(githubPat?: string | null): string[] {
  * so a clone target that does not exist yet still passes.
  */
 export function assertInsideWorkspaces(target: string): string {
-  const root = path.resolve(config.workspacesDir);
-  const resolved = path.resolve(target);
-
-  const escapes = (candidate: string, base: string): boolean =>
-    candidate === base || !candidate.startsWith(base + path.sep);
-
-  if (escapes(resolved, root)) {
-    throw new ApiError('SANDBOX_VIOLATION', `Path escapes ${root}`, { path: resolved });
-  }
-
-  const realRoot = fs.existsSync(root) ? fs.realpathSync(root) : root;
-  let real = resolved;
-
-  try {
-    real = fs.realpathSync(resolved);
-  } catch {
-    try {
-      real = path.join(fs.realpathSync(path.dirname(resolved)), path.basename(resolved));
-    } catch {
-      real = resolved;
-    }
-  }
-
-  if (escapes(real, realRoot)) {
-    throw new ApiError('SANDBOX_VIOLATION', `Path escapes ${realRoot} through a symlink`, {
-      path: real,
-    });
-  }
-
-  return resolved;
+  return assertInsideRoot(target, config.workspacesDir);
 }
 
 export interface CloneRepositoryInput {

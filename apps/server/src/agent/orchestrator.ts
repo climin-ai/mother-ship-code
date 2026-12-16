@@ -448,6 +448,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
 
   const ctx: SandboxContext = {
     workspaceRoot: input.workspace.local_path,
+    workspaceSlug: input.workspace.slug,
     mode: readOnlyMode ? 'read_only' : input.permissionMode,
     // A5: Stop must reach the tools, not just the stream.
     abortSignal: input.abortSignal,
