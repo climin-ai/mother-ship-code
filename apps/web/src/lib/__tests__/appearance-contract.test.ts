@@ -216,6 +216,14 @@ describe('E3 responsive layout contract', () => {
 describe('F5 composer attachment contract', () => {
   const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
 
+  it('discloses what is sent to the provider in neutral tokens', () => {
+    const bar = file('components/composer/AttachmentBar.tsx');
+    expect(bar).toContain('configured AI provider');
+    expect(bar).toContain('text as bounded context');
+    expect(bar).toContain('normalized previews only when the selected model supports vision');
+    expect(bar).toContain('text-start text-micro text-ink-secondary');
+  });
+
   it('renders the attachment bar with approved solid tokens only', () => {
     const bar = file('components/composer/AttachmentBar.tsx');
     expect(bar).not.toBe('');

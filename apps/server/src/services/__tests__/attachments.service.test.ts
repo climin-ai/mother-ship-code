@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp, { type Sharp } from 'sharp';
 import {
   ApiError,
@@ -25,7 +25,11 @@ import {
   readAttachmentBytes,
   readNormalizedText,
   removeSessionAttachmentFiles,
+  recoverInterruptedAttachments,
+  runAttachmentLifecycleSweep,
   sessionAttachmentBytes,
+  sweepAbandonedAttachments,
+  sweepOrphanAttachmentDirectories,
   updateAttachmentStatus,
 } from '../attachments.service.js';
 
@@ -788,5 +792,223 @@ describe('F3 image normalization', () => {
       derived: null,
     });
     expect(cleared.derived).toBeNull();
+  });
+});
+
+describe('F7 lifecycle', () => {
+  it('recovers interrupted processing rows on boot and removes their partial files', async () => {
+    const created = await createAttachment({
+      session_id: sessionId,
+      original_name: 'interrupted.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('partial'),
+      status: 'processing',
+      derived: { truncated: false, characters: 7, originalCharacters: 7 },
+    });
+
+    const dir = path.join(attachmentRoot(), sessionId, created.id);
+    await expect(fs.stat(dir)).resolves.toBeTruthy();
+
+    const recovered = await recoverInterruptedAttachments();
+    expect(recovered).toBeGreaterThanOrEqual(1);
+
+    const row = getDb()
+      .prepare('SELECT status, derived_json FROM attachments WHERE id = ?')
+      .get(created.id) as {
+      status: string;
+      derived_json: string | null;
+    };
+    expect(row.status).toBe('failed');
+    expect(row.derived_json).toBeNull();
+    await expect(fs.stat(dir)).rejects.toThrow();
+  });
+
+  it('marks only timed-out processing rows failed in the sweep', async () => {
+    const stale = await createAttachment({
+      session_id: sessionId,
+      original_name: 'stale.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('stale'),
+      status: 'processing',
+    });
+    const fresh = await createAttachment({
+      session_id: sessionId,
+      original_name: 'fresh.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('fresh'),
+      status: 'processing',
+    });
+
+    // Age the stale row past the processing timeout.
+    getDb()
+      .prepare('UPDATE attachments SET updated_at = ? WHERE id = ?')
+      .run(new Date(Date.now() - 60 * 60 * 1000).toISOString(), stale.id);
+
+    const result = await runAttachmentLifecycleSweep();
+
+    expect(result.failedProcessing).toBe(1);
+    const staleRow = getDb()
+      .prepare('SELECT status FROM attachments WHERE id = ?')
+      .get(stale.id) as { status: string };
+    const freshRow = getDb()
+      .prepare('SELECT status FROM attachments WHERE id = ?')
+      .get(fresh.id) as { status: string };
+    expect(staleRow.status).toBe('failed');
+    expect(freshRow.status).toBe('processing');
+  });
+
+  it('sweeps unreferenced ready uploads older than 24h but keeps referenced and fresh ones', async () => {
+    const abandoned = await createAttachment({
+      session_id: sessionId,
+      original_name: 'abandoned.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('abandoned'),
+    });
+    const referenced = await createAttachment({
+      session_id: sessionId,
+      original_name: 'referenced.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('referenced'),
+    });
+    const fresh = await createAttachment({
+      session_id: sessionId,
+      original_name: 'fresh.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('fresh'),
+    });
+
+    // A message that references one of them.
+    getDb()
+      .prepare(
+        `INSERT INTO messages (id, session_id, role, content, parts_json)
+         VALUES (?, ?, 'user', 'see attached', ?)`,
+      )
+      .run(
+        randomUUID(),
+        sessionId,
+        JSON.stringify([
+          { type: 'text', text: 'see attached' },
+          { type: 'data-attachment', data: { id: referenced.id, kind: 'text' } },
+        ]),
+      );
+
+    const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    getDb()
+      .prepare('UPDATE attachments SET updated_at = ? WHERE id IN (?, ?)')
+      .run(old, abandoned.id, referenced.id);
+
+    const removed = await sweepAbandonedAttachments();
+
+    expect(removed).toBeGreaterThanOrEqual(1);
+    expect(() => getAttachment(abandoned.id)).toThrow(ApiError);
+    expect(getAttachment(referenced.id).id).toBe(referenced.id);
+    expect(getAttachment(fresh.id).id).toBe(fresh.id);
+    await expect(fs.stat(path.join(attachmentRoot(), sessionId, abandoned.id))).rejects.toThrow();
+  });
+
+  it('sweeps orphan directories without touching active ones', async () => {
+    const live = await createAttachment({
+      session_id: sessionId,
+      original_name: 'live.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('live'),
+    });
+
+    // An orphan folder with a safe id and no row.
+    const orphanSession = 'orphan-session-id';
+    const orphanDir = path.join(attachmentRoot(), orphanSession, 'orphan-attachment');
+    await fs.mkdir(orphanDir, { recursive: true });
+    await fs.writeFile(path.join(orphanDir, 'original'), 'orphan');
+
+    const removed = await sweepOrphanAttachmentDirectories();
+
+    expect(removed).toBeGreaterThanOrEqual(1);
+    await expect(fs.stat(path.join(attachmentRoot(), orphanSession))).rejects.toThrow();
+    await expect(fs.stat(path.join(attachmentRoot(), sessionId, live.id))).resolves.toBeTruthy();
+  });
+
+  it('frees the session quota when rows are removed', async () => {
+    const created = await createAttachment({
+      session_id: sessionId,
+      original_name: 'quota.txt',
+      media_type: 'text/plain',
+      kind: 'text',
+      bytes: Buffer.from('12345'),
+    });
+    expect(sessionAttachmentBytes(sessionId)).toBe(5);
+
+    await deleteAttachment(sessionId, created.id);
+    expect(sessionAttachmentBytes(sessionId)).toBe(0);
+  });
+});
+
+describe('F7 log hygiene', () => {
+  it('redacts attachment content, image payloads and absolute paths', async () => {
+    const { redactForLog } = await import('../../lib/redact.js');
+
+    const secret = 'TOP-SECRET-ATTACHMENT-CONTENT';
+    const image = `data:image/png;base64,${'A'.repeat(300)}`;
+
+    const redacted = redactForLog(
+      new Error(
+        `failed to process ${image} at ${path.join(config.dataDir, 'attachments', sessionId)}`,
+      ),
+    );
+
+    // Image payloads and absolute paths are the two things an upstream error can
+    // echo that would leak attachment bytes or server layout.
+    expect(redacted).not.toContain('data:image/png;base64,AAAA');
+    expect(redacted).toContain('[redacted]');
+    expect(redacted).not.toContain(config.dataDir);
+    expect(redacted).toContain('[data]');
+
+    // An arbitrary long body is capped so a log line stays bounded.
+    expect(redactForLog(secret.repeat(100)).length).toBeLessThanOrEqual(501);
+  });
+
+  it('logs nothing from attachment content during upload, raw read and errors', async () => {
+    const logs: string[] = [];
+    const spies = (['log', 'warn', 'error'] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        logs.push(args.map(String).join(' '));
+      }),
+    );
+
+    try {
+      const marker = 'UNIQUE-LOG-MARKER-12345';
+      const created = await createAttachment({
+        session_id: sessionId,
+        original_name: 'marker.txt',
+        media_type: 'text/plain',
+        kind: 'text',
+        bytes: Buffer.from(marker),
+      });
+
+      await readAttachmentBytes(sessionId, created.id);
+      await readNormalizedText(sessionId, created.id);
+
+      // A failing operation must not echo content or paths either.
+      await createAttachment({
+        session_id: sessionId,
+        original_name: 'bad.txt',
+        media_type: 'text/plain',
+        kind: 'text',
+        bytes: Buffer.from('x\u0000y'),
+      }).catch(() => undefined);
+
+      const joined = logs.join('\n');
+      expect(joined).not.toContain(marker);
+      expect(joined).not.toContain('data:image/png;base64,');
+      expect(joined).not.toContain(config.dataDir);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 });

@@ -2958,3 +2958,106 @@ Screenshots: `/tmp/opencode/f6/desktop-dark-cards.png`,
   is not exposed.
 * No DOM test library is installed, so component behaviour is covered by pure
   logic tests plus source-contract assertions.
+
+---
+
+## 38. F7 — attachment lifecycle management (16 Dec 2026)
+
+### What was built
+
+| Piece | File |
+| :--- | :--- |
+| Lifecycle queries | `apps/server/src/db/queries.ts` |
+| Lifecycle service | `apps/server/src/services/attachments.service.ts` |
+| Deletion cleanup | `apps/server/src/routes/sessions.routes.ts`, `workspaces.routes.ts` |
+| Boot recovery + sweep timer | `apps/server/src/index.ts` |
+| Log redaction | `apps/server/src/lib/redact.ts`, `app.ts`, `orchestrator.ts` |
+| Provider disclosure | `apps/web/src/components/composer/AttachmentBar.tsx` |
+| Shared retention | `packages/shared/src/attachment.schema.ts` — `abandonedRetentionMs` (24 h) |
+| Docs | `docs/SECURITY.md` §3.8 |
+
+**Deletion.** `DELETE /api/v1/sessions/:id` calls `removeSessionAttachments(id)` —
+rows plus `${DATA_DIR}/attachments/<session_id>/`. `DELETE
+/api/v1/workspaces/:id` calls `removeWorkspaceAttachments(id)` across every
+session in that workspace (and by `workspace_id` for any row whose session was
+already gone), never touching another workspace.
+
+**Recovery.** `recoverInterruptedAttachments()` on boot marks every `processing`
+row `failed`, clears `derived_json` and removes its partial directory. The
+hourly sweep does the same for `processing` rows older than
+`imageProcessingTimeoutMs`.
+
+**Abandoned + orphan sweep.** `sweepAbandonedAttachments({ now?, retentionMs? })`
+removes `ready` rows older than 24 h that no persisted `messages.parts_json`
+references (exact `data-attachment` id match); referenced attachments are never
+swept and fresh unreferenced uploads stay. `sweepOrphanAttachmentDirectories()`
+removes directories with no active row (deleted session/workspace, failed
+pre-send DELETE), validating every name against `SAFE_ID` and containment under
+`attachmentRoot()`. `runAttachmentLifecycleSweep()` combines all three and runs
+hourly from `index.ts` on an `.unref()` timer.
+
+**Quota.** `sumAttachmentBytesForSession` sums live rows, so deleting or sweeping
+frees the 100 MB session quota immediately.
+
+**Log hygiene.** `redactForLog()` strips inline `data:image/...;base64,...`
+payloads, long base64 runs and the `${DATA_DIR}` / `${WORKSPACES_DIR}` absolute
+paths, and caps the length. It is applied to `app.ts` `onError` and the agent's
+upstream-error log; attachment routes and the service never log content.
+
+**Provider disclosure.** The composer attachment bar now states, in
+`text-start text-micro text-ink-secondary`: attachments are sent to the configured
+AI provider — text as bounded context, images as normalized previews only when
+the selected model supports vision.
+
+### Tests
+
+* Route (`attachments.routes.test.ts`): session delete purges rows + disk tree;
+  workspace delete purges all its sessions and leaves another workspace intact.
+* Service (`attachments.service.test.ts`): boot recovery (`failed`,
+  `derived_json = NULL`, partial dir removed); sweep marks only timed-out
+  `processing` rows; 24 h abandoned sweep removes the unreferenced old upload and
+  **keeps** the message-referenced and the fresh ones; orphan-directory sweep
+  removes unlinked folders and keeps live ones; quota freed on delete; log
+  redaction and a console spy proving no content, image payload or `DATA_DIR`
+  path is logged during upload/read/error.
+* Web (`appearance-contract.test.ts`): the disclosure text and its neutral
+  token classes.
+
+### Mutation evidence
+
+| Mutation | Result |
+| :--- | :--- |
+| `isReferencedInMessages` guard removed from the abandoned sweep | **1 failure** — `sweeps unreferenced ready uploads older than 24h … → Attachment not found` (the referenced attachment was deleted) |
+| `removeSessionAttachments(id)` skipped on `DELETE /api/v1/sessions/:id` | **1 failure** — `DELETE /api/v1/sessions/:id purges the session attachments and disk tree → expected 1 to be 0` |
+
+Both reverted and verified by `grep`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/server test` | **386 passed** |
+| `pnpm --filter @mothership/web test` | **235 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **386 server + 235 web** |
+| `pnpm --filter @mothership/server test:e2e` | **59 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 43 completed, 4 pending, `next_slice` = D4 |
+
+**Phase F is complete** (F0–F7 all checked). `next_slice` moves to **D4 — build
+and smoke-test the release image**.
+
+### Limitations
+
+* The sweep timer runs hourly in-process; a deployment that stays down longer
+  than 24 h simply sweeps on its next start (boot recovery runs immediately).
+* Orphan-directory sweeping relies on directory names being valid ids; an
+  unexpected non-id directory under `attachments/` is left alone rather than
+  deleted.
+* `redactForLog` cannot identify arbitrary plain text that an error message
+  itself chose to include; it covers the payload/path classes the server
+  controls, and the application never logs attachment text.
+* D4 (release image build/smoke) and R1–R3 are not started.

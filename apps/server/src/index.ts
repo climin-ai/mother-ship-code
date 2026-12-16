@@ -5,6 +5,10 @@ import { config } from './config.js';
 import { initDatabase } from './db/client.js';
 import { runMigrations, seedDatabase } from './db/migrations.js';
 import { failInterruptedRuns } from './db/queries.js';
+import {
+  recoverInterruptedAttachments,
+  runAttachmentLifecycleSweep,
+} from './services/attachments.service.js';
 
 /**
  * Boot sequence: validate env (config.ts) → open SQLite with WAL → apply
@@ -24,6 +28,26 @@ function bootstrap(): void {
   if (interrupted > 0) {
     console.warn(`  closed ${interrupted} interrupted run(s)`);
   }
+
+  /**
+   * F7: attachment lifecycle. On boot, anything still `processing` died with the
+   * previous process — mark it failed and drop its partial files. Then sweep
+   * hourly: timed-out processing rows, unreferenced uploads older than 24 hours,
+   * and orphaned directories. `.unref()` keeps the timer off the shutdown path.
+   */
+  void recoverInterruptedAttachments()
+    .then((recovered) => {
+      if (recovered > 0) console.warn(`  closed ${recovered} interrupted attachment(s)`);
+    })
+    .catch(() => undefined);
+
+  const sweepTimer = setInterval(
+    () => {
+      void runAttachmentLifecycleSweep().catch(() => undefined);
+    },
+    60 * 60 * 1000,
+  );
+  sweepTimer.unref();
 
   const app = createApp();
 

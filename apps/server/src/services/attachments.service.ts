@@ -15,11 +15,19 @@ import {
 import { config } from '../config.js';
 import {
   deleteAttachmentRow,
+  deleteAttachmentsForSession,
+  deleteAttachmentsForWorkspace,
+  failProcessingAttachments,
   findActiveSession,
   findAttachmentInSession,
   findAttachmentOwned,
   insertAttachment,
+  listAllAttachments,
+  listAllSessionIds,
   listAttachmentsForSession,
+  listMessagePartsForSession,
+  listReadyAttachmentsBefore,
+  listSessionIdsForWorkspace,
   sumAttachmentBytesForSession,
   updateAttachment,
   type AttachmentRow,
@@ -748,6 +756,193 @@ export async function removeSessionAttachmentFiles(sessionId: string): Promise<v
   await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
 }
 
+/* ── F7: lifecycle ────────────────────────────────────────────────────────── */
+
+/**
+ * F7: remove one session's attachment rows and its directory tree.
+ *
+ * Called when a session (or its workspace) is deleted, and used by the sweeps.
+ */
+export async function removeSessionAttachments(sessionId: string): Promise<number> {
+  const safeSession = assertSafeId(sessionId, 'session_id');
+  const removed = deleteAttachmentsForSession(safeSession);
+  await removeSessionAttachmentFiles(safeSession);
+  return removed;
+}
+
+/** F7: remove every attachment belonging to a workspace's sessions. */
+export async function removeWorkspaceAttachments(workspaceId: string): Promise<number> {
+  const sessions = listSessionIdsForWorkspace(workspaceId);
+  let removed = 0;
+
+  for (const sessionId of sessions) {
+    removed += await removeSessionAttachments(sessionId);
+  }
+
+  // Belt and braces: a row whose session was already gone is still cleared.
+  removed += deleteAttachmentsForWorkspace(workspaceId);
+
+  return removed;
+}
+
+/** Remove the directory of one attachment, ignoring a missing tree. */
+async function removeAttachmentDirectory(sessionId: string, attachmentId: string): Promise<void> {
+  const root = attachmentRoot();
+  const directory = path.resolve(root, sessionId, attachmentId);
+  const relative = path.relative(root, directory);
+
+  if (relative.length === 0 || relative.startsWith('..') || path.isAbsolute(relative)) return;
+
+  await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+
+  // Clean the now-empty <session_id>/ directory, but never the root itself.
+  await fs.rmdir(path.resolve(root, sessionId)).catch(() => undefined);
+}
+
+/**
+ * F7 boot recovery: nothing can legitimately still be `processing` when the
+ * process starts, so every such row is marked `failed`, its `derived_json`
+ * cleared and its partial files removed.
+ */
+export async function recoverInterruptedAttachments(): Promise<number> {
+  const rows = failProcessingAttachments(null);
+
+  for (const row of rows) {
+    await removeAttachmentDirectory(row.session_id, row.id);
+  }
+
+  return rows.length;
+}
+
+/** Does any persisted message in the session reference this attachment id? */
+function isReferencedInMessages(sessionId: string, attachmentId: string): boolean {
+  for (const parts of listMessagePartsForSession(sessionId)) {
+    try {
+      const parsed = JSON.parse(parts) as Array<{ type?: string; data?: { id?: string } }>;
+      if (
+        Array.isArray(parsed) &&
+        parsed.some((part) => part?.type === 'data-attachment' && part.data?.id === attachmentId)
+      ) {
+        return true;
+      }
+    } catch {
+      // A corrupt parts row cannot reference anything.
+    }
+  }
+
+  return false;
+}
+
+export interface SweepOptions {
+  /** Injectable clock for deterministic tests. */
+  now?: number;
+  /** Override the 24-hour retention window. */
+  retentionMs?: number;
+}
+
+export interface SweepResult {
+  failedProcessing: number;
+  abandoned: number;
+  orphanDirectories: number;
+}
+
+/**
+ * F7: the 24-hour abandoned-upload sweep.
+ *
+ * A `ready` attachment older than the window is removed **only** when no
+ * persisted message references it. A referenced attachment is kept forever; a
+ * fresh unreferenced upload is kept until it ages out.
+ */
+export async function sweepAbandonedAttachments(options: SweepOptions = {}): Promise<number> {
+  const now = options.now ?? Date.now();
+  const retentionMs = options.retentionMs ?? ATTACHMENT_LIMITS.abandonedRetentionMs;
+  const cutoff = new Date(now - retentionMs).toISOString();
+
+  const candidates = listReadyAttachmentsBefore(cutoff);
+  let removed = 0;
+
+  for (const row of candidates) {
+    if (isReferencedInMessages(row.session_id, row.id)) continue;
+
+    deleteAttachmentRow(row.id);
+    await removeAttachmentDirectory(row.session_id, row.id);
+    removed += 1;
+  }
+
+  return removed;
+}
+
+/**
+ * F7: remove attachment directories that no active row owns.
+ *
+ * Covers a session/workspace that was deleted, a row that was removed, and a
+ * pre-send chip whose DELETE failed. Every directory name is validated and
+ * contained under `attachmentRoot()` before anything is removed.
+ */
+export async function sweepOrphanAttachmentDirectories(): Promise<number> {
+  const root = attachmentRoot();
+  await fs.mkdir(root, { recursive: true });
+
+  const sessions = new Map(listAllSessionIds().map((row) => [row.id, row.deleted_at]));
+  const rows = new Set(listAllAttachments().map((row) => `${row.session_id}/${row.id}`));
+
+  let removed = 0;
+
+  for (const sessionEntry of await fs.readdir(root, { withFileTypes: true })) {
+    if (!sessionEntry.isDirectory() || !SAFE_ID.test(sessionEntry.name)) continue;
+
+    const sessionId = sessionEntry.name;
+    const sessionDir = path.join(root, sessionId);
+
+    // A soft-deleted or missing session owns nothing.
+    const sessionActive = sessions.has(sessionId) && sessions.get(sessionId) === null;
+
+    if (!sessionActive) {
+      await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => undefined);
+      removed += 1;
+      continue;
+    }
+
+    for (const attachmentEntry of await fs.readdir(sessionDir, { withFileTypes: true })) {
+      if (!attachmentEntry.isDirectory() || !SAFE_ID.test(attachmentEntry.name)) continue;
+
+      if (rows.has(`${sessionId}/${attachmentEntry.name}`)) continue;
+
+      const directory = path.resolve(root, sessionId, attachmentEntry.name);
+      const relative = path.relative(root, directory);
+      if (relative.length === 0 || relative.startsWith('..') || path.isAbsolute(relative)) continue;
+
+      await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
+      removed += 1;
+    }
+
+    await fs.rmdir(sessionDir).catch(() => undefined);
+  }
+
+  return removed;
+}
+
+/**
+ * F7: one lifecycle pass — timed-out `processing` rows, the abandoned-upload
+ * sweep and the orphan-directory sweep.
+ */
+export async function runAttachmentLifecycleSweep(
+  options: SweepOptions = {},
+): Promise<SweepResult> {
+  const now = options.now ?? Date.now();
+  const cutoff = new Date(now - ATTACHMENT_LIMITS.imageProcessingTimeoutMs).toISOString();
+
+  const stale = failProcessingAttachments(cutoff);
+  for (const row of stale) {
+    await removeAttachmentDirectory(row.session_id, row.id);
+  }
+
+  const abandoned = await sweepAbandonedAttachments(options);
+  const orphanDirectories = await sweepOrphanAttachmentDirectories();
+
+  return { failedProcessing: stale.length, abandoned, orphanDirectories };
+}
+
 export const attachmentStorage = {
   ORIGINAL_FILE,
   PREVIEW_FILE,
@@ -764,5 +959,9 @@ export const attachmentStorage = {
   bytes: sessionAttachmentBytes,
   delete: deleteAttachment,
   removeSessionFiles: removeSessionAttachmentFiles,
+  removeSession: removeSessionAttachments,
+  removeWorkspace: removeWorkspaceAttachments,
+  recover: recoverInterruptedAttachments,
+  sweep: runAttachmentLifecycleSweep,
   toMetadata: toAttachmentMetadata,
 };

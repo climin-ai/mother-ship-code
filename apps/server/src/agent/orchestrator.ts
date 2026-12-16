@@ -40,6 +40,7 @@ import { createApproval, discardRunApprovals } from './approvals.js';
 import { config } from '../config.js';
 import { buildSystemPrompt, runCommandToolDescription, shellAvailability } from './prompts.js';
 import { createUsageMeter, type UsageTotals } from './usage.js';
+import { redactForLog } from '../lib/redact.js';
 import {
   readAttachmentPreviewInSession,
   readNormalizedText,
@@ -524,7 +525,8 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
       // An upstream failure never reaches `onFinish`, so the run would stay
       // `running` forever without this. D6: the steps that already finished are
       // kept, because the operator paid for them.
-      console.error('[agent] upstream error', error);
+      // F7: the provider error may echo the request body; redact it first.
+      console.error('[agent] upstream error', redactForLog(error));
       finalise({ status: 'failed', usage: usageMeter.totals(), text: '' });
     },
     onStepFinish: ({ usage }) => {

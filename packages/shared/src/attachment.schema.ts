@@ -50,6 +50,8 @@ export const ATTACHMENT_LIMITS = {
   maxImagePixels: 24_000_000,
   /** F3: hard ceiling for one image normalization pass. */
   imageProcessingTimeoutMs: 15_000,
+  /** F7: an unreferenced ready upload is swept after this window (24 hours). */
+  abandonedRetentionMs: 24 * 60 * 60 * 1000,
 } as const;
 
 /** A conservative extension allowlist. Anything else is refused with an explanation. */

@@ -50,110 +50,123 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
   );
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-3.5 pb-1 pt-2">
-      <span className="sr-only" aria-live="polite">
-        {busy ? 'Attachment upload in progress' : 'Attachments ready'}
-      </span>
+    <div className="flex flex-col gap-1 px-3.5 pb-1 pt-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="sr-only" aria-live="polite">
+          {busy ? 'Attachment upload in progress' : 'Attachments ready'}
+        </span>
 
-      {drafts.map((draft) => {
-        if (draft.status === 'error') {
+        {drafts.map((draft) => {
+          if (draft.status === 'error') {
+            return (
+              <div
+                key={draft.localId}
+                role="alert"
+                className="flex min-w-0 max-w-full items-center gap-2 rounded-md border border-error-border bg-error-bg px-2 py-1 text-error-text"
+              >
+                <Paperclip aria-hidden="true" className="h-3 w-3 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block max-w-[160px] truncate text-ui">{draft.name}</span>
+                  <span className="block truncate text-micro">
+                    {draft.error ?? 'Upload failed'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onRetry(draft.localId)}
+                  disabled={disabled}
+                  className="shrink-0 text-ui underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Retry
+                </button>
+                <RemoveButton
+                  name={draft.name}
+                  onClick={() => onRemove(draft.localId)}
+                  disabled={disabled}
+                />
+              </div>
+            );
+          }
+
+          const uploading = draft.status === 'uploading';
+          const processing = draft.status === 'processing';
+          const isImage = draft.kind === 'image';
+
           return (
             <div
               key={draft.localId}
-              role="alert"
-              className="flex min-w-0 max-w-full items-center gap-2 rounded-md border border-error-border bg-error-bg px-2 py-1 text-error-text"
+              data-status={draft.status}
+              className={cn(
+                'relative flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border border-border bg-elevated px-2 py-1 text-ink',
+                disabled && 'opacity-60',
+              )}
             >
-              <Paperclip aria-hidden="true" className="h-3 w-3 shrink-0" />
+              {isImage && draft.id ? (
+                <img
+                  src={attachmentPreviewUrl(draft.id)}
+                  alt=""
+                  className="h-10 w-10 shrink-0 rounded border border-border bg-card object-contain"
+                />
+              ) : isImage ? (
+                <span
+                  aria-hidden="true"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-border bg-card text-ink-secondary"
+                >
+                  <ImageIcon className="h-4 w-4" />
+                </span>
+              ) : (
+                <Paperclip aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-secondary" />
+              )}
+
               <span className="min-w-0 flex-1">
                 <span className="block max-w-[160px] truncate text-ui">{draft.name}</span>
-                <span className="block truncate text-micro">{draft.error ?? 'Upload failed'}</span>
+                <span className="block text-micro text-ink-secondary">
+                  {uploading
+                    ? `${draft.progress}%`
+                    : processing
+                      ? 'Processing…'
+                      : formatAttachmentSize(draft.size)}
+                </span>
               </span>
-              <button
-                type="button"
-                onClick={() => onRetry(draft.localId)}
-                disabled={disabled}
-                className="shrink-0 text-ui underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Retry
-              </button>
+
+              {uploading ? (
+                <CircleNotch
+                  aria-hidden="true"
+                  className="h-3 w-3 shrink-0 animate-spin text-ink-secondary"
+                />
+              ) : null}
+
               <RemoveButton
                 name={draft.name}
                 onClick={() => onRemove(draft.localId)}
                 disabled={disabled}
               />
+
+              {uploading ? (
+                <span
+                  role="progressbar"
+                  aria-valuenow={draft.progress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Uploading ${draft.name}`}
+                  className="absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded bg-border"
+                >
+                  <span
+                    className="block h-full bg-primary"
+                    style={{ width: `${draft.progress}%` }}
+                  />
+                </span>
+              ) : null}
             </div>
           );
-        }
+        })}
+      </div>
 
-        const uploading = draft.status === 'uploading';
-        const processing = draft.status === 'processing';
-        const isImage = draft.kind === 'image';
-
-        return (
-          <div
-            key={draft.localId}
-            data-status={draft.status}
-            className={cn(
-              'relative flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border border-border bg-elevated px-2 py-1 text-ink',
-              disabled && 'opacity-60',
-            )}
-          >
-            {isImage && draft.id ? (
-              <img
-                src={attachmentPreviewUrl(draft.id)}
-                alt=""
-                className="h-10 w-10 shrink-0 rounded border border-border bg-card object-contain"
-              />
-            ) : isImage ? (
-              <span
-                aria-hidden="true"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-border bg-card text-ink-secondary"
-              >
-                <ImageIcon className="h-4 w-4" />
-              </span>
-            ) : (
-              <Paperclip aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-secondary" />
-            )}
-
-            <span className="min-w-0 flex-1">
-              <span className="block max-w-[160px] truncate text-ui">{draft.name}</span>
-              <span className="block text-micro text-ink-secondary">
-                {uploading
-                  ? `${draft.progress}%`
-                  : processing
-                    ? 'Processing…'
-                    : formatAttachmentSize(draft.size)}
-              </span>
-            </span>
-
-            {uploading ? (
-              <CircleNotch
-                aria-hidden="true"
-                className="h-3 w-3 shrink-0 animate-spin text-ink-secondary"
-              />
-            ) : null}
-
-            <RemoveButton
-              name={draft.name}
-              onClick={() => onRemove(draft.localId)}
-              disabled={disabled}
-            />
-
-            {uploading ? (
-              <span
-                role="progressbar"
-                aria-valuenow={draft.progress}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label={`Uploading ${draft.name}`}
-                className="absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded bg-border"
-              >
-                <span className="block h-full bg-primary" style={{ width: `${draft.progress}%` }} />
-              </span>
-            ) : null}
-          </div>
-        );
-      })}
+      {/* F7: what actually leaves the box when this message is sent. */}
+      <p className="text-start text-micro text-ink-secondary">
+        Attachments are sent to your configured AI provider: text as bounded context, and images as
+        normalized previews only when the selected model supports vision.
+      </p>
     </div>
   );
 }

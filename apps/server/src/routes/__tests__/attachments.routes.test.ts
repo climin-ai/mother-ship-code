@@ -638,3 +638,79 @@ describe('F6 session detail lists attachments', () => {
     expect(otherBody.attachments.map((a) => a.id)).toEqual([theirsId]);
   });
 });
+
+describe('F7 lifecycle management', () => {
+  it('DELETE /api/v1/sessions/:id purges the session attachments and disk tree', async () => {
+    const meta = (await (
+      await upload(sessionId, { name: 'gone.txt', bytes: Buffer.from('gone') })
+    ).json()) as { id: string };
+    const id = meta.id;
+
+    const sessionDir = path.join(attachmentRoot(), sessionId);
+    await expect(fs.stat(path.join(sessionDir, id))).resolves.toBeTruthy();
+
+    const response = await api(`/api/v1/sessions/${sessionId}`, { method: 'DELETE' });
+    expect(response.status).toBe(200);
+
+    const rows = getDb()
+      .prepare('SELECT COUNT(*) AS n FROM attachments WHERE session_id = ?')
+      .get(sessionId) as { n: number };
+    expect(rows.n).toBe(0);
+    await expect(fs.stat(sessionDir)).rejects.toThrow();
+
+    // Restore an active session so later tests in this file still work.
+    getDb().prepare('UPDATE sessions SET deleted_at = NULL WHERE id = ?').run(sessionId);
+  });
+
+  it('DELETE /api/v1/workspaces/:id purges attachments across its sessions only', async () => {
+    const otherWorkspace = randomUUID();
+    insertWorkspace({
+      id: otherWorkspace,
+      name: 'keep-me',
+      slug: 'keep-me',
+      repo_url: 'https://github.com/fixture/keep-me',
+      default_branch: 'main',
+      local_path: path.join(config.workspacesDir, 'keep-me'),
+      github_pat_encrypted: null,
+      default_permission_mode: 'workspace_jail',
+      has_plan_md: false,
+    });
+    const keptSession = randomUUID();
+    insertSession({
+      id: keptSession,
+      workspace_id: otherWorkspace,
+      provider_id: 'prov_fireworks',
+      title: 'kept',
+      model_id: 'accounts/fireworks/models/deepseek-v3p1',
+      mode: 'build',
+      reasoning_effort: 'max',
+      permission_mode: 'workspace_jail',
+    });
+
+    const doomed = (await (
+      await upload(sessionId, { name: 'doomed.txt', bytes: Buffer.from('d') })
+    ).json()) as { id: string };
+    const kept = (await (
+      await upload(keptSession, { name: 'kept.txt', bytes: Buffer.from('k') })
+    ).json()) as { id: string };
+
+    const response = await api(`/api/v1/workspaces/${workspaceId}`, { method: 'DELETE' });
+    expect(response.status).toBe(200);
+
+    const doomedRows = getDb()
+      .prepare('SELECT COUNT(*) AS n FROM attachments WHERE id = ?')
+      .get(doomed.id) as { n: number };
+    expect(doomedRows.n).toBe(0);
+    await expect(fs.stat(path.join(attachmentRoot(), sessionId))).rejects.toThrow();
+
+    // The other workspace is untouched.
+    const keptRows = getDb()
+      .prepare('SELECT COUNT(*) AS n FROM attachments WHERE id = ?')
+      .get(kept.id) as { n: number };
+    expect(keptRows.n).toBe(1);
+    await expect(fs.stat(path.join(attachmentRoot(), keptSession, kept.id))).resolves.toBeTruthy();
+
+    getDb().prepare('UPDATE workspaces SET deleted_at = NULL WHERE id = ?').run(workspaceId);
+    getDb().prepare('UPDATE sessions SET deleted_at = NULL WHERE id = ?').run(sessionId);
+  });
+});

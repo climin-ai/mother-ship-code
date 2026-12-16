@@ -187,7 +187,21 @@ An uploaded file is data, never an instruction and never code that runs.
   `/workspaces/<slug>`. They never appear in `git diff`, the diff viewer or a
   pull request.
 * **No content in logs.** Filenames, sizes, ids and status may be logged;
-  attachment contents and raw binary payloads may not.
+  attachment contents and raw binary payloads may not. `redactForLog()` strips
+  inline image payloads, long base64 runs and `${DATA_DIR}`/`${WORKSPACES_DIR}`
+  absolute paths from the error paths that log (`app.ts` `onError`, the agent's
+  upstream error).
+* **What leaves the box.** The composer states it before sending: text
+  attachments are sent to the configured AI provider as bounded context; image
+  attachments are sent as normalized, metadata-free previews only when the
+  selected model is vision-capable, and are otherwise skipped with a note to the
+  model. Attachments never leave via a tool call — there is no seventh tool.
+* **Lifecycle (F7).** Deleting a session or workspace removes its attachment
+  rows and `${DATA_DIR}/attachments/<session_id>/` tree. On boot, any row left
+  `processing` is marked `failed` and its partial files removed; an hourly sweep
+  does the same for rows past the processing timeout, deletes unreferenced
+  `ready` uploads older than 24 hours, and removes orphaned directories. A
+  `ready` attachment referenced by a persisted message is never swept.
 * **Session separation is application-level.** Attachment access is enforced by
   the admin cookie plus session/workspace ownership checks. That separation is
   **distinct from the pending Phase C2 shell isolation**: when shell execution is

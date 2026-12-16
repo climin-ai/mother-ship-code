@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { ApiError } from '@mothership/shared';
 import { config } from './config.js';
+import { redactForLog } from './lib/redact.js';
 import { defaultRateLimit } from './middleware/rate-limit.js';
 import { sameOriginGuard } from './middleware/same-origin.js';
 import { createAuthRoutes } from './routes/auth.routes.js';
@@ -49,7 +50,8 @@ export function createApp(): Hono {
       return c.json(error.toBody(), error.status as 400);
     }
 
-    console.error('[unhandled]', error);
+    // F7: never log attachment contents, image payloads or absolute paths.
+    console.error('[unhandled]', redactForLog(error));
     return c.json(
       {
         error: {

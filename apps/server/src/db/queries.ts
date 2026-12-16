@@ -1131,3 +1131,79 @@ export function findActiveSession(sessionId: string): { id: string; workspace_id
 
   return row ?? null;
 }
+
+/* ── Attachment lifecycle (F7) ─────────────────────────────────────────────── */
+
+/** Every session id belonging to a workspace, including soft-deleted ones. */
+export function listSessionIdsForWorkspace(workspaceId: string): string[] {
+  const rows = getDb()
+    .prepare('SELECT id FROM sessions WHERE workspace_id = ?')
+    .all(workspaceId) as Array<{ id: string }>;
+  return rows.map((row) => row.id);
+}
+
+/** Delete every attachment row for one session; returns how many were removed. */
+export function deleteAttachmentsForSession(sessionId: string): number {
+  return getDb().prepare('DELETE FROM attachments WHERE session_id = ?').run(sessionId).changes;
+}
+
+/** Delete every attachment row for a workspace (all of its sessions). */
+export function deleteAttachmentsForWorkspace(workspaceId: string): number {
+  return getDb().prepare('DELETE FROM attachments WHERE workspace_id = ?').run(workspaceId).changes;
+}
+
+/**
+ * F7: mark interrupted `processing` rows as failed. With no cutoff this is the
+ * boot recovery (nothing can still be processing); with one it is the sweep,
+ * which only touches rows older than the processing timeout.
+ */
+export function failProcessingAttachments(cutoffIso: string | null): AttachmentRow[] {
+  const db = getDb();
+  const rows = (
+    cutoffIso === null
+      ? db.prepare("SELECT * FROM attachments WHERE status = 'processing'").all()
+      : db
+          .prepare("SELECT * FROM attachments WHERE status = 'processing' AND updated_at < ?")
+          .all(cutoffIso)
+  ) as AttachmentRow[];
+
+  for (const row of rows) {
+    db.prepare(
+      `UPDATE attachments SET status = 'failed', derived_json = NULL, updated_at = ${NOW}
+        WHERE id = ?`,
+    ).run(row.id);
+  }
+
+  return rows;
+}
+
+/** F7: ready rows older than the retention cutoff, for the abandoned sweep. */
+export function listReadyAttachmentsBefore(cutoffIso: string): AttachmentRow[] {
+  return getDb()
+    .prepare("SELECT * FROM attachments WHERE status = 'ready' AND updated_at < ?")
+    .all(cutoffIso) as AttachmentRow[];
+}
+
+/** F7: every message's parts JSON for a session, to test attachment references. */
+export function listMessagePartsForSession(sessionId: string): string[] {
+  const rows = getDb()
+    .prepare('SELECT parts_json FROM messages WHERE session_id = ? AND parts_json IS NOT NULL')
+    .all(sessionId) as Array<{ parts_json: string }>;
+  return rows.map((row) => row.parts_json);
+}
+
+/** F7: all attachment rows, for the orphan-directory sweep. */
+export function listAllAttachments(): Array<{ id: string; session_id: string }> {
+  return getDb().prepare('SELECT id, session_id FROM attachments').all() as Array<{
+    id: string;
+    session_id: string;
+  }>;
+}
+
+/** F7: every session id and whether it is soft-deleted. */
+export function listAllSessionIds(): Array<{ id: string; deleted_at: string | null }> {
+  return getDb().prepare('SELECT id, deleted_at FROM sessions').all() as Array<{
+    id: string;
+    deleted_at: string | null;
+  }>;
+}

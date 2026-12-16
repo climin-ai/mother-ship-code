@@ -25,7 +25,10 @@ import {
   updateSession,
 } from '../db/queries.js';
 import { resolveModelId } from '../services/session-model.js';
-import { listSessionAttachments } from '../services/attachments.service.js';
+import {
+  listSessionAttachments,
+  removeSessionAttachments,
+} from '../services/attachments.service.js';
 
 export function createSessionRoutes(): Hono {
   const sessions = new Hono();
@@ -209,7 +212,7 @@ export function createSessionRoutes(): Hono {
     return c.json(toSessionDto(updated));
   });
 
-  sessions.delete('/:id', (c) => {
+  sessions.delete('/:id', async (c) => {
     const id = c.req.param('id');
 
     if (!findSessionById(id)) {
@@ -217,6 +220,8 @@ export function createSessionRoutes(): Hono {
     }
 
     softDeleteSession(id);
+    // F7: purge the session's attachment rows and its storage tree.
+    await removeSessionAttachments(id);
 
     return c.json({ deleted: true as const, id });
   });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { removeWorkspaceAttachments } from '../services/attachments.service.js';
 import path from 'node:path';
 import { Hono } from 'hono';
 import {
@@ -200,7 +201,7 @@ export function createWorkspaceRoutes(): Hono {
     return c.json(toWorkspaceDto(updated));
   });
 
-  workspaces.delete('/:id', (c) => {
+  workspaces.delete('/:id', async (c) => {
     const id = c.req.param('id');
     const existing = findWorkspaceById(id);
 
@@ -212,6 +213,8 @@ export function createWorkspaceRoutes(): Hono {
     const filesPurged = purge ? purgeWorkspaceFiles(existing.local_path) : false;
 
     softDeleteWorkspace(id);
+    // F7: every session in this workspace loses its attachments too.
+    await removeWorkspaceAttachments(id);
 
     return c.json({ deleted: true as const, id, files_purged: filesPurged });
   });

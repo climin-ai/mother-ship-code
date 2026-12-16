@@ -298,7 +298,7 @@
   * Files: `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`
   * **Verify:** `pnpm --filter @mothership/web test`
 
-- [ ] **F7 Implement attachment lifecycle management**
+- [x] **F7 Implement attachment lifecycle management**
   * Priority: High
   * Build: Remove attachments with their session or workspace, clean abandoned uploads after the documented retention period, recover interrupted processing, enforce storage quotas, prevent cross-session references, keep contents out of logs, and explain what is sent to the provider.
   * Files: `apps/server/src/services/attachments.service.ts`, `apps/server/src/db/queries.ts`
