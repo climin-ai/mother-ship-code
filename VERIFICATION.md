@@ -3238,3 +3238,42 @@ Both D4 notes were reviewed and accepted by the project owner:
   persistence path for D4.
 
 D4 is accepted and checked in `PLAN.md`.
+
+---
+
+## 41. R1 — release regression testing (16 Dec 2026)
+
+### Verified release revision
+
+| Item | Value |
+| :--- | :--- |
+| Commit | `5c7cfc49c50ff65d581da2722d49b4f93b6838f2fa5644b22b611f99f9edca09` (`5c7cfc4`) |
+| Branch / remote | `main` pushed to `origin/main` (`3fe078c..5c7cfc4`), `git status --short --branch` shows `## main...origin/main` (0 ahead) |
+| Worktree at gate time | only external `AGENTS.md`, `.cursor/`, `.kiro/`, `CLAUDE.md` present/untouched |
+
+The complete release regression gate was run freshly against this pushed HEAD.
+
+### Gate results
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean — `apps/server typecheck: Done`, `apps/web typecheck: Done` |
+| `pnpm lint` | clean — `$ eslint .` with no findings |
+| `pnpm format:check` | clean — `All matched files use Prettier code style!` |
+| `pnpm test` | **235 web tests passed** (13 files) + **386 server tests passed** (23 files) |
+| `pnpm --filter @mothership/server test:e2e` | **59 tests passed** (1 file) |
+| `pnpm -r build` | clean — server `Done in 91ms`, web `✓ built in 4.30s` |
+| `docker compose build` | exit 0 — `Successfully built 3ed546c43807`, `Successfully tagged mothership-code:local` |
+| Release image | `mothership-code:local`, ID `sha256:3ed546c43807b46e7a67a44b3f79c571c693a10663235ae263688171b9472651`, size `1.02GB` (`1023770299` bytes) |
+| `git diff --check` | clean |
+
+No test containers, volumes, or networks were left behind (`docker ps -a` / `docker volume ls`
+contain no `mothership-d4*` / `d4-browser*` objects).
+
+### Scope note
+
+The local workspace and release-image gates are complete against the pushed
+release SHA. Live VPS deployment checks — including live `github.com` cloning
+over HTTPS, real Caddy/Let's Encrypt TLS, and production volume persistence —
+belong to **R2** and were not started. R1 is checked in `PLAN.md`; R1 changes
+are uncommitted for review.

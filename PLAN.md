@@ -314,7 +314,7 @@
 
 ## Phase R: Release verification and submission
 
-- [ ] **R1 Complete release regression testing**
+- [x] **R1 Complete release regression testing**
   * Priority: Critical
   * Build: Run the full release gate and record it in `VERIFICATION.md`: typecheck, lint, unit tests, the end-to-end suite and the production build, then the final image and live HTTPS deployment checks.
   * Files: `VERIFICATION.md`
