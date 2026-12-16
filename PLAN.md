@@ -268,7 +268,7 @@
   * Files: `apps/server/src/db/migrations.ts`, `apps/server/src/services/attachments.service.ts`, `docs/DATABASE.md`
   * **Verify:** `pnpm --filter @mothership/server test`
 
-- [ ] **F2 Implement authenticated attachment endpoints**
+- [x] **F2 Implement authenticated attachment endpoints**
   * Priority: High
   * Build: Upload, metadata, authorized raw content and delete, all admin-only with ownership validation and the documented size, count and session quotas. Reject oversized, unsupported, malformed and dangerous content.
   * Files: `apps/server/src/routes/attachments.routes.ts`, `docs/API.md`

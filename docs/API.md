@@ -568,8 +568,11 @@ outside `/workspaces/<slug>`; the metadata row is `attachments`
 | Maximum processed image dimension | 1568 px |
 | Maximum images sent per turn | 3 |
 
-Caddy and the server enforce matching body limits; the proxy limit is the outer
-bound and every file is re-checked by the service.
+Caddy and the server enforce matching body limits: the proxy caps a request at
+**11 MB** (`Caddyfile` `request_body`) — a 10 MB image plus multipart framing —
+and the server applies the same bound, answering `413 PAYLOAD_TOO_LARGE` in the
+standard envelope. Every file is re-checked by the service against its own
+per-kind limit.
 
 **Accepted types**
 

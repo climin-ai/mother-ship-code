@@ -2424,3 +2424,109 @@ Both mutations were reverted and verified by `grep`.
   `processing` rows are F7.
 * The service does not yet enforce the per-message / per-session byte quotas —
   `sessionAttachmentBytes` is exposed for F2 to check.
+
+---
+
+## 33. F2 — authenticated attachment endpoints (16 Dec 2026)
+
+### What was built
+
+| Piece | File |
+| :--- | :--- |
+| `413 PAYLOAD_TOO_LARGE` | `packages/shared/src/errors.schema.ts` |
+| Routes | `apps/server/src/routes/attachments.routes.ts` |
+| Wiring + CSP preservation | `apps/server/src/app.ts` |
+| Owned read by id | `apps/server/src/services/attachments.service.ts` (`readAttachmentById`) |
+| Proxy body bound | `Caddyfile` (`request_body { max_size 11MB }`) |
+| Tests | `apps/server/src/routes/__tests__/attachments.routes.test.ts` (14) |
+| Dependency | `file-type@22.3.0` installed in `apps/server` |
+
+**Dependency install.** `pnpm --filter @mothership/server add file-type` added
+`file-type@22.3.0` to `apps/server/package.json` and the lockfile only.
+`pnpm-workspace.yaml` was **byte-for-byte unchanged** (diffed before/after): no
+`allowBuilds` entry was needed. `sharp` remains **approved but not installed** —
+F3 owns it.
+
+**Endpoints** (all admin-only; upload in the `10/min` heavy tier, the rest in the
+default `120/min` tier; upload and delete pass the same-origin guard):
+
+| Route | Behaviour |
+| :--- | :--- |
+| `POST /api/v1/sessions/:id/attachments` | Bounded multipart read (outer 11 MB → `413 PAYLOAD_TOO_LARGE`), extension → kind, magic-byte validation via `file-type`, UTF-8 + NUL check for text, per-kind limits (text > 2 MB → `400`, image > 10 MB → `413`), 100 MB session quota → `409`, persists via the F1 service and returns `201` with the public DTO |
+| `GET /api/v1/attachments/:id` | Public DTO, `404` when missing or owned by a soft-deleted session/workspace |
+| `GET /api/v1/attachments/:id/raw` | `409` while `processing`/`failed`; bytes through `readAttachmentById` (containment preserved); `Content-Type` = validated media type, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `Content-Disposition: inline` for images and `attachment` for text with the sanitized name |
+| `DELETE /api/v1/attachments/:id` | Removes row + directory, `200 { deleted: true, id }` |
+
+**CSP preservation.** `app.ts` used to set the application CSP *after* `next()`,
+which would have overwritten the stricter `/raw` policy. It now sets the default
+only when the route has not already chosen one, and keeps the other three
+security headers unconditional.
+
+### Test coverage
+
+Unauthenticated `401` on all four endpoints; cross-origin upload `403`; happy
+path for `PLAN.md` (201 → 200 → raw headers → delete → 404 + files gone) and for
+PNG/JPEG (`inline` disposition, validated MIME); `404` never `403` for missing /
+soft-deleted owners; rejections for `.svg`, `.html`, `.pdf`, `.zip`; PNG/ZIP/NUL/
+invalid-UTF-8 disguised as text; HTML/EXE/PNG-as-JPEG disguised as an image;
+empty file, missing `file`, unknown `kind`; oversized text `400` and oversized
+image `413`; oversized request body `413` in the standard JSON envelope; session
+quota `409`; `/raw` `409` for `processing` and `failed`; the 11th upload in a
+minute `429`.
+
+### Mutation evidence
+
+| Mutation | Result |
+| :--- | :--- |
+| `app.ts` overwrites the route CSP again | **1 failure** — `expected 'default-src \'self\'; …' to be 'default-src \'none\'; sandbox'` |
+| Magic-byte + UTF-8 rejection removed for text uploads | **1 failure** — `rejects a binary disguised as text → expected 201 to be 400` |
+
+Both reverted and verified by `grep`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/server test` | **352 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **352 server + 193 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 38 completed, 9 pending, `next_slice` = F3 |
+
+### F2 review corrections (F2-R1 … F2-R3)
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R1 | `file-type` reports a real `<?xml …>` document as `application/xml`, and `validateUpload` rejected every truthy match on text — so valid `.xml` uploads failed with `400` | The `application/xml` signature is allowed **only** under the `.xml` extension; `assertUtf8Text` still runs (NUL and invalid UTF-8 rejected). The same bytes under `.txt`/`.md` stay rejected, and binary content named `.xml` is rejected |
+| R2a | `readBoundedForm` called `c.req.arrayBuffer()` before checking the size, so a chunked request was buffered whole before the `413` | The body is read incrementally via `getReader()`, the reader is cancelled the moment the total crosses the limit, and `413 PAYLOAD_TOO_LARGE` is thrown before `FormData` parsing |
+| R2b | The upload validated the file before checking the session, so malformed input to a missing/soft-deleted session answered `400` | `sessionAttachmentBytes(sessionId)` now runs **before** the body is read or parsed, so a missing or soft-deleted session always fails closed with `404 NOT_FOUND` |
+| R2c | `Content-Disposition` embedded the raw filename in `filename="…"`, which throws a `TypeError` on non-Latin-1 header values | The legacy parameter is reduced to printable ASCII and, when the name changed, an RFC 5987 `filename*=UTF-8''…` parameter carries the real name |
+
+**Added tests (14 → 18):** valid `.xml` upload (`201`, `/raw` `text/plain` + `nosniff` +
+`default-src 'none'; sandbox` + `attachment`), `<?xml` under `.txt` rejected,
+binary `.xml` rejected, NUL `.xml` rejected; WebP upload (`image/webp`, inline);
+upload to a nonexistent and to a soft-deleted session `404`; chunked upload over
+the bound `413` in the JSON envelope; Unicode filename (`résumé-✓.txt`) upload
+and raw serve with a valid `Content-Disposition`.
+
+**Mutation evidence (F2-R1):** removing the `.xml` exception produced exactly one
+failure — `accepts a valid XML upload under .xml and rejects it elsewhere →
+expected 400 to be 201`. Restored and verified by `grep`.
+
+### Limitations / remaining F3–F7
+
+* **`sharp` is not installed** — image decoding is not hardened against
+  decompression bombs or metadata yet; F3 adds `sharp` with pixel/memory caps,
+  downscaling and EXIF stripping. The current image check validates the magic
+  bytes and size only.
+* Uploaded attachments are stored with status `ready`; asynchronous processing
+  (`processing` → `ready`/`failed`) is F3/F7.
+* Text extraction/truncation bounds are F3; F2 validates encoding and size only.
+* F4 wires references into `/api/v1/chat`; F5/F6 add UI; F7 adds the lifecycle
+  sweeps (interrupted `processing`, 24-hour abandoned uploads).
+* The Caddy `request_body` limit was configured and documented but not exercised
+  behind a real Caddy instance in this round.

@@ -168,9 +168,9 @@ sandbox: see `docs/SECURITY.md` §3.7 and §4.2.
 
 ## Pending Approval (F0 Evaluation — Not Installed)
 
-Two packages are proposed for Phase F. The operator has **approved both for
-Phase F**, but neither is installed yet — installation is scheduled for F2/F3.
-No `package.json`, lockfile or `pnpm-workspace.yaml` entry has been added.
+Two packages were proposed for Phase F and both were **approved by the
+operator for Phase F**. `file-type` was installed in F2; `sharp` is still
+scheduled for F3.
 
 ### `sharp`
 
@@ -181,7 +181,7 @@ No `package.json`, lockfile or `pnpm-workspace.yaml` entry has been added.
 | **Why** | Decoding a user-supplied PNG/JPEG/WebP safely needs a real decoder with explicit pixel, dimension and memory caps and a processing timeout. A malformed or hostile image must be rejected without allocating unbounded memory, and metadata (GPS, EXIF, comments) must be stripped before the model or a preview ever sees the bytes. Node's built-ins have no image decoder; a hand-written decoder would be a large, security-sensitive surface. |
 | **Alternatives considered** | `canvas`/`node-canvas` (native Cairo toolchain, heavier install, no better limits), `jimp` (pure JS, slower, weaker format support), `imagemagick` CLI (external binary, shell coupling, inconsistent availability in the image), sharpening in the browser (untrusted client; the server must validate anyway). |
 | **Native binary / pnpm 12 `allowBuilds`** | `sharp` ships prebuilt `libvips` bindings as platform-specific optional dependencies (`@img/sharp-linux-x64`, `@img/sharp-linuxmusl-x64`, `@img/sharp-linux-arm64`, …). On Node 22 on Debian/Bookworm (`linux-x64` glibc) and on `node:22-alpine` (musl) the prebuilt packages resolve from optional dependencies and **no compile step is required** — so `allowBuilds` should not need a `sharp` entry. It must be verified at install time: if the resolved version falls back to a source build, `sharp` would need `allowBuilds: sharp: true` and a build toolchain in the image, which is a reason to reject that fallback rather than approve it. |
-| **Status** | **Approved by operator — not yet installed; scheduled for F2/F3 installation and sharp prebuilt optional-dependency verification.** |
+| **Status** | **Approved by operator — not yet installed; scheduled for F3 installation and prebuilt optional-dependency verification.** |
 
 ### `file-type`
 
@@ -191,8 +191,8 @@ No `package.json`, lockfile or `pnpm-workspace.yaml` entry has been added.
 | **License** | MIT |
 | **Why** | An extension and a `Content-Type` header are attacker-controlled. Reading the first bytes and matching known signatures is the only reliable check that a `.md` really is text and a `.png` really is a PNG. The package is small, pure JS/ESM, and has no native binary. |
 | **Alternatives considered** | Hand-rolled signature table (small but needs maintenance for every format, and easy to get wrong); trusting the browser-declared MIME (unsafe); decoding every text file with `sharp` (images only). |
-| **Native binary / pnpm 12 `allowBuilds`** | None — no install or postinstall script, so **no `allowBuilds` entry is required**. |
-| **Status** | **Approved by operator — not yet installed; scheduled for F2/F3 installation and sharp prebuilt optional-dependency verification.** |
+| **Native binary / pnpm 12 `allowBuilds`** | None — no install or postinstall script, so **no `allowBuilds` entry is required**. Confirmed at install in F2: `pnpm-workspace.yaml` was byte-for-byte unchanged. |
+| **Status** | **Installed in F2** (`file-type@22.3.0`, `apps/server/package.json`). |
 
 ### What F0 does *not* propose
 

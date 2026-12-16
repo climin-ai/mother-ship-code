@@ -28,6 +28,12 @@
 		-Server
 	}
 
+	# F2: the outer upload bound, matching the server's multipart limit
+	# (10 MB image + 1 MB framing). Normal API requests are far below this.
+	request_body {
+		max_size 11MB
+	}
+
 	reverse_proxy app:3000 {
 		# Streaming agent turns can run for minutes; do not buffer them.
 		flush_interval -1

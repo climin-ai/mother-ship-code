@@ -325,6 +325,38 @@ export async function readAttachmentBytes(
   return { bytes, metadata: toAttachmentMetadata(row) };
 }
 
+/**
+ * F2: read the stored original bytes by id alone.
+ *
+ * Used by `GET /api/v1/attachments/:id/raw`, where the caller knows only the id.
+ * Ownership still comes from `findAttachmentOwned`, which joins the session and
+ * workspace and requires both to be active, and the file is re-checked for
+ * containment exactly as the session-pinned read does.
+ */
+export async function readAttachmentById(
+  id: string,
+): Promise<{ bytes: Buffer; metadata: AttachmentMetadata }> {
+  const safeId = assertSafeId(id, 'attachment_id');
+  const row = findAttachmentOwned(safeId);
+
+  if (!row) throw new ApiError('NOT_FOUND', 'Attachment not found');
+
+  if (row.status !== 'ready') {
+    throw new ApiError('CONFLICT', 'Attachment is not ready');
+  }
+
+  const directory = await attachmentDirectory(row.session_id, row.id);
+  const originalPath = path.join(directory, ORIGINAL_FILE);
+
+  await assertContainedFile(originalPath);
+
+  const bytes = await fs.readFile(originalPath).catch(() => {
+    throw new ApiError('NOT_FOUND', 'Attachment content is not available');
+  });
+
+  return { bytes, metadata: toAttachmentMetadata(row) };
+}
+
 /** Update the processing outcome of an existing attachment. */
 export function updateAttachmentStatus(
   sessionId: string,
@@ -409,6 +441,7 @@ export const attachmentStorage = {
   getInSession: getAttachmentInSession,
   list: listSessionAttachments,
   read: readAttachmentBytes,
+  readById: readAttachmentById,
   update: updateAttachmentStatus,
   bytes: sessionAttachmentBytes,
   delete: deleteAttachment,

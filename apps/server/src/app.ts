@@ -5,6 +5,7 @@ import { defaultRateLimit } from './middleware/rate-limit.js';
 import { sameOriginGuard } from './middleware/same-origin.js';
 import { createAuthRoutes } from './routes/auth.routes.js';
 import { createApprovalRoutes, createChatRoutes } from './routes/chat.routes.js';
+import { createAttachmentRoutes } from './routes/attachments.routes.js';
 import { createProviderRoutes } from './routes/providers.routes.js';
 import { createSessionRoutes } from './routes/sessions.routes.js';
 import { createSystemRoutes } from './routes/system.routes.js';
@@ -25,10 +26,16 @@ export function createApp(): Hono {
   // same-origin, so no external hosts are ever allowlisted.
   app.use('*', async (c, next) => {
     await next();
-    c.header(
-      'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
-    );
+    // F2: a route may set a stricter policy than the application default — the
+    // attachment `/raw` endpoint serves untrusted bytes under
+    // `default-src 'none'; sandbox`. Only fill in the default when the route has
+    // not already decided.
+    if (!c.res.headers.has('Content-Security-Policy')) {
+      c.header(
+        'Content-Security-Policy',
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      );
+    }
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('X-Frame-Options', 'DENY');
     c.header('Referrer-Policy', 'no-referrer');
@@ -66,6 +73,7 @@ export function createApp(): Hono {
   app.route('/api/v1/sessions', createSessionRoutes());
   app.route('/api/v1/chat', createChatRoutes());
   app.route('/api/v1/runs', createApprovalRoutes());
+  app.route('/api/v1', createAttachmentRoutes());
 
   // Mounted last so the JSON API always wins; it skips /api/* itself.
   mountSpa(app);
