@@ -256,7 +256,7 @@
 
 *Goal: attach Markdown, text, code, CSV and screenshots, and have the agent read them. No seventh agent tool.*
 
-- [ ] **F0 Approve attachment specifications and dependencies**
+- [x] **F0 Approve attachment specifications and dependencies**
   * Priority: High
   * Build: Update the named specifications before implementation: supported types, limits, storage layout, the attachment table, API surface, processing rules and the vision fallback. Dependency proposals (`sharp`, `file-type`) are evaluated here and require explicit approval before installation.
   * Files: `PRD.md`, `ARCHITECTURE.md`, `DESIGN.md`, `docs/API.md`, `docs/DATABASE.md`, `docs/AUTH_SECURITY.md`, `docs/SECURITY.md`, `docs/DEPENDENCIES.md`

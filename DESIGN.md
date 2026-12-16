@@ -317,7 +317,60 @@ Default uses the component surface. Hover uses `--muted` on interactive children
 * A command (like `/next`) is plain mono text.
 * Telemetry readouts are plain mono text, not bordered pills.
 
-### 5.7 Toasts
+### 5.7 Attachments (F0)
+
+Attachment UI uses the existing tokens only — no blur, no glow, no translucency,
+no new colour, and logical properties throughout (`ps-*`/`pe-*`, `ms-*`/`me-*`,
+`text-start`). Every element implements the six states in §5.0.
+
+**Composer attachment bar** (above the textarea, inside the floating composer):
+
+* **Pick:** a quiet icon button (`bg-transparent text-muted-foreground`, hover
+  `bg-muted text-foreground`) with an accessible name (`Attach files`). The file
+  input is visually hidden, never the button.
+* **Drag-and-drop:** while a drag is over the composer, the container switches to
+  `border-focusring` with a `bg-elevated` inner hint (`Drop to attach`); it never
+  uses a coloured wash or a glow. Dropping outside the composer is ignored.
+* **Paste:** pasting an image into the textarea behaves exactly like a picked
+  image; pasting text stays plain text.
+* **Chips:** `bg-elevated border border-border rounded-md px-2 py-1 text-ui
+  text-ink` with the filename truncated (`max-w-[160px] truncate`), a size
+  readout in `text-micro text-ink-secondary`, and a remove button
+  (`aria-label="Remove <name>"`). Image chips carry a `40px` thumbnail on
+  `bg-card` with a `1px --border`.
+* **Upload progress:** a solid `2px` bar in `--primary` on a `--border` track,
+  plus `aria-live="polite"` status text. No shimmer, no gradient.
+* **Processing:** the chip shows `text-micro text-ink-secondary` "Processing…"
+  and **Send is disabled** until every attachment is `ready`.
+* **Error:** the chip switches to `bg-error-bg border-error-border text-error-text`
+  with a `Retry` button (`text-ui underline-offset-2`) and an `role="alert"`
+  message naming the reason (too large, unsupported type, unreadable file).
+* **Disabled / loading:** disabled keeps readable `text-ink-secondary`; loading
+  shows the inline spinner, never a skeleton over the chip.
+
+**Persistent attachment cards in `AgentFeed`:**
+
+* `bg-card border border-border rounded-lg px-3 py-2` — filename (`text-ui
+  text-ink truncate`), size (`text-micro text-ink-secondary`), type badge
+  (`border-border bg-elevated text-ink-secondary`, sentence case).
+* Image cards render an authorized preview from `GET /api/v1/attachments/:id/raw`
+  at `max-h-48` with `object-contain`, on `bg-canvas`.
+* Download is a quiet text button (`Download`), never the accent.
+* **Unavailable attachment** (deleted, failed, or another session): the card
+  stays in place with `text-ink-secondary` "Attachment unavailable" and no
+  preview — history is never rewritten to hide it.
+* Attachment cards are inert in the feed: they never use cherry or royal, which
+  stay reserved for their §2.1 roles.
+
+**`Attachments` group in `VpsFilesDrawer`:**
+
+* A section header (`label-micro`) above a list of `bg-card border border-border
+  rounded-md` rows with filename, size and an authorized preview/download action.
+* Empty state: `text-ink-secondary` "No attachments in this session".
+* This group lists session attachments; it is **not** part of the workspace
+  changed-files list, because attachments never enter `/workspaces/<slug>`.
+
+### 5.8 Toasts
 * Position bottom-right (`bottom-5 right-5`), `z-50`, `rounded-lg px-3.5 py-2 text-[12px]`.
 * `error` / `warning` use `role="alert"`; `success` / `info` use `role="status"`.
 * Error: `--error-bg` fill with `--error-border` border and `--error-text` text. Success uses the success family.

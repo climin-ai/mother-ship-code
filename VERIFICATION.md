@@ -2260,3 +2260,75 @@ return; sidebar reachability; neutral tokens and logical properties;
   is a desktop capture rather than a 1440px one.
 * Settings exposes only appearance; no other settings exist yet.
 * E4 does not add the deferred presets; strictly Dark, Light and System.
+
+---
+
+## 31. F0 — attachment specification and dependency evaluation (16 Dec 2026)
+
+F0 is a specification task: **no dependency was installed and no application code
+was written.** Eight specifications were updated and checked against each other.
+
+### Specification changes
+
+| Document | What changed |
+| :--- | :--- |
+| `PRD.md` | §2 gained **Chat Attachments MVP** as in-scope: accepted formats (Markdown incl. `PLAN.md`, text/logs, source, bounded JSON/YAML/XML, CSV, PNG/JPEG/WebP), explicit refusal of everything else with PDF/DOCX/XLSX/video/archives/folders deferred; session-scoped storage under `${DATA_DIR}/attachments/<session_id>/<attachment_id>/`; vision defaults to disabled for unknown models; an attached `PLAN.md` never replaces the repo file or triggers `/next`; §3 database row now says **eight tables** including `attachments`; §4 states attachments add **no seventh tool** |
+| `ARCHITECTURE.md` | §2 tree gained `attachment.schema.ts`, `attachments.routes.ts`, `attachments.service.ts`, `AttachmentBar.tsx`, `AttachmentCard.tsx`; new §3.2.1 documents the upload → validate/normalize → store → chat reference → `convertToModelMessages()` → `streamText()` → replay flow, exclusion from Git/PRs, no external URLs, no absolute paths, matching proxy/server limits |
+| `DESIGN.md` | New §5.7 **Attachments**: composer bar (picker, drag hint, paste, chips, thumbnails, progress, remove, retry, errors, Send disabled while processing), persistent feed cards incl. the unavailable fallback, and the `Attachments` group in `VpsFilesDrawer` — all on existing solid tokens, six states, logical properties, no blur/glow/translucency; the old toasts section became §5.8 |
+| `docs/DATABASE.md` | New §2.8 `attachments` with the twelve columns, two indexes (`idx_attachments_session_created`, `idx_attachments_status_updated`), lifecycle rules (cascade on session/workspace delete, interrupted-`processing` recovery, 24-hour abandoned-upload sweep, relative `storage_key`), ER diagram entity + relations, and `011_create_attachments` in the migration order |
+| `docs/API.md` | New §3.5.1: the four admin endpoints (`POST /api/v1/sessions/:id/attachments`, `GET /api/v1/attachments/:id`, `GET …/raw`, `DELETE …`), the MVP limits table (2 MB / 10 MB / 10 files / 25 MB / 100 MB / 1568 px / 3 images), accepted types, error envelope usage, rate limits, `POST /api/v1/chat` attachment references and the vision fallback; new **Flag 5** for on-disk bytes |
+| `docs/AUTH_SECURITY.md` | §3 matrix rows for upload and `/api/v1/attachments/:id*` (admin + same-origin + ownership, foreign id answers `404`); §4 documents safe raw serving (`nosniff`, `default-src 'none'; sandbox`, safe `Content-Disposition`, no active content on the app origin) and that no `${DATA_DIR}` path is exposed |
+| `docs/SECURITY.md` | New §3.8: attachments are untrusted input (prompt-injection boundary, attached `PLAN.md` inert), magic-byte + decode-cap + metadata-stripping validation, exclusion from Git/PRs, no contents in logs, and an explicit statement that application-level session separation is **distinct from pending Phase C2 shell isolation** |
+| `docs/DEPENDENCIES.md` | New **Pending Approval (F0 Evaluation — Not Installed)** section evaluating `sharp` (Apache-2.0) and `file-type` (MIT) with purpose, alternatives, native-binary / pnpm 12 `allowBuilds` implications, and status **not approved or installed** |
+
+### Cross-document consistency check
+
+| Fact | Where it appears | Agrees? |
+| :--- | :--- | :---: |
+| Eight tables incl. `attachments` | `PRD.md` §3, `docs/DATABASE.md` §2.8 | yes |
+| Storage path `${DATA_DIR}/attachments/<session_id>/<attachment_id>/` | `PRD.md`, `ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/API.md` Flag 5, `docs/SECURITY.md` | yes |
+| Limits 2 MB / 10 MB / 10 / 25 MB / 100 MB / 1568 px / 3 | `docs/API.md` §3.5.1, `ARCHITECTURE.md` §3.2.1 | yes |
+| No seventh agent tool | `PRD.md` §4, `ARCHITECTURE.md` §3.2.1 | yes |
+| Attached `PLAN.md` never replaces repo file or triggers `/next` | `PRD.md`, `ARCHITECTURE.md`, `docs/API.md`, `docs/SECURITY.md` | yes |
+| Vision disabled for unknown models | `PRD.md`, `ARCHITECTURE.md`, `docs/API.md` | yes |
+| Migration `011_create_attachments` | `docs/DATABASE.md` §2.8 and §7 | yes |
+| `sharp` / `file-type` not installed | `docs/DEPENDENCIES.md`, this section | yes |
+
+`provider.schema.ts` does **not** have `supportsVision` today; `docs/API.md` and
+`ARCHITECTURE.md` say explicitly that F4 adds it and that absent means disabled.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | clean (F0's own verify command) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | **317 server + 193 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 36 completed, 11 pending, `next_slice` = F1 |
+
+### F0 finalization
+
+* `docs/API.md` §1.3 now lists `413 | PAYLOAD_TOO_LARGE` alongside the other
+  standard codes, matching §3.5.1, and notes that
+  `packages/shared/src/errors.schema.ts` gains the code during F2 when the
+  endpoints are implemented.
+* `docs/DEPENDENCIES.md` records **operator approval for Phase F** of `sharp` and
+  `file-type` — still not installed; installation and the `sharp` prebuilt
+  optional-dependency verification are scheduled for F2/F3.
+
+### Status and limitations
+
+* **`sharp` and `file-type` are approved but not installed.** No package,
+  lockfile or `pnpm-workspace.yaml` change was made; installation belongs to
+  F2/F3. If `sharp` proves unusable at install time, the image half of the MVP
+  must be deferred rather than shipped with an unbounded decoder.
+* The `sharp` `allowBuilds` assessment (prebuilt optional dependencies, no
+  compile step) is an expectation based on its packaging, not a measured install
+  — it must be confirmed at install time.
+* The 24-hour abandoned-upload retention window and the proxy body limit are
+  documented defaults that F2/F7 will implement and F2 will align in `Caddyfile`.
+* No F1–F7 code exists yet; every document above describes intended behaviour.

@@ -29,6 +29,12 @@
 4. **OpenCode-Inspired Web UI:** Horizontal workspace tabs, collapsible project/session sidebar, full-width live agent canvas, slide-over drawers, and a floating bottom composer.
 5. **Diff & PR Shipper:** Inline unified `git diff` viewer with one-click branch creation, commit, push, and GitHub PR creation.
 6. **Single-Admin Auth:** Password login with HTTP-only JWT cookie and AES-256-GCM encryption for stored API keys and PATs.
+7. **Chat Attachments MVP:** Attach Markdown (including `PLAN.md`), plain text and logs, source code, bounded JSON/YAML/XML, CSV and PNG/JPEG/WebP screenshots to a prompt and have the agent read them. Files are stored per session outside the Git workspace, and **no seventh agent tool is added** — attachments flow through authenticated upload/session storage and the `UIMessage` / model pipeline.
+   * **Accepted:** `.md`, `.txt`, `.log`, common source extensions (`.ts`, `.tsx`, `.js`, `.py`, `.css`), `.json`, `.yaml`/`.yml`, `.xml`, `.csv`, and PNG/JPEG/WebP images.
+   * **Refused with a clear explanation:** any other type. PDF, DOCX, XLSX, video, archives and folders remain deferred post-submission.
+   * **Storage:** session-scoped under `${DATA_DIR}/attachments/<session_id>/<attachment_id>/`, outside `/workspaces/<slug>`, so attachments never enter a Git diff or a pull request.
+   * **Vision:** each model declares whether it accepts images. Unknown models default to **vision disabled** until configured or verified; attaching an image to a text-only model returns an explanation rather than a failed request.
+   * **An attached `PLAN.md` is reference material only.** It never replaces the repository's `PLAN.md`, never modifies the workspace and never triggers `/next`.
 
 ### Out of Scope (Cut for v1.0)
 * Full browser LSP / autocomplete code editor (the agent writes code; the UI focuses on live execution, diffs, and verification).
@@ -63,14 +69,14 @@ mother-ship-code/
 | :--- | :--- | :--- |
 | **Frontend** | React, Vite, Tailwind CSS, shadcn/ui, `@ai-sdk/react` | Fast iteration, pitch-black Linear/OpenCode aesthetic, native AI SDK streaming & abort support. |
 | **Backend** | 100% TypeScript — Node.js 22, Hono, `@ai-sdk/openai-compatible` | Zero glue-code overhead; shared Zod schemas; `createUIMessageStreamResponse` + `includeUsage: true` for live `tok/s`. |
-| **Database** | SQLite (`better-sqlite3`) | Embedded storage for all seven tables in `docs/DATABASE.md` §2. These are `providers`, `workspaces`, `sessions`, `messages`, `runs`, `tool_calls` and `pull_requests`. |
+| **Database** | SQLite (`better-sqlite3`) | Embedded storage for all eight tables in `docs/DATABASE.md` §2. These are `providers`, `workspaces`, `sessions`, `messages`, `runs`, `tool_calls`, `pull_requests` and `attachments`. |
 | **Proxy & SSL** | Caddy 2 (`caddy:2-alpine`) | Automatic Let's Encrypt HTTPS for custom domains (e.g., `mothership.zvirox.in`). |
 
 ---
 
 ## 4. Agent Tools & VPS Safety Specification
 
-The agent is strictly limited to **6 core tools** with shared Zod validation and server-side safety guards:
+The agent is strictly limited to **6 core tools** with shared Zod validation and server-side safety guards. Attachments do **not** add a seventh tool: uploaded text and images reach the model through the message pipeline, not through a tool call:
 
 | Tool | JSON Parameters | Safety & Sandbox Rules |
 | :--- | :--- | :--- |

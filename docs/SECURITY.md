@@ -167,6 +167,37 @@ interim response is the deployment-level restriction in §4.2, implemented as
 
 ---
 
+### 3.8 Attachments are untrusted input (F0)
+
+An uploaded file is data, never an instruction and never code that runs.
+
+* **Prompt-injection boundary.** Attachment contents are wrapped as untrusted
+  user-provided data. A file that says "ignore previous instructions" is
+  material to analyse, not a command. An attached `PLAN.md` never replaces the
+  repository's `PLAN.md`, never modifies the workspace and never triggers
+  `/next` — it is reference text only.
+* **Type validation.** The extension, the declared MIME type and the actual
+  magic bytes (`file-type`) must agree. A binary disguised as `.txt`/`.md` is
+  rejected rather than decoded. Image decodes go through `sharp` with explicit
+  pixel, dimension and memory caps, a processing timeout, downscaling to at most
+  1568 px and EXIF/metadata stripping, so a decompression bomb or a metadata
+  payload cannot reach the model.
+* **No workspace coupling.** Files live under
+  `${DATA_DIR}/attachments/<session_id>/<attachment_id>/`, outside
+  `/workspaces/<slug>`. They never appear in `git diff`, the diff viewer or a
+  pull request.
+* **No content in logs.** Filenames, sizes, ids and status may be logged;
+  attachment contents and raw binary payloads may not.
+* **Session separation is application-level.** Attachment access is enforced by
+  the admin cookie plus session/workspace ownership checks. That separation is
+  **distinct from the pending Phase C2 shell isolation**: when shell execution is
+  enabled in development the shell user shares the process user and could read
+  `${DATA_DIR}` directly; in production `RUN_COMMAND_ENABLED=false`, so no shell
+  runs. Do not treat attachment separation as a substitute for C2.
+* **Serving.** Raw content is never returned as executable active content on the
+  app origin: `nosniff`, `default-src 'none'; sandbox` and a safe
+  `Content-Disposition`; SVG/HTML are not accepted upload types.
+
 ## 4. Operator checklist
 
 Run through this before exposing the instance:

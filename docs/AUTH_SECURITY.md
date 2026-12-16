@@ -51,6 +51,8 @@
 | `GET /api/v1/workspaces/:id/prs` | Deny (`401`) | Read paginated workspace PR history |
 | Sessions CRUD & Export (`/api/v1/sessions*`) | Deny (`401`) | Full CRUD |
 | Streaming Agent Execution (`POST /api/v1/chat`) | Deny (`401`) | Allow (Scoped by VPS Mode) |
+| Attachment upload (`POST /api/v1/sessions/:id/attachments`) | Deny (`401`) | Allow for an owned session, same-origin CSRF check, quotas enforced |
+| Attachment metadata, raw content, delete (`/api/v1/attachments/:id*`) | Deny (`401`) | Owning session only; a foreign id answers `404`, never `403` |
 | Tool approvals (`POST /api/v1/runs/:id/approvals`) | Deny (`401`) | Initiating session only |
 
 ### VPS Filesystem / SSD Permission Modes (Enforced Server-Side in `sandbox.ts`)
@@ -77,6 +79,8 @@ Require the one-time confirmation flow in `docs/API.md` §3.6 for each indicated
 * **CSRF Protection:** Enforced via `SameSite=Strict` cookies plus server-side `Origin` / `Host` header verification on all state-mutating (`POST`, `PATCH`, `DELETE`) requests — stops cross-site form and fetch forgery.
 * **XSS Protection:** React auto-escapes all rendered text/diffs (no `dangerouslySetInnerHTML`), `HttpOnly` cookies protect tokens, and Caddy/Hono sets strict headers (`Content-Security-Policy: default-src 'self'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`).
 * **Local fonts:** Bundle `@fontsource/inter` and `@fontsource/jetbrains-mono` in `apps/web` through `apps/web/src/main.tsx`. Serve both from the same origin. Keep `Content-Security-Policy: default-src 'self'` without external font or stylesheet exceptions.
+* **Attachment serving (F0):** `GET /api/v1/attachments/:id/raw` streams bytes with `X-Content-Type-Options: nosniff`, a strict `Content-Security-Policy: default-src 'none'; sandbox`, and a safe `Content-Disposition`. Uploaded SVG, HTML or script content is refused at upload; nothing is ever served as active content on the application origin.
+* **Attachment ownership (F0):** Every attachment endpoint resolves the attachment through its session and workspace. A reference to another session's attachment is rejected — at the API as `404`, and in `POST /api/v1/chat` as `400 VALIDATION_ERROR`. No `${DATA_DIR}` absolute path appears in any response, message part or log line.
 
 ---
 

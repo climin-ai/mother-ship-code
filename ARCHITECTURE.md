@@ -68,6 +68,7 @@ mother-ship-code/
 │           ├── tools.schema.ts       # Zod schemas for the 6 agent tools
 │           ├── provider.schema.ts    # Static model catalogs for built-in presets, custom provider rules and effort levels
 │           ├── workspace.schema.ts   # Workspace, session, PLAN.md slice, and permission enums
+│           ├── attachment.schema.ts  # F0: attachment references, kinds, limits and upload rules
 │           └── errors.schema.ts      # Standardized API error codes and response shapes
 │
 └── apps/
@@ -132,10 +133,12 @@ mother-ship-code/
                 │   └── WorkspaceSubHeader.tsx# Breadcrumb, ... menu, Context Ring, Extensions, Files
                 ├── canvas/
                 │   ├── AgentFeed.tsx         # Full-width centered streaming execution feed
+                │   ├── AttachmentCard.tsx    # F0: persistent attachment cards in the feed
                 │   ├── ToolCallCard.tsx      # Read/Search pills, collapsible Shell & Edit File cards
                 │   └── DiffViewerCard.tsx    # Collapsible Changed files + unified diff + Open PR
                 ├── composer/
                 │   ├── FloatingComposer.tsx  # Context chips, prompt textarea, bottom toolbar
+                │   ├── AttachmentBar.tsx     # F0: picker, drop target, chips, progress, errors
                 │   └── PermissionSelector.tsx# 4-tier VPS SSD permission popover
                 ├── drawers/
                 │   ├── ContextDrawer.tsx     # Telemetry grid, raw message log, Export JSON
@@ -179,6 +182,50 @@ Bundle `@fontsource/inter` and `@fontsource/jetbrains-mono` in `apps/web` throug
 `@ai-sdk/react` sends `messages` as `UIMessage[]`. Each entry has an `id`, a `role` and typed `parts`, for example `{"id":"turn-1","role":"user","parts":[{"type":"text","text":"Review this change"}]}`. In `apps/server/src/agent/orchestrator.ts`, validate the incoming messages and parts, reject malformed input with `400 VALIDATION_ERROR`, then await `convertToModelMessages()` before passing the converted array to `streamText()`. Keep the original parts for replay.
 
 Use snake_case for application fields around the SDK messages and map to camelCase inside TypeScript. Keep the tool argument names from `PRD.md` §4 unchanged. The server resolves workspace IDs to stored slugs. Before any operation that requires confirmation, pause and request the decision defined in `docs/API.md` §3.6. The permission selector alone cannot grant access.
+
+#### 3.2.1 Attachment data flow (F0)
+
+Attachments never touch the Git workspace and never add a seventh tool.
+
+```text
+[ Browser ]  pick / drop / paste
+     │  1. POST /api/v1/sessions/:id/attachments (multipart/form-data, admin cookie + same origin)
+     ▼
+[ Hono Server — attachments.routes.ts ]
+     │  2. attachments.service.ts validates: extension + declared MIME + magic bytes (file-type),
+     │     size (2 MB text/code, 10 MB image), count (10 per message), quotas
+     │     (25 MB per message, 100 MB per session) and ownership of session + workspace
+     │  3. Text: decode as UTF-8, reject binary disguised as text, bound the extracted text.
+     │     Image: sharp decode with pixel/memory caps, downscale to <= 1568 px, strip EXIF
+     │     and metadata, write a normalized preview. Processing has a hard timeout.
+     │  4. Store original + preview under ${DATA_DIR}/attachments/<session_id>/<attachment_id>/
+     │     and write the SQLite `attachments` row (status processing -> ready | failed).
+     ▼
+[ Browser ]  shows chips + thumbnails; Send is disabled while anything is `processing`
+     │  5. POST /api/v1/chat with the normal UIMessage[]; the user message carries
+     │     attachment references ({ type: 'data-attachment', data: { id, ... } })
+     ▼
+[ Hono Server — chat.routes.ts / orchestrator.ts ]
+     │  6. Validate the UIMessage[], resolve each referenced attachment by id **within the
+     │     same session and workspace** (a cross-session id is rejected), reject unknown or
+     │     not-ready ids, and never accept an external URL or an absolute server path
+     │  7. Text attachments become bounded context parts; image attachments become SDK file
+     │     parts **only** when the selected model is vision-capable. F4 adds
+     │     `supportsVision?: boolean` to ModelCatalogEntry (absent today = disabled); an
+     │     unknown model defaults to vision disabled and the image is described instead
+     │  8. await convertToModelMessages() -> streamText()
+     ▼
+[ Persistence ]  the original parts (including attachment references) are stored in
+                 messages.parts_json so the cards survive a reload; the model never sees
+                 a filesystem path, only the bounded content.
+```
+
+Exclusions and limits:
+
+* Attachments live outside `/workspaces/<slug>`, so `git diff`, the diff viewer and PR creation never include them.
+* No external attachment URL is accepted, fetched or forwarded.
+* Server and reverse proxy (Caddy) enforce matching upload limits; the proxy limit is the outer bound and the service re-checks every file.
+* An uploaded `PLAN.md` is inert reference material: it never replaces the repository file, never modifies the workspace and never triggers `/next`.
 
 ### 3.3 Diff & Pull Request Flow
 1. **Browser → Hono (`GET /api/v1/workspaces/:id/diff`):** Previews staged, unstaged and eligible new files inside `/workspaces/<slug>` against HEAD and returns unified hunks for the inline `DiffViewerCard`. The HTTP preview is capped at 250 KB. Collapse `pnpm-lock.yaml`, `package-lock.json`, `Cargo.lock` and other known lockfiles before measuring the preview. Keep their entries and counts visible. Build `snapshot_id` from the workspace, HEAD, complete reviewed file list and full content hashes before collapsing any hunks. The 50 KB `git_diff` limit applies only to the LLM tool.

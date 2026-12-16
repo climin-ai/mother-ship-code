@@ -175,9 +175,59 @@ It is a single `ALTER TABLE ... ADD COLUMN`: existing rows keep their values
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
 
+### 2.8 `attachments`
+Session-scoped uploaded files (F0). Bytes live on disk under
+`${DATA_DIR}/attachments/<session_id>/<attachment_id>/`; this table is the
+metadata record.
+
+| Column | Type | Constraints / Default | Description |
+| :--- | :--- | :--- | :--- |
+| `id` | `TEXT` | `PRIMARY KEY` | Server-generated attachment ID. |
+| `session_id` | `TEXT` | `NOT NULL REFERENCES sessions(id) ON DELETE CASCADE` | Owning session. |
+| `workspace_id` | `TEXT` | `NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE` | Owning workspace. |
+| `original_name` | `TEXT` | `NOT NULL` | Sanitized display name (no path separators, bounded length). |
+| `media_type` | `TEXT` | `NOT NULL` | Validated MIME type (from magic bytes, not the extension alone). |
+| `size_bytes` | `INTEGER` | `NOT NULL CHECK (size_bytes >= 0)` | Uploaded size in bytes. |
+| `kind` | `TEXT` | `NOT NULL CHECK (kind IN ('text', 'image'))` | Attachment category. |
+| `storage_key` | `TEXT` | `NOT NULL` | Server-managed relative reference (`<session_id>/<attachment_id>`), never an absolute path. |
+| `derived_json` | `TEXT` | `DEFAULT NULL` | Processing metadata: truncated flag, byte/character counts, image width/height, preview name. |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'processing' CHECK (status IN ('processing', 'ready', 'failed'))` | Processing state; `ready` is required before the model may read it. |
+| `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
+| `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
+
+**Indexes:** `idx_attachments_session_created ON attachments(session_id, created_at)`
+(session listing) and `idx_attachments_status_updated ON attachments(status, updated_at)`
+(boot recovery of interrupted `processing` rows and the abandoned-upload sweep).
+
+**Lifecycle rules (F0):**
+
+* **Session or workspace deletion.** Deleting a session removes its `attachments`
+  rows through the cascade and deletes the matching
+  `${DATA_DIR}/attachments/<session_id>/` tree. A soft-deleted session hides its
+  attachments immediately; the files are swept by the same job that purges the
+  row. Deleting a workspace cascades to its sessions and therefore to their
+  attachments.
+* **Interrupted processing.** On boot (and on each sweep) any row still in
+  `processing` past the processing timeout is marked `failed` and its partial
+  files are removed, so a crash cannot leave a permanently "processing"
+  attachment blocking Send.
+* **Abandoned uploads.** A `ready` row never referenced by a persisted user
+  message is deleted after a **24-hour** retention window. The window is long
+  enough to survive a reload and a dropped connection, short enough that a
+  forgotten upload does not hold the 100 MB session quota forever.
+* **Storage key.** `storage_key` is relative; the absolute
+  `${DATA_DIR}/attachments/...` path is never stored in a response, a message
+  part or a log line.
+* **No Git coupling.** Files are outside `/workspaces/<slug>`, so they never
+  appear in `git diff`, the diff viewer or a pull request.
+
 ---
 
 ## 3. Relationships
+
+`attachments` is a child of both `sessions` and `workspaces`: every attachment
+belongs to exactly one session inside exactly one workspace, and both foreign
+keys cascade on delete.
 
 * **`workspaces` → `sessions` (One-to-Many):** One cloned GitHub workspace can have many independent chat sessions; soft deletes follow §1. Physical deletes cascade to sessions.
 * **`providers` → `sessions` (One-to-Many):** One API provider can be referenced by many sessions; soft deletion explicitly clears active references. Physical deletion sets `sessions.provider_id` to `NULL` so history is preserved.
@@ -202,6 +252,8 @@ erDiagram
     sessions ||--o{ runs : "executes"
     sessions |o--o{ pull_requests : "originates"
     runs ||--o{ tool_calls : "invokes"
+    sessions ||--o{ attachments : "owns"
+    workspaces ||--o{ attachments : "scopes"
 
     providers {
         TEXT id PK
@@ -303,11 +355,32 @@ erDiagram
         TEXT created_at
         TEXT updated_at
     }
+
+    attachments {
+        TEXT id PK
+        TEXT session_id FK
+        TEXT workspace_id FK
+        TEXT original_name
+        TEXT media_type
+        INTEGER size_bytes
+        TEXT kind
+        TEXT storage_key
+        TEXT derived_json
+        TEXT status
+        TEXT created_at
+        TEXT updated_at
+    }
 ```
 
 ---
 
 ## 5. Indexes
+
+* `idx_attachments_session_created ON attachments(session_id, created_at)` — the
+  session's attachment list, newest first.
+* `idx_attachments_status_updated ON attachments(status, updated_at)` — recovery
+  of interrupted `processing` rows and the abandoned-upload sweep.
+
 
 At most one active provider can be the default. When switching defaults, clear the previous active flag and set the new one in the same transaction. Soft-deleted rows do not count. The other indexes support the sidebar, message replay, telemetry and workspace PR history.
 
@@ -361,6 +434,8 @@ Migrations run synchronously and idempotently (`CREATE TABLE IF NOT EXISTS`) on 
 6. `006_create_tool_calls`
 7. `007_create_pull_requests`
 8. `008_create_indexes`
+9. `009_…` / `010_add_pr_snapshot_id` — the D5 shipping recovery migrations (already in `apps/server/src/db/migrations.ts`)
+10. `011_create_attachments` — F0: `attachments` table plus its two indexes (`CREATE TABLE IF NOT EXISTS`, so re-running is a no-op)
 
 ### Sample Seed Data (First Boot)
 For the optional development workspace, `apps/server/src/db/migrations.ts` resolves `workspaces.local_path` from `${WORKSPACES_DIR}/<slug>` and binds the canonical result as `@local_path`. The configured root defaults to `/workspaces`.

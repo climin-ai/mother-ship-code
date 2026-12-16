@@ -166,6 +166,42 @@ sandbox: see `docs/SECURITY.md` §3.7 and §4.2.
 
 ---
 
+## Pending Approval (F0 Evaluation — Not Installed)
+
+Two packages are proposed for Phase F. The operator has **approved both for
+Phase F**, but neither is installed yet — installation is scheduled for F2/F3.
+No `package.json`, lockfile or `pnpm-workspace.yaml` entry has been added.
+
+### `sharp`
+
+| Field | Value |
+| :--- | :--- |
+| **Purpose** | Image validation and normalization for screenshots: decode limits, downscale to ≤ 1568 px, EXIF/metadata stripping, normalized preview output. |
+| **License** | Apache-2.0 |
+| **Why** | Decoding a user-supplied PNG/JPEG/WebP safely needs a real decoder with explicit pixel, dimension and memory caps and a processing timeout. A malformed or hostile image must be rejected without allocating unbounded memory, and metadata (GPS, EXIF, comments) must be stripped before the model or a preview ever sees the bytes. Node's built-ins have no image decoder; a hand-written decoder would be a large, security-sensitive surface. |
+| **Alternatives considered** | `canvas`/`node-canvas` (native Cairo toolchain, heavier install, no better limits), `jimp` (pure JS, slower, weaker format support), `imagemagick` CLI (external binary, shell coupling, inconsistent availability in the image), sharpening in the browser (untrusted client; the server must validate anyway). |
+| **Native binary / pnpm 12 `allowBuilds`** | `sharp` ships prebuilt `libvips` bindings as platform-specific optional dependencies (`@img/sharp-linux-x64`, `@img/sharp-linuxmusl-x64`, `@img/sharp-linux-arm64`, …). On Node 22 on Debian/Bookworm (`linux-x64` glibc) and on `node:22-alpine` (musl) the prebuilt packages resolve from optional dependencies and **no compile step is required** — so `allowBuilds` should not need a `sharp` entry. It must be verified at install time: if the resolved version falls back to a source build, `sharp` would need `allowBuilds: sharp: true` and a build toolchain in the image, which is a reason to reject that fallback rather than approve it. |
+| **Status** | **Approved by operator — not yet installed; scheduled for F2/F3 installation and sharp prebuilt optional-dependency verification.** |
+
+### `file-type`
+
+| Field | Value |
+| :--- | :--- |
+| **Purpose** | Magic-byte media identification, to catch a file whose extension or declared MIME type disagrees with its actual bytes and to reject binary disguised as text. |
+| **License** | MIT |
+| **Why** | An extension and a `Content-Type` header are attacker-controlled. Reading the first bytes and matching known signatures is the only reliable check that a `.md` really is text and a `.png` really is a PNG. The package is small, pure JS/ESM, and has no native binary. |
+| **Alternatives considered** | Hand-rolled signature table (small but needs maintenance for every format, and easy to get wrong); trusting the browser-declared MIME (unsafe); decoding every text file with `sharp` (images only). |
+| **Native binary / pnpm 12 `allowBuilds`** | None — no install or postinstall script, so **no `allowBuilds` entry is required**. |
+| **Status** | **Approved by operator — not yet installed; scheduled for F2/F3 installation and sharp prebuilt optional-dependency verification.** |
+
+### What F0 does *not* propose
+
+PDF, DOCX, XLSX and video processors remain deferred; no archive or folder
+handling is proposed. If `sharp` is declined, the image half of the MVP must be
+deferred rather than shipped with an unbounded decoder.
+
+---
+
 ## Removing a dependency
 
 Deleting a row here without deleting the package — or the reverse — is a review failure.

@@ -41,9 +41,14 @@ Every non-2xx response from Hono returns this exact JSON structure (validated by
 | `403` | `SANDBOX_VIOLATION` | Action blocked by VPS path-jail, read-only mode, or command denylist. |
 | `404` | `NOT_FOUND` | Requested workspace, session, or provider does not exist (or is soft-deleted). |
 | `409` | `CONFLICT` | Duplicate resource (e.g., workspace slug or provider name already exists). |
+| `413` | `PAYLOAD_TOO_LARGE` | Upload or request body exceeds the configured size limit (attachments, `docs/API.md` §3.5.1). |
 | `429` | `RATE_LIMITED` | Too many requests within the configured window. |
 | `500` | `INTERNAL_ERROR` | Unexpected server, git, or SQLite failure. |
 | `502` | `UPSTREAM_ERROR` | Upstream LLM API (Fireworks/Climin/Custom) or GitHub API failed. |
+
+`PAYLOAD_TOO_LARGE` is specified here so the attachment endpoints in §3.5.1 use
+the standard envelope; `packages/shared/src/errors.schema.ts` gains the code
+during F2, when those endpoints are implemented.
 
 ### 1.4 Pagination, Filtering, Sorting & Rate Limits
 * **Pagination (List Endpoints):** Cursor/offset via query parameters `?limit=20&offset=0` (default `limit=20`, max `limit=100`). List responses return:
@@ -68,6 +73,7 @@ Per specification, the following endpoints map to `PRD.md` features but **do not
 * **Flag 2 — Live Filesystem Reads (`/api/v1/workspaces/:id/diff`, `/api/v1/workspaces/:id/files`, `/api/v1/workspaces/:id/plan`):** Maps to PRD §2.3, §2.5, and §5 (Diff Viewer, VPS Files Drawer, `/next` mode). Reads directly from the VPS SSD (`/workspaces/<slug>`) via `git` and `fs` rather than a database table.
 * **Flag 3 — Tool approvals (`POST /api/v1/runs/:id/approvals`):** Pending decisions live only for the active run. Record the outcome in `tool_calls`.
 * **Flag 4 — System (`GET /api/v1/health`, `GET /api/v1/system`):** Both are non-DB endpoints. The first reports application liveness for Docker and the sidebar. The second reads VPS hostname and SSD usage for the top bar.
+* **Flag 5 — Attachment bytes (`/api/v1/attachments/:id/raw`, F0):** Metadata lives in the `attachments` table, but the bytes live on disk under `${DATA_DIR}/attachments/<session_id>/<attachment_id>/`. `GET …/raw` streams from disk after an ownership check and never exposes that path.
 
 ### Shared field conventions
 
@@ -543,6 +549,100 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
   * **Headers:** `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `x-vercel-ai-ui-message-stream: v1`
   * **Body:** Vercel AI SDK `UIMessage` stream chunks (text deltas, tool-call invocations for `list_files`/`read_file`/`write_file`/`search_code`/`run_command`/`git_diff`, tool results, approval requests (§3.6), and final usage/telemetry metadata).
 * **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`, `429 RATE_LIMITED`, `502 UPSTREAM_ERROR`.
+
+### 3.5.1 Chat attachments (F0)
+
+Four admin-only endpoints back the attachment MVP. Bytes are stored per session
+outside `/workspaces/<slug>`; the metadata row is `attachments`
+(`docs/DATABASE.md` §2.8).
+
+**MVP limits**
+
+| Limit | Default |
+| :--- | ---: |
+| Text / code file | 2 MB |
+| Image | 10 MB |
+| Files per message | 10 |
+| Combined upload per message | 25 MB |
+| Session storage | 100 MB |
+| Maximum processed image dimension | 1568 px |
+| Maximum images sent per turn | 3 |
+
+Caddy and the server enforce matching body limits; the proxy limit is the outer
+bound and every file is re-checked by the service.
+
+**Accepted types**
+
+| Kind | Extensions | MIME |
+| :--- | :--- | :--- |
+| Text | `.md`, `.txt`, `.log`, `.ts`, `.tsx`, `.js`, `.py`, `.css`, `.json`, `.yaml`, `.yml`, `.xml`, `.csv` | `text/*`, `application/json`, `application/xml`, `text/csv` |
+| Image | `.png`, `.jpg`, `.jpeg`, `.webp` | `image/png`, `image/jpeg`, `image/webp` |
+
+Anything else returns `400 VALIDATION_ERROR` with an explicit explanation. PDF,
+DOCX, XLSX, video, archives and folders are deferred.
+
+#### `POST /api/v1/sessions/:id/attachments`
+* **Purpose:** Upload one attachment to a session.
+* **Auth Required:** Yes (`admin`). The session must exist and belong to an active workspace.
+* **Request Headers:** `Content-Type: multipart/form-data`, `Cookie: mothership_session=<jwt>`, same-origin `Origin`/`Host`.
+* **Request Body:** `file` (the upload) and optional `kind` (`text` | `image`).
+* **Success Response (`201 Created`):**
+  ```json
+  {
+    "id": "att_01",
+    "session_id": "sess_init_01",
+    "original_name": "PLAN.md",
+    "media_type": "text/markdown",
+    "size_bytes": 4211,
+    "kind": "text",
+    "status": "ready",
+    "derived": { "truncated": false, "characters": 4211 },
+    "created_at": "2026-12-16T10:00:00.000Z"
+  }
+  ```
+  The response never contains an absolute path.
+* **Error Responses:** `400 VALIDATION_ERROR` (unsupported type, oversized, binary disguised as text, corrupt image), `401 UNAUTHORIZED`, `404 NOT_FOUND` (session missing or not owned), `409 CONFLICT` (quota exceeded — message, session or count), `413 PAYLOAD_TOO_LARGE`, `429 RATE_LIMITED`.
+
+#### `GET /api/v1/attachments/:id`
+* **Purpose:** Metadata and processing status.
+* **Auth Required:** Yes (`admin`); the attachment must belong to a session the admin owns.
+* **Success Response (`200 OK`):** the same object shape as the upload response.
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND` (missing **or** owned by another session — never distinguished).
+
+#### `GET /api/v1/attachments/:id/raw`
+* **Purpose:** Authorized raw or preview content for an image preview or a download.
+* **Auth Required:** Yes (`admin`) with the same ownership check.
+* **Success Response (`200 OK`):** the file bytes with `Content-Type` set to the validated media type, `X-Content-Type-Options: nosniff`, a strict `Content-Security-Policy: default-src 'none'; sandbox`, and `Content-Disposition: inline` for the normalized image preview or `attachment` with a sanitized filename for downloads. Nothing is served as executable active content on the app origin.
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`, `409 CONFLICT` (still `processing` or `failed`).
+
+#### `DELETE /api/v1/attachments/:id`
+* **Purpose:** Remove an attachment and its stored bytes.
+* **Auth Required:** Yes (`admin`) with the ownership check.
+* **Success Response (`200 OK`):** `{ "deleted": true, "id": "att_01" }`
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+
+**Rate limits:** uploads are a heavy operation (`10 / minute`, shared with clone
+and PR shipping); the other three follow the `120 / minute` default.
+
+**`POST /api/v1/chat` with attachments**
+
+* A user message may carry attachment references as
+  `{ "type": "data-attachment", "data": { "id": "att_01", "kind": "text", "media_type": "text/markdown", "original_name": "PLAN.md" } }`
+  alongside its text part. The server resolves each `id` **within the same
+  session and workspace**; an unknown, foreign or not-`ready` id fails with
+  `400 VALIDATION_ERROR`.
+* External URLs are never accepted, fetched or forwarded.
+* Text attachments are converted into bounded context. Images become SDK file
+  parts only when the selected model is vision-capable. F4 adds an optional
+  `supportsVision?: boolean` to `ModelCatalogEntry` in
+  `packages/shared/src/provider.schema.ts` — it is **not present today**, and
+  absent means vision disabled, so every model starts disabled until configured.
+  An unknown or custom model defaults to **vision disabled** and the response
+  explains that the image was not sent.
+* An attached `PLAN.md` is reference material only: it never replaces the
+  repository `PLAN.md`, never modifies the workspace and never triggers `/next`.
+* Attachment references are persisted in `messages.parts_json` with the rest of
+  the message parts, so cards survive a reload.
 
 ### 3.6 Elevated tool approvals
 
