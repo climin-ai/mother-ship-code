@@ -12,6 +12,7 @@ import {
   type ShipRecovery,
 } from '@/lib/ship-recovery';
 import { cn, diffCount } from '@/lib/utils';
+import { usePreferences } from '@/lib/preferences';
 import { useInspectorStore } from '@/store/inspector-store';
 import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/store/session-store';
@@ -50,8 +51,9 @@ export function DiffViewerCard() {
   const { activeWorkspace } = useWorkspaceStore();
   const { activeSession } = useSessionStore();
   const { diff, diffLoading, refreshDiff } = useInspectorStore();
+  const preferences = usePreferences();
 
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(() => preferences.expandDiffViewer);
   const [branch, setBranch] = useState('');
   const [commitMessage, setCommitMessage] = useState('');
   const [prTitle, setPrTitle] = useState('');
@@ -109,6 +111,10 @@ export function DiffViewerCard() {
     shippedSnapshotRef.current = null;
     setShipped(null);
   }, [diff?.snapshot_id]);
+
+  useEffect(() => {
+    setExpanded(preferences.expandDiffViewer);
+  }, [preferences.expandDiffViewer]);
 
   const lines = useMemo(() => (diff?.diff ?? '').split('\n'), [diff?.diff]);
 
@@ -302,9 +308,21 @@ export function DiffViewerCard() {
           ) : null}
 
           {lines.length > 0 && diff?.diff ? (
-            <pre className="max-h-72 overflow-auto border-t border-line bg-canvas py-1 font-mono text-code">
+            <pre
+              className={cn(
+                'max-h-72 overflow-auto border-t border-line bg-canvas py-1 font-mono text-code',
+                preferences.wrapCodeBlocks && 'whitespace-pre-wrap break-all',
+              )}
+            >
               {lines.map((line, index) => (
-                <div key={index} className={cn('px-3', LINE_CLASS[classify(line)])}>
+                <div
+                  key={index}
+                  className={cn(
+                    'px-3',
+                    LINE_CLASS[classify(line)],
+                    preferences.wrapCodeBlocks && 'whitespace-pre-wrap break-all',
+                  )}
+                >
                   {line.length > 0 ? line : '\u00A0'}
                 </div>
               ))}

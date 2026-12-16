@@ -40,6 +40,13 @@ only and the measurement is recorded in §2.7.
 * **Semantic colour carries meaning only:** green for a passing check, amber for a file edit, red for a failure. Never decoration.
 * **Icons take a text role** (`--muted-foreground` or `--text-muted`), never the accent, unless the colour carries meaning: a diff line, a passing check, a failed command. An amber pencil next to every file edit is decoration; an amber `M` in a changed-file list is information.
 
+**G5 IDE surfaces:** syntax tinting and the status bar reuse the approved
+semantic tokens only — keywords `text-royal-text`, strings `text-emerald-text`,
+numbers `text-amber-text`, comments `text-ink-secondary`, plain code `text-ink`;
+live/healthy status `text-emerald-text`, shell warning `text-amber-text`, error
+`text-crimson-text`, and neutral chrome `text-ink-secondary`. No new HEX,
+opacity modifier, blur or translucency is introduced.
+
 ### 2.2 Dark Mode (default)
 
 PRD §5 values for the matte charcoal foundation and both brand accents.
@@ -306,10 +313,11 @@ Default uses the component surface. Hover uses `--muted` on interactive children
 * Modal: `bg-card border --border rounded-xl` with a bordered header, scrollable body and a `--sidebar` footer.
 * Popover: `bg-card border --border rounded-lg`.
 * Escape closes, focus is trapped inside, and focus returns to the control that opened it. Confirm buttons are disabled while loading.
+* **Full-pane Settings & About (G5):** replaces the small Settings popup with a viewport-covering workspace (`fixed inset-0 h-dvh bg-canvas overflow-hidden`), a `48px` sidebar header with `← Back to app`, a left rail (`w-56`, `bg-sidebar`, search + categories) on desktop, a search + section picker below `sm`, and a scrollable content pane. Escape closes it (unless a nested confirm dialog is open), focus is trapped inside and returns to the trigger. The Appearance section keeps the E4 radio-group contract (Dark / Light / System, roving tab stop, immediate theme switch) with neutral tokens only.
 
 ### 5.5 Top Workspace Bar
 * Container: `h-[44px] bg-sidebar border-b border-border px-2.5`
-* Tab states: default `text-muted-foreground`; hover `bg-card text-foreground`; active `bg-background font-medium` with a `2px --primary` bottom bar; focus ring per §7.
+* Tab states: default `text-muted-foreground`; hover `bg-card text-foreground`; active `bg-background font-medium` with a `2px --primary` top accent bar (`border-t-2 border-cherry`, `rounded-b-md`); focus ring per §7.
 * The `tok/s` readout is plain mono text in the success colour, shown only while a run streams.
 
 ### 5.6 Status indicators
@@ -375,6 +383,21 @@ no new colour, and logical properties throughout (`ps-*`/`pe-*`, `ms-*`/`me-*`,
 * `error` / `warning` use `role="alert"`; `success` / `info` use `role="status"`.
 * Error: `--error-bg` fill with `--error-border` border and `--error-text` text. Success uses the success family.
 
+### 5.9 IDE Status Bar (G5)
+* A `28px` (`h-7`) footer bar (`border-t border-line bg-sidebar px-2.5 font-mono text-micro text-ink-secondary`) pinned below the canvas; hidden when Settings → Preferences disables **Show bottom IDE status bar**.
+* Left: `● session streaming` (`text-emerald-text`) or `● ready` (`text-ink-secondary`), `workspace@branch` (truncated), and a `N changed` quiet button that opens the VPS Files drawer.
+* Right: `Shell disabled` (`text-amber-text`) when D2.1 disables execution, the active permission label, `tok/s`, `API OK`/`API DOWN` (`text-emerald-text`/`text-crimson-text`), and a quiet `Settings / About` trigger.
+* All controls are real buttons with the §7 focus ring; status is text plus a `6px` dot, never a filled chip.
+
+### 5.10 Code Blocks & File Preview (G5)
+* **Fenced code blocks:** bordered `bg-canvas` container with a language pill (`border-line bg-elevated text-ink-secondary`), `Copy` / `Copied ✓` button (`aria-label="Copy code"`), line numbers (`select-none`, `aria-hidden`, `text-ink-secondary`), and syntax tinting via the approved tokens above. No `dangerouslySetInnerHTML`.
+* **Wrap preference:** when **Wrap code blocks** is on, code and diff lines use `whitespace-pre-wrap break-words`/`break-all` inside the scroll container; otherwise wide code scrolls horizontally inside its own `overflow-x-auto` box so the page never widens.
+* **VPS Files drawer preview:** collapsible directory/file tree (`<details>/<summary>`, caret rotates, `data-file-tree`), click a file to fetch `GET /api/v1/workspaces/:id/file?path=...`; read-only line-numbered preview with `Copy` and `Insert @path in prompt`, a loading spinner, crimson `role="alert"` errors, and a `text-amber-text` note when truncated at 500 lines / 50 KB.
+
+### 5.11 Preferences & Repository Removal (G5)
+* **Preferences** (`localStorage` key `mothership.preferences`, guarded like `theme.ts`) control real UI: timeline width (`Comfortable` `max-w-[896px]` / `Wide` `max-w-[1120px]`), wrap code blocks, collapse long assistant messages (with `Show full message` / `Show less`), expand diff viewer automatically, show bottom IDE status bar, show Welcome Tour on startup, default composer mode (`Build`/`Plan`/`Ask`) and default reasoning effort.
+* **Remove repository:** confirmation dialog (`max-w-md`) naming the repo, explaining sessions/history are soft-deleted, an optional checkbox **Also delete repository files from /workspaces**, `Cancel` and crimson `Remove Repo` buttons; errors use `role="alert"` and a crimson toast. Available from WorkspaceDetails and Settings → Projects.
+
 ---
 
 ## 6. Page Layouts
@@ -390,16 +413,20 @@ Full-viewport base canvas, centered `380px` card (`--card`, hairline border, `ro
 Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 1. **Top Horizontal Workspace Tab Bar (`44px`):** Sidebar toggle, brand mark, VPS SSD indicator from `GET /api/v1/system`, horizontally scrollable repo tabs with close (`×`), `+ Clone Repo` trigger, and a `tok/s` readout shown only while streaming.
 2. **Left Collapsible Sidebar (`240px`):** `Home`, live `Search sessions...`, `Automations` with a quiet `/next` label, `New session` button, a `VPS Projects` accordion with nested chat sessions, and a footer with the `/workspaces` mount path plus a `Docker OK` status dot.
-3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed at `max-w-[896px] mx-auto` streaming trace pills, collapsible Shell cards, `Edit File` badges, summaries, and collapsible `Changed files` diff cards with a **Commit & Open PR** button.
+3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed centred at `max-w-[896px]` (**Comfortable**) or `max-w-[1120px]` (**Wide**), streaming trace pills, collapsible Shell cards, `Edit File` badges, summaries, long assistant messages collapsed with `Show full message` when the preference is on, and collapsible `Changed files` diff cards (auto-expanded per preference) with a **Commit & Open PR** button. WorkspaceDetails adds **Remove Repo** with the purge confirmation.
 4. **On-Demand Slide-Over Right Drawers:**
    * **Context & Telemetry Inspector (`360px`):** metric grid, raw message log, `Export JSON`, and **Compact** action (spinner while summarizing into a continuation session).
-   * **VPS Files & `PLAN.md` Drawer (`340px`):** changed-files list and the `/next` slice queue trigger.
-5. **Floating Bottom Composer (`max-w-[896px] mx-auto`):** removable context chips, an auto-growing textarea supporting keyboard-navigable `@file` mention and `/` command popovers (`bg-popover border-border` above the composer), `#` skills and an honest `! shell (disabled)` hint when D2.1 disables shell execution, plus a bottom toolbar where only the **VPS SSD Permission** pill is bordered.
+   * **VPS Files & `PLAN.md` Drawer (`340px`):** collapsible workspace file tree (5 levels) with read-only line-numbered preview, `Copy`, `Insert @path in prompt`, changed-files list, attachments, and the `/next` slice queue trigger.
+5. **Floating Bottom Composer (`max-w-[896px]` / `max-w-[1120px] mx-auto`):** removable context chips, an auto-growing textarea supporting keyboard-navigable `@file` mention and `/` command popovers (`bg-popover border-border` above the composer), `#` skills and an honest `! shell (disabled)` hint when D2.1 disables shell execution, plus a bottom toolbar where only the **VPS SSD Permission** pill is bordered.
+6. **Bottom IDE Status Bar (`28px`, toggleable):** live/ready dot, `workspace@branch`, changed-files shortcut, shell/permission badges, `tok/s`, API health and `Settings / About`.
+7. **Full-Pane Settings & About (overlay workspace):** replaces the Settings popup; sections Preferences, Appearance, Shortcuts, Providers (connected keys + popular `+ Connect` presets), Models (live browser with Search/All/Free/Paid/Refresh/badges/default), Projects (search, PLAN badge, PAT add/rotate, `+ Clone Repo`, remove), Server & Security and About (`MothershipMark`, Version 1.0.0, stack, Buildathon credit, domain/GitHub/Docs links, Replay Welcome Tour).
 
 ### 6.3 Modals
 * **Welcome & Feature Tour (`max-w-lg`):** five-card first-login tour with Previous/Next, `1 / 5` step indicator, Skip, and Get Started / Clone Your First Repo; reopenable from Settings → Product Tour and WorkspaceDetails.
 * **Provider & Model Selector (`max-w-2xl`):** search bar filtering grouped providers, with a `208px` right column for Reasoning Effort and model capabilities, an `All` / `Free` / `Paid` segmented filter with counts under search, a **Refresh** action with spinner on configured providers, a subtle `Vision` badge plus `Free`/`Paid` pricing badges on models, and a collapsible **+ Add Provider** form (name, base URL, default model, optional encrypted API key, default toggle). Unconfigured providers collapse to their clickable header and `Add an API key below to load models` note — no placeholder models are shown before a key is saved.
 * **Clone GitHub Repo Modal (`max-w-md`):** repository URL, optional encrypted PAT, `Cancel` and `Clone to /workspaces`.
+* **Remove Repository Dialog (`max-w-md`):** names the repository, explains soft-deletion of sessions/history, checkbox **Also delete repository files from /workspaces**, `Cancel` and crimson `Remove Repo` with loading state; errors show `role="alert"`.
+* **Full-Pane Settings & About:** see §5.4 — viewport-covering workspace with `← Back to app`, searchable left rail, responsive mobile section picker, and Escape/focus return.
 
 ---
 

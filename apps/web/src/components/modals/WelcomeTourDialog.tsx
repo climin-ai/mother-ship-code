@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { ArrowLeft, ArrowRight } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { dismissWelcomeTour } from '@/lib/welcome-tour';
+import { setPreferences } from '@/lib/preferences';
 
 /**
  * G1 — first-login Welcome & Feature Tour.
@@ -59,11 +60,13 @@ export function WelcomeTourDialog({
 
   function closeAndDismiss(): void {
     dismissWelcomeTour();
+    setPreferences({ showWelcomeTour: false });
     onOpenChange(false);
   }
 
   function handleFinish(): void {
     dismissWelcomeTour();
+    setPreferences({ showWelcomeTour: false });
     onOpenChange(false);
     onFinish?.();
   }
@@ -93,7 +96,10 @@ export function WelcomeTourDialog({
   }, [open]);
 
   function handleOpenChange(next: boolean): void {
-    if (!next) dismissWelcomeTour();
+    if (!next) {
+      dismissWelcomeTour();
+      setPreferences({ showWelcomeTour: false });
+    }
     onOpenChange(next);
   }
 

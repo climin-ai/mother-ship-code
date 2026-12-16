@@ -114,7 +114,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
                 aria-current={isActive ? 'page' : undefined}
                 title={workspace.repo_url}
                 className={cn(
-                  'flex items-center gap-1.5 rounded-t-md border-b-2 px-2.5 text-ui transition-colors duration-150',
+                  'flex items-center gap-1.5 rounded-b-md border-t-2 px-2.5 text-ui transition-colors duration-150',
                   isActive
                     ? 'border-cherry bg-canvas font-medium text-ink'
                     : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',

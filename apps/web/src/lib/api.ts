@@ -151,6 +151,14 @@ export interface SessionDetail {
   attachments: AttachmentMetadata[];
 }
 
+export interface WorkspaceFilePreview {
+  workspace_id: string;
+  path: string;
+  content: string;
+  total_lines: number;
+  truncated: boolean;
+}
+
 export interface DiffFileEntry {
   path: string;
   status: string;
@@ -266,6 +274,10 @@ export const api = {
         `/workspaces/${encodeURIComponent(id)}${purgeFiles ? '?purge_files=true' : ''}`,
       ),
     diff: (id: string) => get<DiffPreview>(`/workspaces/${encodeURIComponent(id)}/diff`),
+    file: (id: string, path: string) =>
+      get<WorkspaceFilePreview>(
+        `/workspaces/${encodeURIComponent(id)}/file?path=${encodeURIComponent(path)}`,
+      ),
     files: (id: string, query: { path?: string; max_depth?: number } = {}) => {
       const params = new URLSearchParams();
       if (query.path) params.set('path', query.path);

@@ -309,6 +309,23 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
   ```
 * **Error Responses:** `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`.
 
+#### `GET /api/v1/workspaces/:id/file` *(Flagged: Reads a file from VPS SSD directly)*
+* **Purpose:** Read-only preview of one regular file inside the workspace for the IDE file viewer. Enforces the same canonical path jail and protected-path rules as the `read_file` tool: `..` traversal, `.git/`, `.env` (while `.env.example`/`.env.sample` remain allowed), symlink escapes and NUL-binary files are refused. Directories and symbolic links are refused. The preview is capped at the first limit reached: 500 lines or 50 KB (matching `read_file`).
+* **Auth Required:** Yes (`admin`).
+* **Request Headers:** `Cookie: mothership_session=<jwt>`.
+* **Query Params:** `path=<relative-path>` (required; blank/missing is `400 VALIDATION_ERROR`).
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "workspace_id": "ws_mothership",
+    "path": "README.md",
+    "content": "# Mothership Code\n...",
+    "total_lines": 120,
+    "truncated": false
+  }
+  ```
+* **Error Responses:** `400 VALIDATION_ERROR` (missing/blank `path`, directory, symlink, binary/NUL file), `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION` (`..`, `.git/`, `.env`, symlink escape), `404 NOT_FOUND` (missing workspace/checkout or missing file).
+
 #### `GET /api/v1/workspaces/:id/plan` *(Flagged: Reads `PLAN.md` from VPS SSD)*
 * **Purpose:** Parse `PLAN.md` checkboxes and return the next unchecked slice for `/next` mode.
 * **Auth Required:** Yes (`admin`)

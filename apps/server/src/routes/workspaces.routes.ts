@@ -34,7 +34,7 @@ import {
   workspaceCheckoutExists,
 } from '../services/git.service.js';
 import { getDiff, shipPullRequest } from '../services/diff.service.js';
-import { listWorkspaceFiles } from '../services/files.service.js';
+import { listWorkspaceFiles, readWorkspaceFile } from '../services/files.service.js';
 import { readPlan } from '../services/plan.service.js';
 import { heavyOperationRateLimit } from '../middleware/rate-limit.js';
 
@@ -357,6 +357,26 @@ export function createWorkspaceRoutes(): Hono {
         ...(maxDepth !== undefined && Number.isFinite(maxDepth) ? { maxDepth } : {}),
       }),
     );
+  });
+
+  workspaces.get('/:id/file', async (c) => {
+    const id = c.req.param('id');
+    const existing = findWorkspaceById(id);
+
+    if (!existing) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found');
+    }
+
+    if (!workspaceCheckoutExists(existing.local_path)) {
+      throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
+    }
+
+    const requestedPath = c.req.query('path');
+    if (!requestedPath || requestedPath.trim().length === 0) {
+      throw new ApiError('VALIDATION_ERROR', 'path query parameter is required');
+    }
+
+    return c.json(await readWorkspaceFile(id, existing.local_path, requestedPath));
   });
 
   workspaces.get('/:id/plan', (c) => {

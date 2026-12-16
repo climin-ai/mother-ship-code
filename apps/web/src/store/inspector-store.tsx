@@ -114,7 +114,7 @@ export function InspectorProvider({
     setFilesLoading(true);
 
     try {
-      const result = await api.workspaces.files(workspaceId, { max_depth: 3 });
+      const result = await api.workspaces.files(workspaceId, { max_depth: 5 });
       setFiles(result.files);
     } catch (caught) {
       handleFailure(caught);

@@ -57,11 +57,15 @@ describe('E4 Settings → Appearance contract', () => {
     expect(settings).toContain('if (settingsOpen) setPreference(getThemePreference())');
   });
 
-  it('is viewport-bounded, scrollable and returns focus to its trigger', () => {
-    expect(settings).toContain('max-h-[90dvh]');
-    expect(settings).toContain('w-[calc(100%-2rem)]');
+  it('is a full-pane Settings workspace that returns focus to its trigger', () => {
+    expect(settings).toContain('fixed inset-0');
+    expect(settings).toContain('h-dvh');
+    expect(settings).toContain('overflow-hidden');
     expect(settings).toContain('overflow-y-auto');
+    expect(settings).toContain('← Back to app');
     expect(settings).toContain('settingsTrigger?.focus()');
+    expect(settings).toContain("event.key === 'Escape'");
+    expect(settings).toContain("window.addEventListener('keydown', onKeyDown)");
     // The trigger stores the element so focus can return to it.
     expect(sidebar).toContain('openSettings(trigger)');
   });

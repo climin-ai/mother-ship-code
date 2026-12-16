@@ -101,7 +101,7 @@ describe('MarkdownText rendering', () => {
     expect(html).toContain('bg-canvas');
     expect(html).toContain('border-line');
     expect(html).toContain('font-mono');
-    expect(html).toContain('const x = 1 &lt; 2;');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('const x = 1 &lt; 2;');
     expect(html).toContain('<ul');
     expect(html).toContain('<hr');
     expect(html).toContain('<table');

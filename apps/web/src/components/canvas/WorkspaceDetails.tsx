@@ -6,6 +6,7 @@ import { formatShippedPrDate, safePullRequestUrl } from '@/lib/shipped-prs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { RemoveWorkspaceDialog } from '@/components/modals/RemoveWorkspaceDialog';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
@@ -28,6 +29,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
   const [prs, setPrs] = useState<WorkspacePullRequest[]>([]);
   const [prsLoading, setPrsLoading] = useState(false);
   const [prsError, setPrsError] = useState<string | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
 
   const activeWorkspaceId = activeWorkspace?.id ?? null;
 
@@ -141,13 +143,22 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
           <p className="mt-2 break-all font-mono text-code text-ink-secondary">
             {activeWorkspace.local_path}
           </p>
-          {onOpenTour ? (
-            <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {onOpenTour ? (
               <Button type="button" variant="outline" size="sm" onClick={onOpenTour}>
                 Product Tour
               </Button>
-            </div>
-          ) : null}
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setRemoveOpen(true)}
+              className="border-crimson-border text-crimson-text hover:bg-crimson-bg"
+            >
+              Remove Repo
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -312,6 +323,12 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
           )}
         </CardContent>
       </Card>
+
+      <RemoveWorkspaceDialog
+        workspace={activeWorkspace}
+        open={removeOpen}
+        onOpenChange={setRemoveOpen}
+      />
     </section>
   );
 }

@@ -11,6 +11,7 @@ import {
 import type { ProviderDto, ReasoningEffort, SessionDto } from '@mothership/shared';
 import { ApiClientError, api } from '@/lib/api';
 import { persistModelSelection } from '@/lib/model-selection';
+import { getPreferences } from '@/lib/preferences';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 /**
@@ -35,6 +36,9 @@ interface SessionStoreValue {
   providerModalTrigger: HTMLElement | null;
   /** Live throughput from the latest completed run, read back from SQLite. */
   tokensPerSecond: number;
+  /** G5: live streaming state for the bottom IDE status bar. */
+  streaming: boolean;
+  setStreaming: (value: boolean) => void;
   /** Prompt handed over by a drawer (the /next button) for the composer to send. */
   queuedPrompt: string | null;
   setQueuedPrompt: (prompt: string | null) => void;
@@ -95,6 +99,7 @@ export function SessionProvider({
     setProviderModalOpen(true);
   }, []);
   const [tokensPerSecond, setTokensPerSecond] = useState(0);
+  const [streaming, setStreaming] = useState(false);
   const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
 
   const handleFailure = useCallback(
@@ -152,6 +157,14 @@ export function SessionProvider({
 
   useEffect(() => {
     void refreshSessions();
+  }, [refreshSessions]);
+
+  useEffect(() => {
+    const onWorkspaceRemoved = (): void => {
+      void refreshSessions();
+    };
+    window.addEventListener('mothership:workspace-removed', onWorkspaceRemoved);
+    return () => window.removeEventListener('mothership:workspace-removed', onWorkspaceRemoved);
   }, [refreshSessions]);
 
   // Switching workspace tabs should land on a session that belongs to it.
@@ -265,11 +278,13 @@ export function SessionProvider({
     if (!workspaceId || !selectedProviderId) return null;
 
     try {
+      const preferences = getPreferences();
       const created = await api.sessions.create({
         workspace_id: workspaceId,
         provider_id: selectedProviderId,
         ...(selectedModelId ? { model_id: selectedModelId } : {}),
-        reasoning_effort: reasoningEffort,
+        mode: preferences.defaultComposerMode,
+        reasoning_effort: preferences.defaultReasoningEffort,
       });
 
       setSessions((current) => [created, ...current]);
@@ -353,6 +368,8 @@ export function SessionProvider({
       providerModalTrigger,
       openProviderModal,
       tokensPerSecond,
+      streaming,
+      setStreaming,
       queuedPrompt,
       setQueuedPrompt,
       setSessionQuery,
@@ -384,6 +401,8 @@ export function SessionProvider({
       providerModalTrigger,
       openProviderModal,
       tokensPerSecond,
+      streaming,
+      setStreaming,
       queuedPrompt,
       selectModel,
       persistSelection,

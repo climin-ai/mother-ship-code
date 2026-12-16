@@ -145,13 +145,14 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(page).toContain('isWelcomeTourDismissed()');
     expect(page).toContain('WelcomeTourDialog');
     expect(page).toContain('open={tourOpen}');
-    expect(page).toContain('<SettingsDialog onOpenTour={() => setTourOpen(true)} />');
+    expect(page).toContain('<SettingsDialog');
+    expect(page).toContain('onOpenTour={() => setTourOpen(true)}');
     expect(page).toContain('<WorkspaceDetails onOpenTour={() => setTourOpen(true)} />');
 
     const settings = source('components/settings/SettingsDialog.tsx');
     expect(settings).toContain('Product Tour');
     expect(settings).toContain('onOpenTour');
-    expect(settings).toContain('handleOpenChange(false);');
+    expect(settings).toContain('closeSettings();');
 
     const details = source('components/canvas/WorkspaceDetails.tsx');
     expect(details).toContain('Product Tour');

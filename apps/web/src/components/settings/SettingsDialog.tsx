@@ -1,55 +1,292 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Check } from '@phosphor-icons/react';
-import { cn } from '@/lib/utils';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Check, CircleNotch, Key, MagnifyingGlass, Plus, Trash } from '@phosphor-icons/react';
+import {
+  REASONING_EFFORTS,
+  REASONING_EFFORT_LABELS,
+  SESSION_MODE_LABELS,
+  type ProviderModelOption,
+  type ReasoningEffort,
+} from '@mothership/shared';
+import { ApiClientError, api } from '@/lib/api';
+import { cn, formatBytes } from '@/lib/utils';
 import {
   getThemePreference,
   setThemePreference,
   THEME_PREFERENCES,
   type ThemePreference,
 } from '@/lib/theme';
+import { setPreferences, usePreferences } from '@/lib/preferences';
+import {
+  countModelsByPricing,
+  emptyModelsMessage,
+  fallbackModelOptions,
+  filterModels,
+  type PricingFilter,
+} from '@/lib/model-filters';
+import { buildProviderCreateInput } from '@/lib/provider-form';
+import { resetWelcomeTour } from '@/lib/welcome-tour';
+import { MothershipMark } from '@/components/brand/MothershipMark';
+import { RemoveWorkspaceDialog } from '@/components/modals/RemoveWorkspaceDialog';
+import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 /**
- * E4 — Settings → Appearance (DESIGN.md §2.6).
+ * G5 — full-pane Settings workspace (OpenCode-inspired).
  *
- * Three appearances, one radio group. The selection is the source of truth in
- * `theme.ts`: choosing an option calls `setThemePreference`, which persists the
- * preference, applies the theme immediately and moves the OS listener. The
- * component mirrors that state rather than owning it, so a preference changed
- * anywhere else is reflected here the next time the dialog opens.
- *
- * Keyboard: a roving tab stop with Arrow keys / Home / End, per the ARIA radio
- * group pattern. Focus stays visible through the global 2px `--ring` outline.
+ * Replaces the small appearance popup with a responsive left rail + content
+ * pane: Preferences, Appearance, Shortcuts, Providers, Models, Projects,
+ * Server & Security and About. The Appearance radio group preserves the E4
+ * WCAG-verified ARIA/keyboard contract verbatim.
  */
+type SettingsSection =
+  | 'preferences'
+  | 'appearance'
+  | 'shortcuts'
+  | 'providers'
+  | 'models'
+  | 'projects'
+  | 'server'
+  | 'about';
+
+const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
+  { id: 'preferences', label: 'Preferences' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'shortcuts', label: 'Shortcuts' },
+  { id: 'providers', label: 'Providers' },
+  { id: 'models', label: 'Models' },
+  { id: 'projects', label: 'Projects' },
+  { id: 'server', label: 'Server & Security' },
+  { id: 'about', label: 'About' },
+];
+
 const OPTIONS: Array<{ value: ThemePreference; label: string; description: string }> = [
   { value: 'dark', label: 'Dark', description: 'Default dark workspace' },
   { value: 'light', label: 'Light', description: 'Light workspace' },
   { value: 'system', label: 'System', description: 'Follow operating system' },
 ];
 
-export function SettingsDialog({ onOpenTour }: { onOpenTour?: () => void }) {
-  const { settingsOpen, setSettingsOpen, settingsTrigger } = useWorkspaceStore();
-  const [preference, setPreference] = useState<ThemePreference>(() => getThemePreference());
+const POPULAR_PROVIDERS = [
+  {
+    name: 'Fireworks Nexus',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    defaultModel: 'auto',
+  },
+  {
+    name: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openai/gpt-4o-mini',
+  },
+  { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
+  {
+    name: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'llama-3.3-70b-versatile',
+  },
+  {
+    name: 'Together AI',
+    baseUrl: 'https://api.together.xyz/v1',
+    defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+  },
+  {
+    name: 'Climin AI Gateway',
+    baseUrl: 'https://api.climin.ai/v1',
+    defaultModel: 'climin/auto-fast',
+  },
+  {
+    name: 'Custom OpenAI API',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o',
+  },
+];
 
+const SHORTCUTS: Array<{ keys: string; action: string }> = [
+  { keys: 'Enter', action: 'Send the prompt' },
+  { keys: 'Shift + Enter', action: 'Insert a newline in the composer' },
+  { keys: '@', action: 'Open the workspace file mention menu' },
+  { keys: '/', action: 'Open the slash command menu' },
+  { keys: 'ArrowUp / ArrowDown', action: 'Move through menus and lists' },
+  { keys: 'ArrowLeft / ArrowRight', action: 'Move through tour cards and appearance options' },
+  { keys: 'Esc', action: 'Close menus, drawers, dialogs and Settings' },
+  { keys: 'Ctrl / Cmd + K', action: 'Focus session search' },
+];
+
+const fieldClass =
+  'min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar';
+
+const buttonClass =
+  'flex items-center justify-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary';
+
+const primaryButtonClass =
+  'flex items-center justify-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary';
+
+export function SettingsDialog({
+  onOpenTour,
+  onSignOut,
+  domain = 'localhost',
+}: {
+  onOpenTour?: () => void;
+  onSignOut?: () => void;
+  domain?: string;
+}) {
+  const {
+    settingsOpen,
+    setSettingsOpen,
+    settingsTrigger,
+    workspaces,
+    system,
+    healthy,
+    refresh,
+    openCloneModal,
+  } = useWorkspaceStore();
+  const { providers, refreshProviders } = useSessionStore();
+  const preferences = usePreferences();
+
+  const [activeSection, setActiveSection] = useState<SettingsSection>('preferences');
+  const [sectionQuery, setSectionQuery] = useState('');
+  const [preference, setPreference] = useState<ThemePreference>(() => getThemePreference());
   const labelId = useId();
   const descriptionId = useId();
+  const searchId = useId();
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  // Opening the dialog re-reads the preference so it can never show stale state.
+  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
+  const [savingProviderId, setSavingProviderId] = useState<string | null>(null);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const [providerNotice, setProviderNotice] = useState<string | null>(null);
+  const [confirmRemoveProviderId, setConfirmRemoveProviderId] = useState<string | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [connectName, setConnectName] = useState('');
+  const [connectBaseUrl, setConnectBaseUrl] = useState('');
+  const [connectDefaultModel, setConnectDefaultModel] = useState('');
+  const [connectApiKey, setConnectApiKey] = useState('');
+  const [connectIsDefault, setConnectIsDefault] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+
+  const [settingsModels, setSettingsModels] = useState<Record<string, ProviderModelOption[]>>({});
+  const [settingsModelMeta, setSettingsModelMeta] = useState<
+    Record<string, { source: string; warning?: string }>
+  >({});
+  const [settingsModelLoading, setSettingsModelLoading] = useState<Record<string, boolean>>({});
+  const [modelQuery, setModelQuery] = useState('');
+  const [modelPricingFilter, setModelPricingFilter] = useState<PricingFilter>('all');
+  const [modelError, setModelError] = useState<string | null>(null);
+  const modelSeqRef = useRef<Map<string, number>>(new Map());
+
+  const [projectQuery, setProjectQuery] = useState('');
+  const [projectPats, setProjectPats] = useState<Record<string, string>>({});
+  const [projectPatSavingId, setProjectPatSavingId] = useState<string | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<(typeof workspaces)[number] | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
+
+  const filteredSections = useMemo(() => {
+    const needle = sectionQuery.trim().toLowerCase();
+    if (needle.length === 0) return SECTIONS;
+    return SECTIONS.filter((section) => section.label.toLowerCase().includes(needle));
+  }, [sectionQuery]);
+
+  const loadProviderModels = useCallback(async (providerId: string): Promise<void> => {
+    const sequence = (modelSeqRef.current.get(providerId) ?? 0) + 1;
+    modelSeqRef.current.set(providerId, sequence);
+    setSettingsModelLoading((current) => ({ ...current, [providerId]: true }));
+    try {
+      const response = await api.providers.models(providerId);
+      if (modelSeqRef.current.get(providerId) !== sequence) return;
+      setSettingsModels((current) => ({ ...current, [providerId]: response.data }));
+      setSettingsModelMeta((current) => ({
+        ...current,
+        [providerId]: {
+          source: response.source,
+          ...(response.warning ? { warning: response.warning } : {}),
+        },
+      }));
+    } catch (caught) {
+      if (modelSeqRef.current.get(providerId) !== sequence) return;
+      setSettingsModelMeta((current) => ({
+        ...current,
+        [providerId]: {
+          source: 'fallback',
+          warning:
+            caught instanceof ApiClientError
+              ? caught.message
+              : 'Could not load live models from provider; showing saved defaults.',
+        },
+      }));
+    } finally {
+      if (modelSeqRef.current.get(providerId) === sequence) {
+        setSettingsModelLoading((current) => ({ ...current, [providerId]: false }));
+      }
+    }
+  }, []);
+
+  // Opening settings re-reads the preference so it can never show stale state.
   useEffect(() => {
     if (settingsOpen) setPreference(getThemePreference());
   }, [settingsOpen]);
 
-  function handleOpenChange(open: boolean): void {
-    if (!open) settingsTrigger?.focus();
-    setSettingsOpen(open);
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    // Move focus into the full-pane Settings workspace when it opens.
+    panelRef.current?.focus();
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        if (removeOpen) return;
+        event.preventDefault();
+        closeSettings();
+        return;
+      }
+      if (event.key !== 'Tab' || !panelRef.current) return;
+      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0] as HTMLElement;
+      const last = focusable[focusable.length - 1] as HTMLElement;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [settingsOpen, removeOpen]);
+
+  const connectedProviderKey = providers
+    .filter((provider) => provider.has_api_key)
+    .map((provider) => provider.id)
+    .join(',');
+
+  useEffect(() => {
+    if (!settingsOpen || activeSection !== 'models') return;
+    const connected = providers.filter((provider) => provider.has_api_key);
+    setSettingsModels((current) => {
+      const next = { ...current };
+      for (const provider of connected) {
+        if (!next[provider.id]) next[provider.id] = fallbackModelOptions(provider);
+      }
+      return next;
+    });
+    for (const provider of connected) void loadProviderModels(provider.id);
+  }, [settingsOpen, activeSection, connectedProviderKey, loadProviderModels]);
+
+  function closeSettings(): void {
+    setSettingsOpen(false);
+    settingsTrigger?.focus();
   }
 
   function choose(next: ThemePreference, focus = false): void {
     setThemePreference(next);
     setPreference(getThemePreference());
-
     if (focus) {
       const index = THEME_PREFERENCES.indexOf(next);
       optionRefs.current[index]?.focus();
@@ -59,101 +296,1131 @@ export function SettingsDialog({ onOpenTour }: { onOpenTour?: () => void }) {
   const onOptionKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number): void => {
     const count = OPTIONS.length;
     let next: number | null = null;
-
     if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (index + 1) % count;
     else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft')
       next = (index - 1 + count) % count;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = count - 1;
-
     if (next === null) return;
-
     event.preventDefault();
     const option = OPTIONS[next];
-    if (!option) return;
-
-    choose(option.value, true);
+    if (option) choose(option.value, true);
   };
 
+  function startConnect(preset: (typeof POPULAR_PROVIDERS)[number]): void {
+    setConnectOpen(true);
+    setConnectName(preset.name);
+    setConnectBaseUrl(preset.baseUrl);
+    setConnectDefaultModel(preset.defaultModel);
+    setConnectApiKey('');
+    setConnectIsDefault(false);
+    setConnectError(null);
+    setProviderError(null);
+  }
+
+  async function handleConnectSubmit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (connecting) return;
+    const built = buildProviderCreateInput({
+      name: connectName,
+      baseUrl: connectBaseUrl,
+      defaultModel: connectDefaultModel,
+      apiKey: connectApiKey,
+      isDefault: connectIsDefault,
+    });
+    if (!built.input) {
+      setConnectError(built.error);
+      return;
+    }
+    setConnecting(true);
+    setConnectError(null);
+    try {
+      await api.providers.create(built.input);
+      await refreshProviders();
+      setConnectOpen(false);
+      setConnectApiKey('');
+      setProviderNotice(`${connectName.trim()} connected.`);
+    } catch (caught) {
+      setConnectError(
+        caught instanceof ApiClientError ? caught.message : 'Could not add the provider.',
+      );
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function handleSaveProviderKey(providerId: string): Promise<void> {
+    const value = (providerKeys[providerId] ?? '').trim();
+    if (value.length === 0 || savingProviderId) return;
+    setSavingProviderId(providerId);
+    setProviderError(null);
+    try {
+      await api.providers.update(providerId, { api_key: value });
+      setProviderKeys((current) => ({ ...current, [providerId]: '' }));
+      await refreshProviders();
+    } catch (caught) {
+      setProviderError(
+        caught instanceof ApiClientError ? caught.message : 'Could not save the API key.',
+      );
+    } finally {
+      setSavingProviderId(null);
+    }
+  }
+
+  async function handleSetDefaultProvider(providerId: string): Promise<void> {
+    setProviderError(null);
+    try {
+      await api.providers.update(providerId, { is_default: true });
+      await refreshProviders();
+    } catch (caught) {
+      setProviderError(
+        caught instanceof ApiClientError ? caught.message : 'Could not set the default provider.',
+      );
+    }
+  }
+
+  async function handleRemoveProvider(providerId: string): Promise<void> {
+    setProviderError(null);
+    try {
+      await api.providers.remove(providerId);
+      setConfirmRemoveProviderId(null);
+      await refreshProviders();
+    } catch (caught) {
+      setProviderError(
+        caught instanceof ApiClientError ? caught.message : 'Could not remove the provider.',
+      );
+    }
+  }
+
+  async function handleSetDefaultModel(providerId: string, modelId: string): Promise<void> {
+    setModelError(null);
+    try {
+      await api.providers.update(providerId, { default_model: modelId, is_default: true });
+      await refreshProviders();
+    } catch (caught) {
+      setModelError(
+        caught instanceof ApiClientError ? caught.message : 'Could not set the default model.',
+      );
+    }
+  }
+
+  async function handleSaveProjectPat(workspaceId: string): Promise<void> {
+    const value = (projectPats[workspaceId] ?? '').trim();
+    if (value.length === 0 || projectPatSavingId) return;
+    setProjectPatSavingId(workspaceId);
+    setProjectError(null);
+    try {
+      await api.workspaces.update(workspaceId, { github_pat: value });
+      setProjectPats((current) => ({ ...current, [workspaceId]: '' }));
+      await refresh();
+    } catch (caught) {
+      setProjectError(
+        caught instanceof ApiClientError ? caught.message : 'Could not save the GitHub PAT.',
+      );
+    } finally {
+      setProjectPatSavingId(null);
+    }
+  }
+
+  const connectedProviders = providers.filter((provider) => provider.has_api_key);
+  const modelRowsByProvider = connectedProviders.map((provider) => ({
+    provider,
+    models: settingsModels[provider.id] ?? fallbackModelOptions(provider),
+  }));
+  const queryFilteredModels = modelRowsByProvider.flatMap((entry) =>
+    filterModels(entry.models, { query: modelQuery, pricingFilter: 'all' }),
+  );
+  const modelCounts = countModelsByPricing(queryFilteredModels);
+  const filteredModelCount = modelRowsByProvider.reduce(
+    (total, entry) =>
+      total +
+      filterModels(entry.models, { query: modelQuery, pricingFilter: modelPricingFilter }).length,
+    0,
+  );
+
+  const filteredProjects = workspaces.filter((workspace) => {
+    const needle = projectQuery.trim().toLowerCase();
+    if (needle.length === 0) return true;
+    return (
+      workspace.name.toLowerCase().includes(needle) ||
+      workspace.slug.toLowerCase().includes(needle) ||
+      workspace.repo_url.toLowerCase().includes(needle)
+    );
+  });
+
+  if (!settingsOpen) return null;
+
+  const ssdPercent =
+    system && system.ssd.total_bytes > 0
+      ? Math.min(100, Math.max(0, (system.ssd.used_bytes / system.ssd.total_bytes) * 100))
+      : 0;
+
   return (
-    <Dialog open={settingsOpen} onOpenChange={handleOpenChange}>
-      <DialogContent
-        className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-0 overflow-y-auto p-0 sm:max-w-md"
-        aria-describedby={descriptionId}
-      >
-        <DialogHeader className="border-b border-border px-4 py-3">
-          <DialogTitle className="text-section-title">Settings</DialogTitle>
-        </DialogHeader>
+    <section
+      ref={panelRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-canvas focus:outline-none"
+    >
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-sidebar px-3">
+        <button type="button" onClick={closeSettings} className={buttonClass}>
+          <span>← Back to app</span>
+        </button>
+        <h1 className="truncate text-section-title font-semibold text-ink">Settings</h1>
+        <span className="flex-1" />
+        <span className="hidden font-mono text-micro text-ink-secondary sm:inline">
+          Mothership Code · Settings
+        </span>
+      </header>
 
-        <div className="flex flex-col gap-3 px-4 py-4">
-          <div className="flex flex-col gap-1">
-            <h3 id={labelId} className="text-ui font-semibold text-ink">
-              Appearance
-            </h3>
-            <p id={descriptionId} className="text-ui text-ink-secondary">
-              Dark is the default. System follows your operating system.
-            </p>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="hidden w-56 shrink-0 flex-col gap-3 border-e border-line bg-sidebar p-3 sm:flex">
+          <div className="relative">
+            <MagnifyingGlass
+              aria-hidden="true"
+              className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-secondary"
+            />
+            <input
+              id={searchId}
+              type="search"
+              value={sectionQuery}
+              onChange={(event) => setSectionQuery(event.target.value)}
+              placeholder="Search settings…"
+              aria-label="Search settings"
+              className={cn(fieldClass, 'w-full ps-7 font-sans text-ui')}
+            />
           </div>
-
-          <div role="radiogroup" aria-labelledby={labelId} className="flex flex-col gap-1.5">
-            {OPTIONS.map((option, index) => {
-              const selected = preference === option.value;
-
-              return (
-                <button
-                  key={option.value}
-                  ref={(element) => {
-                    optionRefs.current[index] = element;
-                  }}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  // Roving tab stop: one stop for the group, arrows move within it.
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => choose(option.value)}
-                  onKeyDown={(event) => onOptionKeyDown(event, index)}
-                  className={cn(
-                    'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-start transition-colors duration-150',
-                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                    selected
-                      ? 'border-border bg-elevated text-ink'
-                      : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
-                  )}
-                >
-                  <span className="flex min-w-0 flex-col">
-                    <span className="text-ui font-medium">{option.label}</span>
-                    <span className="truncate text-micro text-ink-secondary">
-                      {option.description}
-                    </span>
-                  </span>
-                  {selected ? (
-                    <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-ink" />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-
-          {onOpenTour ? (
-            <div className="flex flex-col gap-2 border-t border-line pt-3">
-              <div className="flex flex-col gap-1">
-                <h3 className="text-ui font-semibold text-ink">Product Tour</h3>
-                <p className="text-ui text-ink-secondary">Replay the five-card welcome tour.</p>
-              </div>
+          <nav aria-label="Settings sections" className="flex flex-col gap-0.5">
+            {filteredSections.map((section) => (
               <button
+                key={section.id}
                 type="button"
-                onClick={() => {
-                  handleOpenChange(false);
-                  onOpenTour();
-                }}
-                className="w-fit rounded-md border border-line bg-card px-3 py-2 text-start text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                aria-current={activeSection === section.id ? 'page' : undefined}
+                onClick={() => setActiveSection(section.id)}
+                className={cn(
+                  'rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  activeSection === section.id
+                    ? 'bg-elevated text-ink'
+                    : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                )}
               >
-                Product Tour
+                {section.label}
               </button>
+            ))}
+            {filteredSections.length === 0 ? (
+              <p className="px-2 py-2 text-ui text-ink-secondary">No matching settings.</p>
+            ) : null}
+          </nav>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="flex flex-col gap-2 border-b border-line bg-sidebar p-3 sm:hidden">
+            <div className="relative">
+              <MagnifyingGlass
+                aria-hidden="true"
+                className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-secondary"
+              />
+              <input
+                type="search"
+                value={sectionQuery}
+                onChange={(event) => setSectionQuery(event.target.value)}
+                placeholder="Search settings…"
+                aria-label="Search settings"
+                className={cn(fieldClass, 'w-full ps-7 font-sans text-ui')}
+              />
             </div>
-          ) : null}
+            <label className="sr-only" htmlFor="settings-mobile-section">
+              Settings section
+            </label>
+            <select
+              id="settings-mobile-section"
+              aria-label="Settings section"
+              value={activeSection}
+              onChange={(event) => setActiveSection(event.target.value as SettingsSection)}
+              className={cn(fieldClass, 'w-full font-sans text-ui')}
+            >
+              {SECTIONS.map((section) => (
+                <option key={section.id} value={section.id}>
+                  {section.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+              {activeSection === 'preferences' ? (
+                <>
+                  <SectionHeading
+                    title="Preferences"
+                    description="Real workspace controls — every toggle changes the live app."
+                  />
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-card px-3 py-2">
+                      <span className="text-ui text-ink">Timeline width</span>
+                      <div className="flex items-center gap-1.5">
+                        {(['comfortable', 'wide'] as const).map((width) => (
+                          <button
+                            key={width}
+                            type="button"
+                            aria-pressed={preferences.timelineWidth === width}
+                            onClick={() => setPreferences({ timelineWidth: width })}
+                            className={cn(
+                              'rounded-md border px-2 py-1 text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                              preferences.timelineWidth === width
+                                ? 'border-border bg-elevated text-ink'
+                                : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                            )}
+                          >
+                            {width === 'comfortable' ? 'Comfortable' : 'Wide'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <PreferenceToggle
+                      label="Wrap code blocks"
+                      checked={preferences.wrapCodeBlocks}
+                      onChange={(checked) => setPreferences({ wrapCodeBlocks: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Collapse long assistant messages"
+                      checked={preferences.collapseLongMessages}
+                      onChange={(checked) => setPreferences({ collapseLongMessages: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Expand diff viewer automatically"
+                      checked={preferences.expandDiffViewer}
+                      onChange={(checked) => setPreferences({ expandDiffViewer: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Show bottom IDE status bar"
+                      checked={preferences.showStatusBar}
+                      onChange={(checked) => setPreferences({ showStatusBar: checked })}
+                    />
+                    <PreferenceToggle
+                      label="Show Welcome Tour on startup"
+                      checked={preferences.showWelcomeTour}
+                      onChange={(checked) => setPreferences({ showWelcomeTour: checked })}
+                    />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="flex flex-col gap-1 text-ui text-ink-secondary">
+                        Default composer mode
+                        <select
+                          value={preferences.defaultComposerMode}
+                          onChange={(event) =>
+                            setPreferences({
+                              defaultComposerMode: event.target.value as 'build' | 'plan' | 'ask',
+                            })
+                          }
+                          className={cn(fieldClass, 'font-sans text-ui')}
+                        >
+                          <option value="build">{SESSION_MODE_LABELS.build}</option>
+                          <option value="plan">{SESSION_MODE_LABELS.plan}</option>
+                          <option value="ask">{SESSION_MODE_LABELS.ask}</option>
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1 text-ui text-ink-secondary">
+                        Default reasoning effort
+                        <select
+                          value={preferences.defaultReasoningEffort}
+                          onChange={(event) =>
+                            setPreferences({
+                              defaultReasoningEffort: event.target.value as ReasoningEffort,
+                            })
+                          }
+                          className={cn(fieldClass, 'font-sans text-ui')}
+                        >
+                          {REASONING_EFFORTS.map((effort) => (
+                            <option key={effort} value={effort}>
+                              {REASONING_EFFORT_LABELS[effort]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+              {activeSection === 'appearance' ? (
+                <>
+                  <SectionHeading
+                    title="Appearance"
+                    description="Dark is the default. System follows your operating system."
+                  />
+                  <div
+                    role="radiogroup"
+                    aria-labelledby={labelId}
+                    aria-describedby={descriptionId}
+                    className="flex flex-col gap-1.5"
+                  >
+                    <span id={labelId} className="sr-only">
+                      Appearance
+                    </span>
+                    <span id={descriptionId} className="sr-only">
+                      Choose Dark, Light or System appearance.
+                    </span>
+                    {OPTIONS.map((option, index) => {
+                      const selected = preference === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          ref={(element) => {
+                            optionRefs.current[index] = element;
+                          }}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          tabIndex={selected ? 0 : -1}
+                          onClick={() => choose(option.value)}
+                          onKeyDown={(event) => onOptionKeyDown(event, index)}
+                          className={cn(
+                            'flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-start transition-colors duration-150',
+                            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            selected
+                              ? 'border-border bg-elevated text-ink'
+                              : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                          )}
+                        >
+                          <span className="flex min-w-0 flex-col">
+                            <span className="text-ui font-medium">{option.label}</span>
+                            <span className="truncate text-micro text-ink-secondary">
+                              {option.description}
+                            </span>
+                          </span>
+                          {selected ? (
+                            <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-ink" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {onOpenTour ? (
+                    <div className="flex flex-col gap-2 border-t border-line pt-3">
+                      <h3 className="text-ui font-semibold text-ink">Product Tour</h3>
+                      <p className="text-ui text-ink-secondary">
+                        Replay the five-card welcome tour.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeSettings();
+                          onOpenTour();
+                        }}
+                        className={cn(buttonClass, 'w-fit')}
+                      >
+                        Product Tour
+                      </button>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+
+              {activeSection === 'shortcuts' ? (
+                <>
+                  <SectionHeading
+                    title="Shortcuts"
+                    description="Keyboard-first controls across the workspace."
+                  />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {SHORTCUTS.map((shortcut) => (
+                      <div
+                        key={shortcut.keys}
+                        className="flex items-center justify-between gap-2 rounded-md border border-line bg-card px-3 py-2"
+                      >
+                        <span className="text-ui text-ink-secondary">{shortcut.action}</span>
+                        <span className="shrink-0 rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-code text-ink">
+                          {shortcut.keys}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+
+              {activeSection === 'providers' ? (
+                <>
+                  <SectionHeading
+                    title="Providers"
+                    description="Connected endpoints, encrypted API keys and popular presets."
+                  />
+                  {providerError ? (
+                    <p role="alert" className="text-ui text-crimson-text">
+                      {providerError}
+                    </p>
+                  ) : null}
+                  {providerNotice ? (
+                    <p role="status" className="text-ui text-emerald-text">
+                      {providerNotice}
+                    </p>
+                  ) : null}
+
+                  <div className="flex flex-col gap-2">
+                    <p className="label-micro">Connected providers</p>
+                    {providers.map((provider) => {
+                      const isBuiltIn =
+                        provider.id === 'prov_fireworks' || provider.id === 'prov_climin';
+                      return (
+                        <div
+                          key={provider.id}
+                          className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-ui font-medium text-ink">
+                                {provider.name}
+                              </p>
+                              <p className="truncate font-mono text-code text-ink-secondary">
+                                {provider.base_url}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'rounded border px-1.5 py-0.5 font-mono text-micro',
+                                  provider.has_api_key
+                                    ? 'border-emerald-border bg-emerald-bg text-emerald-text'
+                                    : 'border-line bg-canvas text-ink-secondary',
+                                )}
+                              >
+                                {provider.has_api_key ? 'configured' : 'not configured'}
+                              </span>
+                              {provider.is_default ? (
+                                <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink">
+                                  default
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSetDefaultProvider(provider.id)}
+                                  className={cn(buttonClass, 'px-2 py-1 text-micro')}
+                                >
+                                  Set default
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <label
+                              htmlFor={`settings-provider-key-${provider.id}`}
+                              className="sr-only"
+                            >
+                              {provider.name} API key
+                            </label>
+                            <input
+                              id={`settings-provider-key-${provider.id}`}
+                              type="password"
+                              autoComplete="off"
+                              value={providerKeys[provider.id] ?? ''}
+                              onChange={(event) =>
+                                setProviderKeys((current) => ({
+                                  ...current,
+                                  [provider.id]: event.target.value,
+                                }))
+                              }
+                              placeholder="Paste API key to save or rotate"
+                              className={cn(fieldClass, 'min-w-0 flex-1')}
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                savingProviderId === provider.id ||
+                                (providerKeys[provider.id] ?? '').trim().length === 0
+                              }
+                              onClick={() => void handleSaveProviderKey(provider.id)}
+                              className={buttonClass}
+                            >
+                              {savingProviderId === provider.id ? (
+                                <CircleNotch
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5 animate-spin"
+                                />
+                              ) : (
+                                <Key aria-hidden="true" className="h-3.5 w-3.5" />
+                              )}
+                              <span>Save key</span>
+                            </button>
+                            {!isBuiltIn ? (
+                              confirmRemoveProviderId === provider.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRemoveProvider(provider.id)}
+                                    className="rounded-md border border-crimson-border bg-crimson-bg px-2 py-1 text-micro text-crimson-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                  >
+                                    Confirm remove
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRemoveProviderId(null)}
+                                    className={cn(buttonClass, 'px-2 py-1 text-micro')}
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRemoveProviderId(provider.id)}
+                                  className={cn(
+                                    buttonClass,
+                                    'border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                                  )}
+                                >
+                                  <Trash aria-hidden="true" className="h-3.5 w-3.5" />
+                                  <span>Remove</span>
+                                </button>
+                              )
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-col gap-2 border-t border-line pt-3">
+                    <p className="label-micro">Popular providers</p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {POPULAR_PROVIDERS.map((preset) => (
+                        <div
+                          key={preset.name}
+                          className="flex items-center justify-between gap-2 rounded-md border border-line bg-card p-2.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-ui text-ink">{preset.name}</p>
+                            <p className="truncate font-mono text-code text-ink-secondary">
+                              {preset.baseUrl}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => startConnect(preset)}
+                            aria-label={`Connect ${preset.name}`}
+                            className={cn(buttonClass, 'shrink-0')}
+                          >
+                            <Plus aria-hidden="true" className="h-3 w-3" />
+                            <span>+ Connect</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {connectOpen ? (
+                    <form
+                      onSubmit={(event) => void handleConnectSubmit(event)}
+                      className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                    >
+                      <p className="text-ui font-medium text-ink">Add provider</p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                          Name
+                          <input
+                            value={connectName}
+                            disabled={connecting}
+                            onChange={(event) => setConnectName(event.target.value)}
+                            className={fieldClass}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                          Base URL
+                          <input
+                            value={connectBaseUrl}
+                            disabled={connecting}
+                            onChange={(event) => setConnectBaseUrl(event.target.value)}
+                            className={fieldClass}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                          Default Model ID
+                          <input
+                            value={connectDefaultModel}
+                            disabled={connecting}
+                            onChange={(event) => setConnectDefaultModel(event.target.value)}
+                            className={fieldClass}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-micro text-ink-secondary">
+                          API Key (optional)
+                          <input
+                            type="password"
+                            autoComplete="off"
+                            value={connectApiKey}
+                            disabled={connecting}
+                            onChange={(event) => setConnectApiKey(event.target.value)}
+                            className={fieldClass}
+                          />
+                        </label>
+                      </div>
+                      <label className="flex items-center gap-2 text-ui text-ink-secondary">
+                        <input
+                          type="checkbox"
+                          checked={connectIsDefault}
+                          disabled={connecting}
+                          onChange={(event) => setConnectIsDefault(event.target.checked)}
+                          className="h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry"
+                        />
+                        <span>Set as default</span>
+                      </label>
+                      {connectError ? (
+                        <p role="alert" className="text-[11px] leading-4 text-crimson-text">
+                          {connectError}
+                        </p>
+                      ) : null}
+                      <div className="flex items-center gap-2">
+                        <button type="submit" disabled={connecting} className={primaryButtonClass}>
+                          {connecting ? (
+                            <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                          ) : null}
+                          <span>{connecting ? 'Adding…' : 'Add Provider'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConnectOpen(false)}
+                          className={buttonClass}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+                </>
+              ) : null}
+
+              {activeSection === 'models' ? (
+                <>
+                  <SectionHeading
+                    title="Models"
+                    description="Live models across connected providers."
+                  />
+                  {modelError ? (
+                    <p role="alert" className="text-ui text-crimson-text">
+                      {modelError}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="settings-models-search" className="sr-only">
+                      Search models
+                    </label>
+                    <input
+                      id="settings-models-search"
+                      type="search"
+                      value={modelQuery}
+                      onChange={(event) => setModelQuery(event.target.value)}
+                      placeholder="Search models…"
+                      className={cn(fieldClass, 'min-w-0 flex-1 font-sans text-ui')}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        for (const provider of connectedProviders) {
+                          void loadProviderModels(provider.id);
+                        }
+                      }}
+                      className={buttonClass}
+                    >
+                      {connectedProviders.some((provider) => settingsModelLoading[provider.id]) ? (
+                        <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Filter models by pricing"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {(['all', 'free', 'paid'] as const).map((filter) => {
+                      const label = filter === 'all' ? 'All' : filter === 'free' ? 'Free' : 'Paid';
+                      return (
+                        <button
+                          key={filter}
+                          type="button"
+                          aria-pressed={modelPricingFilter === filter}
+                          onClick={() => setModelPricingFilter(filter)}
+                          className={cn(
+                            'rounded-md border px-2 py-1 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            modelPricingFilter === filter
+                              ? 'border-border bg-elevated text-ink'
+                              : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                          )}
+                        >
+                          {label} ({modelCounts[filter]})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {connectedProviders.length === 0 ? (
+                    <p className="text-ui text-ink-secondary">
+                      Connect a provider to browse models.
+                    </p>
+                  ) : null}
+
+                  {modelRowsByProvider.map(({ provider, models }) => {
+                    const filtered = filterModels(models, {
+                      query: modelQuery,
+                      pricingFilter: modelPricingFilter,
+                    });
+                    const meta = settingsModelMeta[provider.id];
+                    if (filtered.length === 0 && models.length > 0) return null;
+                    return (
+                      <div key={provider.id} className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="label-micro">{provider.name}</p>
+                          {meta?.warning ? (
+                            <span role="status" className="text-micro text-amber-text">
+                              {meta.warning}
+                            </span>
+                          ) : null}
+                        </div>
+                        {filtered.map((model) => (
+                          <div
+                            key={`${provider.id}:${model.id}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-card px-2.5 py-1.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="flex flex-wrap items-center gap-1.5 text-ui text-ink">
+                                <span className="truncate">{model.label}</span>
+                                {model.supports_vision ? (
+                                  <span className="rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                                    Vision
+                                  </span>
+                                ) : null}
+                                {model.pricing_tier === 'free' ? (
+                                  <span className="rounded border border-emerald-border bg-emerald-bg px-1 font-mono text-micro text-emerald-text">
+                                    Free
+                                  </span>
+                                ) : null}
+                                {model.pricing_tier === 'paid' ? (
+                                  <span className="rounded border border-amber-border bg-amber-bg px-1 font-mono text-micro text-amber-text">
+                                    Paid
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="truncate font-mono text-code text-ink-secondary">
+                                {model.id}
+                                {model.context_limit
+                                  ? ` · ${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k tokens`
+                                  : ''}
+                              </p>
+                            </div>
+                            {provider.default_model === model.id && provider.is_default ? (
+                              <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink">
+                                Default
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleSetDefaultModel(provider.id, model.id)}
+                                className={cn(buttonClass, 'px-2 py-1 text-micro')}
+                              >
+                                Set default
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+
+                  {connectedProviders.length > 0 && filteredModelCount === 0 ? (
+                    <p className="text-ui text-ink-secondary">
+                      {emptyModelsMessage(modelPricingFilter, modelQuery)}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+
+              {activeSection === 'projects' ? (
+                <>
+                  <SectionHeading
+                    title="Projects"
+                    description="Cloned repositories, GitHub PATs and removal."
+                  />
+                  {projectError ? (
+                    <p role="alert" className="text-ui text-crimson-text">
+                      {projectError}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="search"
+                      value={projectQuery}
+                      onChange={(event) => setProjectQuery(event.target.value)}
+                      placeholder="Search projects…"
+                      aria-label="Search projects"
+                      className={cn(fieldClass, 'min-w-0 flex-1 font-sans text-ui')}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeSettings();
+                        openCloneModal();
+                      }}
+                      className={buttonClass}
+                    >
+                      <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                      <span>+ Clone Repo</span>
+                    </button>
+                  </div>
+                  {filteredProjects.length === 0 ? (
+                    <p className="text-ui text-ink-secondary">No projects match that search.</p>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {filteredProjects.map((workspace) => (
+                        <div
+                          key={workspace.id}
+                          className="flex flex-col gap-2 rounded-lg border border-line bg-card p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="flex items-center gap-1.5 text-ui font-medium text-ink">
+                                <span className="truncate">{workspace.name}</span>
+                                {workspace.has_plan_md ? (
+                                  <span className="rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                                    PLAN.md
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="truncate font-mono text-code text-ink-secondary">
+                                {workspace.local_path}
+                              </p>
+                            </div>
+                            <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+                              {workspace.has_github_pat ? 'PAT configured' : 'no PAT'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <label
+                              htmlFor={`settings-project-pat-${workspace.id}`}
+                              className="sr-only"
+                            >
+                              {workspace.name} GitHub PAT
+                            </label>
+                            <input
+                              id={`settings-project-pat-${workspace.id}`}
+                              type="password"
+                              autoComplete="off"
+                              value={projectPats[workspace.id] ?? ''}
+                              onChange={(event) =>
+                                setProjectPats((current) => ({
+                                  ...current,
+                                  [workspace.id]: event.target.value,
+                                }))
+                              }
+                              placeholder="Add / Rotate GitHub PAT"
+                              className={cn(fieldClass, 'min-w-0 flex-1')}
+                            />
+                            <button
+                              type="button"
+                              disabled={
+                                projectPatSavingId === workspace.id ||
+                                (projectPats[workspace.id] ?? '').trim().length === 0
+                              }
+                              onClick={() => void handleSaveProjectPat(workspace.id)}
+                              className={buttonClass}
+                            >
+                              {projectPatSavingId === workspace.id ? (
+                                <CircleNotch
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5 animate-spin"
+                                />
+                              ) : (
+                                <Key aria-hidden="true" className="h-3.5 w-3.5" />
+                              )}
+                              <span>Save PAT</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRemoveTarget(workspace);
+                                setRemoveOpen(true);
+                              }}
+                              className={cn(
+                                buttonClass,
+                                'border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                              )}
+                            >
+                              <Trash aria-hidden="true" className="h-3.5 w-3.5" />
+                              <span>Remove Project</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : null}
+
+              {activeSection === 'server' ? (
+                <>
+                  <SectionHeading
+                    title="Server & Security"
+                    description="Live VPS health, D2.1 shell policy and session security."
+                  />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-md border border-line bg-card p-3">
+                      <p className="label-micro">VPS hostname</p>
+                      <p className="mt-1 truncate font-mono text-code text-ink">
+                        {system?.hostname ?? 'unavailable'}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-line bg-card p-3">
+                      <p className="label-micro">API / Docker</p>
+                      <p
+                        className={cn(
+                          'mt-1 font-mono text-code',
+                          healthy ? 'text-emerald-text' : 'text-crimson-text',
+                        )}
+                      >
+                        {healthy ? 'healthy' : 'unavailable'}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-line bg-card p-3 sm:col-span-2">
+                      <p className="label-micro">VPS SSD</p>
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-elevated">
+                        <div
+                          className="h-full bg-emerald-text"
+                          style={{ width: `${ssdPercent}%` }}
+                        />
+                      </div>
+                      <p className="mt-1 font-mono text-code text-ink-secondary">
+                        {system
+                          ? `${formatBytes(system.ssd.used_bytes)} / ${formatBytes(system.ssd.total_bytes)}`
+                          : 'unavailable'}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-line bg-card p-3">
+                      <p className="label-micro">D2.1 Shell Policy</p>
+                      <p className="mt-1 text-ui text-amber-text">
+                        {system && !system.run_command_enabled ? 'Shell disabled' : 'Shell enabled'}
+                      </p>
+                      <p className="mt-1 text-micro text-ink-secondary">
+                        `run_command` is refused before process spawn in production.
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-line bg-card p-3">
+                      <p className="label-micro">Session security</p>
+                      <p className="mt-1 text-ui text-ink">AES-256-GCM encrypted keys &amp; PATs</p>
+                      <p className="mt-1 font-mono text-micro text-ink-secondary">
+                        HttpOnly; SameSite=Strict
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeSettings();
+                      onSignOut?.();
+                    }}
+                    className={cn(
+                      buttonClass,
+                      'w-fit border-crimson-border text-crimson-text hover:bg-crimson-bg',
+                    )}
+                  >
+                    Sign out
+                  </button>
+                </>
+              ) : null}
+
+              {activeSection === 'about' ? (
+                <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-3 py-6 text-center">
+                  <MothershipMark className="h-12 w-12" />
+                  <h2 className="text-page-title text-ink">Mothership Code</h2>
+                  <p className="font-mono text-code text-ink-secondary">Version 1.0.0</p>
+                  <p className="text-body text-ink-secondary">
+                    TypeScript · React 19 · Hono · Tailwind CSS · SQLite WAL · Vercel AI SDK
+                  </p>
+                  <p className="text-ui text-ink">
+                    “Built for the Fireworks Ultra-fast Buildathon”
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-ui">
+                    <a
+                      href={`https://${domain}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {domain}
+                    </a>
+                    <a
+                      href="https://github.com/climin-ai/mother-ship-code"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      GitHub
+                    </a>
+                    <a
+                      href="https://github.com/climin-ai/mother-ship-code/tree/main/docs"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      Docs
+                    </a>
+                  </div>
+                  {onOpenTour ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetWelcomeTour();
+                        setPreferences({ showWelcomeTour: true });
+                        closeSettings();
+                        onOpenTour();
+                      }}
+                      className={buttonClass}
+                    >
+                      Replay Welcome Tour
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+
+      <RemoveWorkspaceDialog
+        workspace={removeTarget}
+        open={removeOpen}
+        onOpenChange={setRemoveOpen}
+      />
+    </section>
+  );
+}
+
+function SectionHeading({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h2 className="text-section-title font-semibold text-ink">{title}</h2>
+      <p className="text-ui text-ink-secondary">{description}</p>
+    </div>
+  );
+}
+
+function PreferenceToggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-3 rounded-md border border-line bg-card px-3 py-2 text-ui text-ink">
+      <span>{label}</span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      />
+    </label>
   );
 }

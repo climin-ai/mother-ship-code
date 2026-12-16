@@ -3,10 +3,12 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import type { AttachmentMetadata, PermissionMode, SessionMode } from '@mothership/shared';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { readableRunError } from '@/lib/run-error';
 import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
 import { runSubmission } from '@/lib/submission';
 import { isProviderKeyMissing } from '@/lib/model-selection';
+import { usePreferences } from '@/lib/preferences';
 import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
 import {
   attachmentsBlockReason,
@@ -135,8 +137,12 @@ function AgentCanvas({
     compactSession,
     queuedPrompt,
     setQueuedPrompt,
+    setStreaming,
   } = useSessionStore();
   const { refreshDiff, refreshTelemetry } = useInspectorStore();
+  const preferences = usePreferences();
+  const timelineMaxWidth =
+    preferences.timelineWidth === 'wide' ? 'max-w-[1120px]' : 'max-w-[896px]';
 
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<SessionMode>(activeSession?.mode ?? 'build');
@@ -420,6 +426,14 @@ function AgentCanvas({
 
   const streaming = status === 'streaming' || status === 'submitted';
 
+  useEffect(() => {
+    setStreaming(streaming);
+  }, [streaming, setStreaming]);
+
+  useEffect(() => {
+    return () => setStreaming(false);
+  }, [setStreaming]);
+
   // Real throughput comes from SQLite once the run is recorded, not from a guess.
   useEffect(() => {
     if (status !== 'ready' && status !== 'error') return;
@@ -524,6 +538,13 @@ function AgentCanvas({
     if (!queuedPrompt) return;
     const prompt = queuedPrompt;
     setQueuedPrompt(null);
+    if (prompt.startsWith('@')) {
+      setInput((current) => {
+        if (current.trim().length === 0) return prompt;
+        return current.endsWith(' ') ? `${current}${prompt}` : `${current} ${prompt}`;
+      });
+      return;
+    }
     submit(prompt);
   }, [queuedPrompt, setQueuedPrompt, submit]);
 
@@ -539,7 +560,7 @@ function AgentCanvas({
           attachments={sessionAttachments}
         />
 
-        <div className="mx-auto w-full max-w-[896px] px-4 pb-4">
+        <div className={cn('mx-auto w-full px-4 pb-4', timelineMaxWidth)}>
           <DiffViewerCard />
         </div>
       </div>

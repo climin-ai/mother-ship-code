@@ -338,6 +338,12 @@
   * Files: `packages/shared/src/provider.schema.ts`, `apps/server/src/services/provider-models.service.ts`, `apps/server/src/routes/providers.routes.ts`, `apps/web/src/lib/model-filters.ts`, `apps/web/src/components/modals/ModelProviderModal.tsx`, `docs/API.md`, `ARCHITECTURE.md`, `DESIGN.md`, `VERIFICATION.md`
   * **Verify:** `pnpm test`
 
+- [x] **G5 IDE layout polish, read-only workspace file preview, full-pane Settings & About, and repo removal**
+  * Priority: Critical
+  * Build: Add a toggleable 28px IDE status bar with live/ready state, workspace@branch, changed-files shortcut, shell/permission badges and tok/s; add line-numbered syntax-tinted code blocks with Copy and wrap preference; add persisted Preferences wired to timeline width, long-message collapse and diff auto-expand; add `GET /api/v1/workspaces/:id/file?path=...` with the read_file path-jail/500-line/50 KB rules and a collapsible VPS Files tree with read-only preview and `@path` insertion; replace the Settings popup with a full-pane Settings & About workspace (Preferences, Appearance, Shortcuts, Providers, Models, Projects, Server & Security, About); add repository removal with optional `/workspaces` purge.
+  * Files: `apps/server/src/services/files.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `apps/web/src/lib/preferences.ts`, `apps/web/src/lib/code-highlight.ts`, `apps/web/src/lib/file-tree.ts`, `apps/web/src/components/layout/StatusBar.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/components/modals/RemoveWorkspaceDialog.tsx`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/components/canvas/MarkdownText.tsx`, `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/store/workspace-store.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `docs/API.md`, `DESIGN.md`, `ARCHITECTURE.md`, `VERIFICATION.md`
+  * **Verify:** `pnpm test`
+
 ## Phase R: Release verification and submission
 
 - [x] **R1 Complete release regression testing**

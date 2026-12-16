@@ -11,6 +11,7 @@ export const WELCOME_TOUR_STORAGE_KEY = 'mothership.tour.dismissed';
 export interface WelcomeTourStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 function browserStorage(): WelcomeTourStorage | null {
@@ -39,6 +40,19 @@ export function dismissWelcomeTour(storage: WelcomeTourStorage | null = browserS
 
   try {
     storage.setItem(WELCOME_TOUR_STORAGE_KEY, 'true');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Re-enable the startup tour (used by Settings → Preferences and About replay). */
+export function resetWelcomeTour(storage: WelcomeTourStorage | null = browserStorage()): boolean {
+  if (!storage) return false;
+
+  try {
+    if (storage.removeItem) storage.removeItem(WELCOME_TOUR_STORAGE_KEY);
+    else storage.setItem(WELCOME_TOUR_STORAGE_KEY, 'false');
     return true;
   } catch {
     return false;

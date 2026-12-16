@@ -88,7 +88,7 @@ mother-ship-code/
     │       ├── routes/
     │       │   ├── auth.routes.ts    # POST /api/v1/auth/login, POST /api/v1/auth/logout, GET /api/v1/auth/me
     │       │   ├── system.routes.ts  # Public GET /api/v1/health and admin GET /api/v1/system
-    │       │   ├── workspaces.routes.ts # Clone, list, rotate PAT, delete repos, read PLAN.md, create PR, GET /api/v1/workspaces/:id/prs
+    │       │   ├── workspaces.routes.ts # Clone, list, rotate PAT, delete repos, read PLAN.md/file preview, create PR, GET /api/v1/workspaces/:id/prs
     │       │   ├── sessions.routes.ts   # CRUD, /compact handoff & JSON export for chat sessions
     │       │   ├── providers.routes.ts  # Manage encrypted API keys, presets and GET /:id/models
     │       │   └── chat.routes.ts       # POST /api/v1/chat and POST /api/v1/runs/:id/approvals
@@ -105,6 +105,7 @@ mother-ship-code/
     │       │       └── git-diff.ts   # Tool 6: git_diff (read-only, 50 KB cap)
     │       └── services/
     │           ├── git.service.ts    # git clone, branch, commit, push, and GitHub PR API call
+    │           ├── files.service.ts  # VPS file tree + G5 read-only path-jailed file preview
     │           ├── compact.service.ts # G3: bounded transcript + /compact handoff summary
     │           ├── provider-models.service.ts # G4: live /models fetch, parse and safe fallback
     │           └── plan.service.ts   # PLAN.md checkbox parser for /next execution
@@ -122,12 +123,17 @@ mother-ship-code/
             ├── lib/
             │   ├── api.ts            # Typed fetch wrapper with credentials & error normalization
             │   ├── welcome-tour.ts   # First-login tour dismissal persistence (localStorage)
+            │   ├── preferences.ts    # G5: persisted IDE/workspace preferences (useSyncExternalStore)
+            │   ├── code-highlight.ts # G5: zero-dependency syntax tokenizer for code blocks
+            │   ├── file-tree.ts      # G5: flat workspace file list → collapsible tree
             │   ├── composer-menus.ts # G2: @file mention and / slash-command helpers
             │   ├── provider-form.ts  # G2: + Add Provider validation and slug derivation
             │   ├── model-filters.ts  # G4: All/Free/Paid model filtering and counts
             │   └── utils.ts          # cn() class merger and formatters (tokens, cost, tok/s)
             ├── store/
-            │   └── workspace-store.tsx # Lightweight React Context for active tabs, drawers, modals
+            │   ├── workspace-store.tsx # Lightweight React Context for active tabs, drawers, modals, settings
+            │   ├── session-store.tsx   # Providers, sessions, streaming state and /compact handoff
+            │   └── inspector-store.tsx # Diff, plan, file tree and telemetry fetches
             ├── pages/
             │   ├── LoginPage.tsx     # Single-admin password login screen
             │   └── WorkspacePage.tsx # 5-zone OpenCode-inspired main workspace shell
@@ -135,10 +141,14 @@ mother-ship-code/
                 ├── ui/               # shadcn/ui primitives styled strictly to DESIGN.md
                 ├── layout/
                 │   ├── TopWorkspaceBar.tsx   # Horizontal repo tabs, + Clone Repo, tok/s pill
+                │   ├── StatusBar.tsx          # G5: 28px IDE status bar (live, branch, changed, shell, tok/s)
                 │   ├── LeftSidebar.tsx       # Search, Automations/PLAN.md, VPS projects & sessions
                 │   └── WorkspaceSubHeader.tsx# Breadcrumb, ... menu, Context Ring, Extensions, Files
                 ├── canvas/
-                │   ├── AgentFeed.tsx         # Full-width centered streaming execution feed
+                │   ├── AgentFeed.tsx         # Streaming feed; G5 timeline width + long-message collapse
+                │   ├── AgentWorkspace.tsx    # Chat controller, composer, streaming + @path handoff
+                │   ├── MarkdownText.tsx      # Safe Markdown; G5 line-numbered syntax-tinted code blocks
+                │   ├── WorkspaceDetails.tsx  # Repo summary, PAT, PLAN, PR history, Product Tour, Remove Repo
                 │   ├── AttachmentCard.tsx    # F0: persistent attachment cards in the feed
                 │   ├── ToolCallCard.tsx      # Read/Search pills, collapsible Shell & Edit File cards
                 │   └── DiffViewerCard.tsx    # Collapsible Changed files + unified diff + Open PR
@@ -148,10 +158,13 @@ mother-ship-code/
                 │   └── PermissionSelector.tsx# 4-tier VPS SSD permission popover
                 ├── drawers/
                 │   ├── ContextDrawer.tsx     # Telemetry grid, raw message log, Export JSON
-                │   └── VpsFilesDrawer.tsx    # Changed VPS files + PLAN.md /next trigger
+                │   └── VpsFilesDrawer.tsx    # G5 file tree + read-only preview, changed files, PLAN.md /next
+                ├── settings/
+                │   └── SettingsDialog.tsx    # G5: full-pane Settings & About workspace
                 └── modals/
                     ├── WelcomeTourDialog.tsx # G1: five-card first-login product tour
                     ├── ModelProviderModal.tsx# Searchable providers/models + Reasoning Effort
+                    ├── RemoveWorkspaceDialog.tsx # G5: repo removal confirm + optional /workspaces purge
                     └── CloneRepoModal.tsx    # GitHub URL + optional encrypted PAT clone modal
 ```
 

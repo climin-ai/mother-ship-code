@@ -16,6 +16,8 @@ import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
 import { ContextDrawer } from '@/components/drawers/ContextDrawer';
 import { VpsFilesDrawer } from '@/components/drawers/VpsFilesDrawer';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
+import { StatusBar } from '@/components/layout/StatusBar';
+import { usePreferences } from '@/lib/preferences';
 import { WelcomeTourDialog } from '@/components/modals/WelcomeTourDialog';
 import { isWelcomeTourDismissed } from '@/lib/welcome-tour';
 
@@ -30,11 +32,14 @@ interface WorkspacePageProps {
  * Zones 1 and 2 are persistent; the canvas shows the streaming agent when a
  * session is active and the repository summary when none is selected.
  */
-function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
+function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; domain: string }) {
   const { activeWorkspace, loading, error, refresh, drawer, setDrawer, openCloneModal } =
     useWorkspaceStore();
   const { activeSession, tokensPerSecond, setQueuedPrompt } = useSessionStore();
-  const [tourOpen, setTourOpen] = useState(() => !isWelcomeTourDismissed());
+  const preferences = usePreferences();
+  const [tourOpen, setTourOpen] = useState(
+    () => preferences.showWelcomeTour && !isWelcomeTourDismissed(),
+  );
 
   return (
     <div className="flex h-full max-h-full w-full flex-col overflow-hidden bg-canvas h-dvh pb-[env(safe-area-inset-bottom)]">
@@ -84,6 +89,8 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
         </main>
       </div>
 
+      {preferences.showStatusBar ? <StatusBar /> : null}
+
       <ContextDrawer open={drawer === 'context'} onClose={() => setDrawer(null)} />
       <VpsFilesDrawer
         open={drawer === 'files'}
@@ -92,7 +99,11 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
       />
 
       <CloneRepoModal />
-      <SettingsDialog onOpenTour={() => setTourOpen(true)} />
+      <SettingsDialog
+        onOpenTour={() => setTourOpen(true)}
+        onSignOut={onSignedOut}
+        domain={domain}
+      />
       <ModelProviderModal />
       <WelcomeTourDialog
         open={tourOpen}
@@ -106,7 +117,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
   );
 }
 
-export function WorkspacePage({ onSignedOut }: WorkspacePageProps) {
+export function WorkspacePage({ domain, onSignedOut }: WorkspacePageProps) {
   const [signingOut, setSigningOut] = useState(false);
 
   async function handleSignOut(): Promise<void> {
@@ -127,7 +138,7 @@ export function WorkspacePage({ onSignedOut }: WorkspacePageProps) {
       <SessionProvider onUnauthorized={onSignedOut}>
         <InspectorProvider onUnauthorized={onSignedOut}>
           <Toaster>
-            <WorkspaceShell onSignedOut={() => void handleSignOut()} />
+            <WorkspaceShell onSignedOut={() => void handleSignOut()} domain={domain} />
           </Toaster>
         </InspectorProvider>
       </SessionProvider>

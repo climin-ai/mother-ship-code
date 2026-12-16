@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { IGNORED_PATH_SEGMENTS } from '@mothership/shared';
+import { ApiError, IGNORED_PATH_SEGMENTS, TOOL_LIMITS } from '@mothership/shared';
 import { assertInsideWorkspaces, runGitRaw } from './git.service.js';
+import { assertNotProtected, resolveSandboxPath } from '../agent/tools/sandbox.js';
 
 /**
  * VPS Files drawer data (docs/API.md §3.3, docs/FEATURES.md Feature 6).
@@ -84,4 +85,105 @@ export async function listWorkspaceFiles(
   await walk(base, 1);
 
   return { workspace_id: workspaceId, files };
+}
+
+export interface WorkspaceFilePreview {
+  workspace_id: string;
+  path: string;
+  content: string;
+  total_lines: number;
+  truncated: boolean;
+}
+
+/**
+ * G5 — read-only, path-jailed preview of one workspace file.
+ *
+ * Mirrors the `read_file` tool's 500-line / 50 KB cap and rejects protected
+ * paths (`.git`, `.env`), traversal/symlink escapes, directories and binary
+ * files containing NUL bytes.
+ */
+export async function readWorkspaceFile(
+  workspaceId: string,
+  root: string,
+  requestedPath: string,
+): Promise<WorkspaceFilePreview> {
+  const trimmed = requestedPath.trim();
+  if (trimmed.length === 0) {
+    throw new ApiError('VALIDATION_ERROR', 'path is required');
+  }
+  if (path.isAbsolute(trimmed)) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Path must be relative to the workspace');
+  }
+  if (trimmed.includes('\0')) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Path contains a null byte');
+  }
+
+  const rootPath = assertInsideWorkspaces(root);
+  const resolved = await resolveSandboxPath(
+    { workspaceRoot: rootPath, mode: 'workspace_jail' },
+    trimmed,
+  );
+  assertNotProtected(rootPath, resolved);
+
+  const lexical = path.resolve(rootPath, trimmed);
+  const relative = path.relative(rootPath, lexical);
+  let cursor = rootPath;
+  for (const segment of relative.split(path.sep)) {
+    cursor = path.join(cursor, segment);
+    const linkStats = await fs.lstat(cursor).catch(() => null);
+    if (!linkStats) {
+      throw new ApiError('NOT_FOUND', 'File not found');
+    }
+    if (linkStats.isSymbolicLink()) {
+      throw new ApiError('VALIDATION_ERROR', 'Symbolic links cannot be previewed');
+    }
+  }
+
+  const stats = await fs.stat(resolved).catch(() => null);
+  if (!stats) {
+    throw new ApiError('NOT_FOUND', 'File not found');
+  }
+  if (stats.isDirectory()) {
+    throw new ApiError('VALIDATION_ERROR', 'Path is a directory, not a file');
+  }
+
+  // Read a bounded prefix so a pathological file cannot exhaust memory. The
+  // 50 KB byte cap and 500-line cap match the `read_file` tool.
+  const byteCap = TOOL_LIMITS.READ_FILE_MAX_BYTES;
+  const handle = await fs.open(resolved, 'r');
+  let buffer: Buffer;
+  try {
+    const readSize = Math.min(stats.size, byteCap);
+    buffer = Buffer.alloc(readSize);
+    if (readSize > 0) await handle.read(buffer, 0, readSize, 0);
+  } finally {
+    await handle.close();
+  }
+
+  if (buffer.includes(0)) {
+    throw new ApiError('VALIDATION_ERROR', 'Binary files cannot be previewed');
+  }
+
+  let truncated = stats.size > byteCap;
+  let text = buffer.toString('utf8');
+  if (truncated) {
+    // Avoid showing a half-written final line at the byte boundary.
+    const lastNewline = text.lastIndexOf('\n');
+    if (lastNewline !== -1) text = text.slice(0, lastNewline);
+  }
+
+  let lines = text.length === 0 ? [] : text.split(/\r\n|\r|\n/);
+  if (text.endsWith('\n') || text.endsWith('\r')) lines.pop();
+  if (lines.length > TOOL_LIMITS.READ_FILE_MAX_LINES) {
+    lines = lines.slice(0, TOOL_LIMITS.READ_FILE_MAX_LINES);
+    truncated = true;
+  }
+
+  return {
+    workspace_id: workspaceId,
+    path: path.relative(rootPath, resolved).split(path.sep).join('/'),
+    content: lines.join('\n'),
+    total_lines: lines.length,
+    truncated,
+  };
 }

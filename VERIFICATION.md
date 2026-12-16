@@ -3819,3 +3819,94 @@ and uncommitted for review.
 
 PLAN.md: G4 checked; R3 remains unchecked. All G4 changes are unstaged and
 uncommitted for review.
+
+## 48. G5 — IDE polish, read-only file preview, full-pane Settings & About and repo removal (16 Dec 2026)
+
+### Backend
+* Added `readWorkspaceFile` to `apps/server/src/services/files.service.ts`:
+  canonical `assertInsideWorkspaces` + `resolveSandboxPath` (`workspace_jail`) +
+  `assertNotProtected`; rejects absolute paths/traversal/`.git`/`.env`/symlink
+  escapes with `403 SANDBOX_VIOLATION`, missing workspace/file with `404
+  NOT_FOUND`, and blank paths, directories, symlinks and NUL-binary files with
+  `400 VALIDATION_ERROR`. Reads a bounded 50 KB prefix and caps at 500 lines,
+  matching `read_file`; returns `{ workspace_id, path, content, total_lines,
+  truncated }`.
+* Added `GET /api/v1/workspaces/:id/file?path=<relative>` to
+  `apps/server/src/routes/workspaces.routes.ts` and documented it in
+  `docs/API.md` §3.3.
+* Added service tests in `files.service.test.ts` and an E2E route test
+  (`G5 read-only workspace file preview`) covering success, 500-line/50 KB
+  truncation, protected paths, traversal, symlinks, directories, binary files,
+  missing files/workspaces, validation errors and `401` unauthenticated.
+
+### Frontend
+* Added `lib/preferences.ts` (`localStorage` key `mothership.preferences`,
+  guarded reads/writes, `useSyncExternalStore`) with real controls for timeline
+  width (`Comfortable` 896px / `Wide` 1120px), wrap code blocks, collapse long
+  assistant messages, auto-expand diff viewer, bottom IDE status bar, startup
+  Welcome Tour, default composer mode and default reasoning effort. Synced the
+  Welcome Tour startup toggle with `welcome-tour.ts` (`resetWelcomeTour`).
+* Added `lib/code-highlight.ts` (zero-dependency line tokenizer mapping only to
+  approved tokens: royal/emerald/amber/ink-secondary/ink) and `lib/file-tree.ts`.
+* Added `components/layout/StatusBar.tsx` (`h-7` = 28px): live dot
+  `● session streaming` / `● ready`, `workspace@branch`, changed-files button
+  opening VPS Files, `Shell disabled`, permission label, `tok/s`, API health and
+  `Settings / About`; wired `setStreaming` through `session-store`/`AgentWorkspace`.
+* Upgraded `MarkdownText.tsx` code blocks (line numbers, language pill, Copy /
+  Copied ✓, syntax tinting, wrap preference), `DiffViewerCard.tsx` (auto-expand +
+  wrap), `AgentFeed.tsx` (timeline width + long-message `Show full message`) and
+  `FloatingComposer.tsx` (timeline width).
+* Upgraded `VpsFilesDrawer.tsx` with a collapsible 5-level file tree and
+  read-only line-numbered preview (`Copy`, `Insert @path in prompt`, loading and
+  crimson error states, truncation notice); `@path` queues into the composer.
+* Added `removeWorkspace(id, purgeFiles?)` in `workspace-store.tsx` and
+  `RemoveWorkspaceDialog.tsx` with confirmation + **Also delete repository files
+  from /workspaces**; wired from `WorkspaceDetails` (**Remove Repo**) and
+  Settings → Projects; session/inspector refresh follows active workspace
+  changes.
+* Replaced the Settings popup with the full-pane Settings & About workspace in
+  `SettingsDialog.tsx`: `← Back to app`, searchable left rail, mobile section
+  picker, Escape/focus trap/focus return, and sections Preferences, Appearance
+  (exact E4 radio group/roving tab stop/immediate theme contract), Shortcuts,
+  Providers (keys, set default, remove custom, seven popular `+ Connect`
+  presets), Models (live Search/All-Free-Paid/Refresh/badges/context/default),
+  Projects (search, PLAN badge, PAT add/rotate, `+ Clone Repo`, remove), Server &
+  Security (hostname, SSD bar, health, D2.1 shell disabled, AES-256-GCM/HttpOnly,
+  Sign out) and About (`MothershipMark`, Version 1.0.0, stack, Buildathon
+  credit, domain/GitHub/Docs links, Replay Welcome Tour).
+* Updated `docs/API.md`, `DESIGN.md` (§2, §5.4–§5.11, §6.2–§6.3) and
+  `ARCHITECTURE.md` §2 for the new files and IDE behavior; all locked HEX/semantic
+  tokens, solid surfaces, 2px focus rings and logical CSS remain unchanged.
+
+### Tests
+* Web: new `preferences.test.ts` (defaults/corruption/hostile storage/round-trip),
+  `code-highlight.test.ts` (keywords/strings/numbers/comments/block comments and
+  approved token classes), `g5-ui.test.ts` (file tree, StatusBar, repo removal,
+  drawer tree/preview, code blocks/preferences wiring, full-pane Settings); updated
+  `settings-appearance.test.ts`, `g1-ui.test.ts`, `markdown.test.ts`.
+* Server: extended `files.service.test.ts`; E2E suite 72 tests.
+
+### Browser verification (isolated production build on port 4310 + mock provider on 4320)
+
+| Check | Result |
+| :--- | :--- |
+| Status bar | Height 28px; `● ready`, `g5-demo@main`, `1 changed`, `Shell disabled`, `Workspace Jail`, `— tok/s`, `API OK`, `Settings / About`; changed-files button opened VPS Files; during a stream showed `● session streaming`, then `● ready` with `3 tok/s` |
+| Code block & file preview | README preview line numbers 1–11, `Copy` → `Copied ✓`, `.env` blocked with `role="alert"`; assistant fenced block line numbers 1–3, `ts` pill, Copy, token classes `text-royal-text`/`text-amber-text`/`text-emerald-text`/`text-ink-secondary`; Wrap code blocks toggled `pre` to `whitespace-pre-wrap break-words` |
+| Full-pane Settings | Covered viewport (`1912×941`), `← Back to app`, search filtered to Providers, all 8 sections; Preferences toggles changed status bar off/on, timeline width changed composer `max-w-[896px]` → `max-w-[1120px]`, wrap toggled code; Appearance Dark/Light/System switched immediately (`dark` class / `mothership.appearance`); Providers OpenRouter preset `+ Connect` created and custom `Remove` → `Confirm remove` deleted it; Fireworks key saved `configured`; Models live browser showed `All (3)`, `Free (1)`, `Paid (1)`, Mock Free/Paid + Nexus Auto `Vision`, context, default and Refresh; Projects search, `PLAN.md` badge, PAT input, `+ Clone Repo`, remove confirmation with purge checkbox soft-deleted `g5-remove` and purged its directory; Server & Security showed hostname/SSD/healthy/`Shell disabled`/AES-256-GCM/`HttpOnly; SameSite=Strict`/Sign out; About showed Version 1.0.0, stack, Buildathon credit, domain/GitHub/Docs links and `Replay Welcome Tour` reopened the tour |
+| Themes / overflow | `scrollWidth === innerWidth` at 1440 and 390 in Dark and Light (workspace + Settings); at 390 the desktop rail was hidden and the mobile section picker was visible |
+| Console | Only the known benign Zod CSP `script-src` fallback entry; zero app errors |
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm test` | **313 web passed** (25 files) + **410 server passed** (26 files) |
+| `pnpm --filter @mothership/server test:e2e` | **72 passed** (1 file) |
+| `pnpm -r build` | clean — server Done, web `✓ built in 9.74s` |
+| `git diff --check` | clean |
+
+PLAN.md: G5 checked; R3 remains unchecked. All Part 2 (G5) changes are unstaged
+and uncommitted for review.

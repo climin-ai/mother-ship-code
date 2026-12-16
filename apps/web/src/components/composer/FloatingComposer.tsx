@@ -25,6 +25,7 @@ import {
   type SessionMode,
 } from '@mothership/shared';
 import { cn } from '@/lib/utils';
+import { usePreferences } from '@/lib/preferences';
 import { api } from '@/lib/api';
 import {
   filterFileMentions,
@@ -123,6 +124,9 @@ export function FloatingComposer({
   onRemoveAttachment,
   onRetryAttachment,
 }: FloatingComposerProps) {
+  const preferences = usePreferences();
+  const timelineMaxWidth =
+    preferences.timelineWidth === 'wide' ? 'max-w-[1120px]' : 'max-w-[896px]';
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** Enter/leave depth so moving over a child element does not flicker the hint. */
@@ -356,7 +360,12 @@ export function FloatingComposer({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[896px] flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div
+      className={cn(
+        'mx-auto flex w-full flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]',
+        timelineMaxWidth,
+      )}
+    >
       {providerNeedsKey ? (
         <div
           role="status"

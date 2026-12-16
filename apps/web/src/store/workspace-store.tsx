@@ -40,6 +40,7 @@ interface WorkspaceStoreValue {
   selectWorkspace: (id: string) => void;
   closeWorkspace: (id: string) => void;
   addWorkspace: (workspace: WorkspaceDto) => void;
+  removeWorkspace: (id: string, purgeFiles?: boolean) => Promise<void>;
   toggleSidebar: () => void;
   openMobileSidebar: () => void;
   closeMobileSidebar: () => void;
@@ -136,6 +137,29 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     setActiveWorkspaceId(workspace.id);
   }, []);
 
+  const removeWorkspace = useCallback(
+    async (id: string, purgeFiles = false): Promise<void> => {
+      try {
+        await api.workspaces.remove(id, purgeFiles);
+        setWorkspaces((current) => {
+          const next = current.filter((workspace) => workspace.id !== id);
+          setActiveWorkspaceId((active) => (active === id ? (next[0]?.id ?? null) : active));
+          return next;
+        });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('mothership:workspace-removed'));
+        }
+      } catch (caught) {
+        if (caught instanceof ApiClientError && caught.isUnauthorized) {
+          onUnauthorized();
+        }
+        const message = caught instanceof Error ? caught.message : 'Could not remove workspace.';
+        throw caught instanceof Error ? caught : new Error(message);
+      }
+    },
+    [onUnauthorized],
+  );
+
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((current) => !current);
   }, []);
@@ -171,6 +195,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       selectWorkspace,
       closeWorkspace,
       addWorkspace,
+      removeWorkspace,
       toggleSidebar,
       openMobileSidebar,
       closeMobileSidebar,
@@ -198,6 +223,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       selectWorkspace,
       closeWorkspace,
       addWorkspace,
+      removeWorkspace,
       toggleSidebar,
       openMobileSidebar,
       closeMobileSidebar,

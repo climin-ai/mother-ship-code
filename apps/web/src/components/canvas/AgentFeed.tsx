@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { UIMessage } from 'ai';
 import type { AttachmentMetadata } from '@mothership/shared';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
@@ -5,6 +6,8 @@ import { indexAttachments, readAttachmentReference } from '@/lib/attachment-card
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
 import { MarkdownText } from '@/components/canvas/MarkdownText';
 import { visibleFeedMessages } from '@/lib/feed-parts';
+import { usePreferences } from '@/lib/preferences';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -52,9 +55,12 @@ export function AgentFeed({
 }: AgentFeedProps) {
   const attachmentIndex = indexAttachments(attachments);
   const visibleMessages = visibleFeedMessages(messages);
+  const preferences = usePreferences();
+  const timelineMaxWidth =
+    preferences.timelineWidth === 'wide' ? 'max-w-[1120px]' : 'max-w-[896px]';
   if (visibleMessages.length === 0) {
     return (
-      <div className="mx-auto w-full max-w-[896px] px-4 py-10">
+      <div className={cn('mx-auto w-full px-4 py-10', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col gap-2 p-6">
             <h1 className="text-page-title text-ink">No prompts yet</h1>
@@ -88,7 +94,7 @@ export function AgentFeed({
     <div
       aria-live="polite"
       aria-label="Agent conversation"
-      className="mx-auto flex w-full max-w-[896px] flex-col gap-4 px-4 py-6"
+      className={cn('mx-auto flex w-full flex-col gap-4 px-4 py-6', timelineMaxWidth)}
     >
       {visibleMessages.map((message) => {
         const isUser = message.role === 'user';
@@ -115,11 +121,7 @@ export function AgentFeed({
 
                   if (!isUser) {
                     return (
-                      <MarkdownText
-                        key={`${message.id}-text-${index}`}
-                        text={part.text}
-                        className="text-body text-ink"
-                      />
+                      <AssistantMessageText key={`${message.id}-text-${index}`} text={part.text} />
                     );
                   }
 
@@ -189,5 +191,30 @@ export function AgentFeed({
         );
       })}
     </div>
+  );
+}
+
+const COLLAPSE_THRESHOLD = 1200;
+
+function AssistantMessageText({ text }: { text: string }) {
+  const preferences = usePreferences();
+  const [expanded, setExpanded] = useState(false);
+  const isLong = text.length > COLLAPSE_THRESHOLD;
+  const collapsed = preferences.collapseLongMessages && isLong && !expanded;
+  const shown = collapsed ? `${text.slice(0, COLLAPSE_THRESHOLD)}…` : text;
+
+  return (
+    <>
+      <MarkdownText text={shown} className="text-body text-ink" />
+      {preferences.collapseLongMessages && isLong ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          className="w-fit rounded-md border border-line bg-card px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {expanded ? 'Show less' : 'Show full message'}
+        </button>
+      ) : null}
+    </>
   );
 }

@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { copyTextToClipboard } from '@/lib/clipboard';
+import { tokenizeCode, tokenClass } from '@/lib/code-highlight';
+import { usePreferences } from '@/lib/preferences';
 import { cn } from '@/lib/utils';
 import {
   parseMarkdown,
@@ -158,6 +160,8 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] {
 }
 
 function CodeBlock({ language, code }: { language: string | null; code: string }) {
+  const preferences = usePreferences();
+  const lines = useMemo(() => tokenizeCode(code, language), [code, language]);
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -182,7 +186,9 @@ function CodeBlock({ language, code }: { language: string | null; code: string }
   return (
     <div className="max-w-full overflow-hidden rounded-md border border-line bg-canvas">
       <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
-        <span className="font-mono text-micro text-ink-secondary">{language ?? 'code'}</span>
+        <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
+          {language ?? 'code'}
+        </span>
         <button
           type="button"
           aria-label="Copy code"
@@ -192,8 +198,38 @@ function CodeBlock({ language, code }: { language: string | null; code: string }
           {copied ? 'Copied ✓' : 'Copy'}
         </button>
       </div>
-      <pre className="max-w-full overflow-x-auto bg-canvas p-3 font-mono text-code text-ink">
-        <code className="whitespace-pre">{code}</code>
+      <pre
+        className={cn(
+          'max-w-full overflow-x-auto bg-canvas p-3 font-mono text-code text-ink',
+          preferences.wrapCodeBlocks && 'whitespace-pre-wrap break-words',
+        )}
+      >
+        <code className="block">
+          {lines.map((line) => (
+            <span key={line.number} className="flex min-w-0">
+              <span
+                aria-hidden="true"
+                className="me-3 inline-block w-8 shrink-0 select-none text-end text-ink-secondary"
+              >
+                {line.number}
+              </span>
+              <span
+                className={cn(
+                  'min-w-0 flex-1',
+                  preferences.wrapCodeBlocks ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+                )}
+              >
+                {line.tokens.length === 0
+                  ? '\u00A0'
+                  : line.tokens.map((token, tokenIndex) => (
+                      <span key={tokenIndex} className={tokenClass(token.kind)}>
+                        {token.text}
+                      </span>
+                    ))}
+              </span>
+            </span>
+          ))}
+        </code>
       </pre>
     </div>
   );

@@ -2472,3 +2472,81 @@ describe('G4 provider model discovery', () => {
     }
   });
 });
+
+describe('G5 read-only workspace file preview', () => {
+  it('returns file content with path jail, protected-path and error enforcement', async () => {
+    const file = path.join(workspacePath, 'g5-preview.txt');
+    await fs.writeFile(file, 'first line\nsecond line\n');
+    const envFile = path.join(workspacePath, '.env');
+    const dir = path.join(workspacePath, 'g5-preview-dir');
+    await fs.writeFile(envFile, 'SECRET=1\n');
+    await fs.mkdir(dir, { recursive: true });
+
+    try {
+      const ok = await api(
+        `/api/v1/workspaces/${workspaceId}/file?path=${encodeURIComponent('g5-preview.txt')}`,
+      );
+      expect(ok.status).toBe(200);
+      await expect(ok.json()).resolves.toEqual({
+        workspace_id: workspaceId,
+        path: 'g5-preview.txt',
+        content: 'first line\nsecond line',
+        total_lines: 2,
+        truncated: false,
+      });
+
+      const missingParam = await api(`/api/v1/workspaces/${workspaceId}/file`);
+      expect(missingParam.status).toBe(400);
+      await expect(missingParam.json()).resolves.toMatchObject({
+        error: { code: 'VALIDATION_ERROR' },
+      });
+
+      const directory = await api(
+        `/api/v1/workspaces/${workspaceId}/file?path=${encodeURIComponent('g5-preview-dir')}`,
+      );
+      expect(directory.status).toBe(400);
+      await expect(directory.json()).resolves.toMatchObject({
+        error: { code: 'VALIDATION_ERROR' },
+      });
+
+      const missingFile = await api(
+        `/api/v1/workspaces/${workspaceId}/file?path=${encodeURIComponent('nope.txt')}`,
+      );
+      expect(missingFile.status).toBe(404);
+      await expect(missingFile.json()).resolves.toMatchObject({
+        error: { code: 'NOT_FOUND' },
+      });
+
+      const missingWorkspace = await api(
+        `/api/v1/workspaces/ws_missing/file?path=${encodeURIComponent('g5-preview.txt')}`,
+      );
+      expect(missingWorkspace.status).toBe(404);
+
+      const protectedEnv = await api(
+        `/api/v1/workspaces/${workspaceId}/file?path=${encodeURIComponent('.env')}`,
+      );
+      expect(protectedEnv.status).toBe(403);
+      await expect(protectedEnv.json()).resolves.toMatchObject({
+        error: { code: 'SANDBOX_VIOLATION' },
+      });
+
+      const traversal = await api(
+        `/api/v1/workspaces/${workspaceId}/file?path=${encodeURIComponent('../secret.txt')}`,
+      );
+      expect(traversal.status).toBe(403);
+      await expect(traversal.json()).resolves.toMatchObject({
+        error: { code: 'SANDBOX_VIOLATION' },
+      });
+
+      const unauthenticated = await app.request(
+        `http://mothership.test/api/v1/workspaces/${workspaceId}/file?path=g5-preview.txt`,
+        { headers: { host: 'mothership.test' } },
+      );
+      expect(unauthenticated.status).toBe(401);
+    } finally {
+      await fs.rm(file, { force: true });
+      await fs.rm(envFile, { force: true });
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});
