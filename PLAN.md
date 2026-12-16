@@ -306,7 +306,7 @@
 
 ## Phase D: Release image (scheduled after Phase F)
 
-- [ ] **D4 Build and smoke-test the release image**
+- [x] **D4 Build and smoke-test the release image**
   * Priority: Critical
   * Build: Rebuild against the final release revision after the appearance and attachment work and repeat the smoke checks: clean build, Compose startup, health, admin auth, persistent storage, non-root execution, cloning, command execution, attachment upload, both themes, HTTPS and CSP. Record the image size, commit SHA and results.
   * Files: `VERIFICATION.md`, `Dockerfile`, `docker-compose.yml`

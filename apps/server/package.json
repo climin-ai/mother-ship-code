@@ -3,11 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Mothership Code API — Hono, Vercel AI SDK, better-sqlite3 and the 6-tool sandbox.",
+  "description": "Mothership Code API \u2014 Hono, Vercel AI SDK, better-sqlite3 and the 6-tool sandbox.",
   "main": "dist/index.js",
   "scripts": {
     "dev": "cd ../.. && tsx watch --env-file-if-exists=.env apps/server/src/index.ts",
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --sourcemap --outfile=dist/index.js --external:better-sqlite3",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --sourcemap --outfile=dist/index.js --external:better-sqlite3 --external:sharp --banner:js=\"import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);\"",
     "start": "cd ../.. && node --env-file-if-exists=.env apps/server/dist/index.js",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",

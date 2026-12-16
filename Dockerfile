@@ -44,8 +44,11 @@ RUN pnpm --filter @mothership/web build \
  && pnpm --filter @mothership/server build
 
 # A self-contained production tree for the server: package.json + dist +
-# node_modules with only runtime dependencies (better-sqlite3 is the only
-# external in the esbuild bundle, and its native binding is already compiled).
+# node_modules with only runtime dependencies. better-sqlite3 and sharp are the
+# two externals in the esbuild bundle: both are native/prebuilt modules whose
+# loaders do dynamic `require`s that cannot be inlined into an ESM bundle, so
+# they resolve from this deployed node_modules at runtime (sharp's prebuilt
+# `@img/sharp-*` packages ship with it).
 RUN pnpm deploy --filter @mothership/server --prod /out/server \
  && rm -rf /out/server/src /out/server/tsconfig.json /out/server/vitest.config.ts
 

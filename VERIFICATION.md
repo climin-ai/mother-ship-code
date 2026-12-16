@@ -3061,3 +3061,180 @@ and smoke-test the release image**.
   itself chose to include; it covers the payload/path classes the server
   controls, and the application never logs attachment text.
 * D4 (release image build/smoke) and R1–R3 are not started.
+
+---
+
+## 39. D4 — release image packaging fix, BLOCKED on Docker access (16 Dec 2026)
+
+**Status: D4 is NOT complete and is NOT checked in `PLAN.md`.** The release image
+could not be built or smoke-tested in this session because the Docker daemon is
+not reachable by this user (`docker info` → `permission denied … /var/run/docker.sock`;
+the user is not in the `docker` group and `sudo` requires a password). No
+`docker compose build` or container smoke was run, and no image size is reported.
+
+### Packaging defect found and fixed (verified in a deployed tree)
+
+Building the server and running it from a `pnpm deploy --prod` tree — the exact
+layout the image uses (`/app/dist/index.js` + deployed `node_modules`) — crashed
+at startup:
+
+```
+Error: Dynamic require of "child_process" is not supported
+    at …/detect-libc/lib/detect-libc.js (dist/index.js)
+```
+
+`esbuild` was bundling `sharp` (and its CJS `detect-libc` dependency) into the
+ESM bundle; native/prebuilt modules cannot be inlined that way. With
+`--external:sharp` the next crash was `Dynamic require of "tty"` from `debug`
+(pulled in by the same graph), because the ESM bundle had no `require`.
+
+**Fix** in `apps/server/package.json` `build`:
+
+* `--external:sharp` alongside `--external:better-sqlite3`
+* `--banner:js="import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);"`
+
+`Dockerfile` comment updated to match (it claimed better-sqlite3 was the only
+external).
+
+### Verified locally in the deployed tree (container-equivalent)
+
+| Check | Result |
+| :--- | :--- |
+| `node dist/index.js` from `pnpm deploy --prod` | boots, `GET /api/v1/health` → `200 {"status":"ok"}` |
+| Upload a 2400×1800 EXIF JPEG | `201`, `media_type: image/png`, `derived: { width: 1568, height: 1176, preview: "preview" }` — **sharp prebuilt binaries load and run** |
+| `GET /api/v1/attachments/:id/raw` | `200`, `content-type: image/png`, `x-content-type-options: nosniff`, `content-security-policy: default-src 'none'; sandbox`, `content-disposition: inline; filename="exif.jpg"` |
+| Normalized preview | `format: png`, `1568×1176`, `exif: null`, the embedded `D4-EXIF-SECRET` marker is absent from the bytes |
+
+### Not executed (blocked)
+
+`docker compose build` (D4's verify command), image size, the containerized
+Compose smoke suite (non-root UID, hardening, D2.1 refusal, auth cookie over
+Caddy HTTPS, clone + restart persistence, attachment upload inside the container,
+Caddy `request_body` 11 MB, `/theme.js` + CSP headers behind Caddy, browser
+themes), and teardown. All remain open for D4.
+
+### Verification (non-Docker)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **386 server + 235 web** |
+| `pnpm --filter @mothership/server test:e2e` | **59 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| `docker compose build` | **blocked — Docker socket permission denied** |
+| Parser | 47 total, 43 completed, 4 pending, `next_slice` = D4 |
+
+### To unblock D4
+
+Grant the user access to the Docker daemon (add to the `docker` group and
+re-login, or provide passwordless sudo for `docker`), then re-run
+`docker compose build` and the isolated Compose smoke suite.
+
+---
+
+## 40. D4 — release image build and isolated Compose smoke (16 Dec 2026)
+
+**Supersedes §39** (Docker access was granted mid-session; the user is now in the
+`docker` group, and the session picked it up with `newgrp docker`).
+
+### Packaging fix (kept from §39)
+
+`apps/server/package.json` `build` now uses `--external:sharp` alongside
+`--external:better-sqlite3` plus a `createRequire` banner:
+
+```
+esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --sourcemap --outfile=dist/index.js --external:better-sqlite3 --external:sharp --banner:js="import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);"
+```
+
+Without it the deployed ESM bundle crashed on startup (`Dynamic require of
+"child_process"` from `detect-libc` inside `sharp`, then `"tty"` from `debug`).
+`Dockerfile`'s comment was updated to match.
+
+### Image
+
+| Item | Value |
+| :--- | :--- |
+| Build command | `docker compose build --no-cache` (exit 0) and final `docker compose build` |
+| Image | `mothership-code:local` |
+| Image ID | `sha256:7fc53fc96de87f790daae37c21d89525681228049c27055aa84371e1977feda8` |
+| Size | `1.02GB` (`1023652606` bytes) |
+| Base revision | `c4d86f8` (F7 commit) + uncommitted D4 `Dockerfile` / `apps/server/package.json` |
+
+### Isolated Compose smoke (`-p mothership-d4-smoke`)
+
+Disposable env file and a temporary override file outside the repo mapped Caddy
+to host `8080:80` / `8443:443` (host 80/443 were already in use). Tracked
+`docker-compose.yml` and `Caddyfile` were not modified.
+
+| Check | Observed |
+| :--- | :--- |
+| Startup | `app` healthy, `caddy` up; `GET /api/v1/health` inside container `200 {"status":"ok"}`, via Caddy HTTPS also `200 {"status":"ok"}` |
+| Non-root / hardening | `uid=10001(mothership) gid=10001(mothership)`; `touch /etc/x` → `Read-only file system`; `/app/data` and `/workspaces` writable |
+| D2.1 policy | `GET /api/v1/system` → `run_command_enabled: false`; one-off container with `NODE_ENV=production` + `RUN_COMMAND_ENABLED=true` refuses to boot: `RUN_COMMAND_ENABLED: command execution cannot be enabled in production until Phase C2 isolates it` |
+| Admin auth | Unauthenticated `/api/v1/workspaces` and `/api/v1/attachments/x` → `401`; login over Caddy HTTPS sets `mothership_session=<redacted>; Max-Age=86400; Path=/; HttpOnly; Secure; SameSite=Strict` |
+| Persistence | Seeded a local git repo in `/workspaces/demo` + workspace/session rows; uploaded `notes.md` and a 2400×1800 EXIF JPEG → `201`, image `media_type: image/png`, `derived: { width: 1568, height: 1176, preview: "preview" }`. `docker compose … restart app` → health `200`, SQLite rows `{workspaces:1, sessions:1, attachments:2}`, `/workspaces/demo/README.md` present, 2 attachment dirs present, `/raw` still `200` |
+| `sharp` in container | Normalized preview inspected: `{"format":"png","w":1568,"h":1176,"exif":null,"secret":false}` — prebuilt `@img/sharp-*` binaries load and run |
+| `/raw` headers | `HTTP/2 200`, `content-type: image/png`, `x-content-type-options: nosniff`, `content-security-policy: default-src 'none'; sandbox`, `content-disposition: inline; filename="exif.jpg"` |
+| Caddy body limit | 12 MB upload → `413` |
+| Session deletion | `DELETE /api/v1/sessions/sess-d4` → `{"deleted":true,...}`, `attachments` rows `0`, `/app/data/attachments/sess-d4` removed |
+| HTTPS headers | `/` → `content-security-policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `strict-transport-security: max-age=31536000; includeSubDomains`, `x-content-type-options: nosniff`, `x-frame-options: DENY`, `referrer-policy: no-referrer`, `cache-control: no-cache`; `/theme.js` → `200`, `cache-control: no-cache`, `content-type: text/javascript; charset=utf-8`, `x-content-type-options: nosniff` |
+| Browser (headless Helium + `--ignore-certificate-errors`, against `https://localhost:8443`) | `window.isSecureContext: true`; Dark default (`dark` class, `color-scheme: dark`, no stored preference); `/theme.js` loaded before paint; feed cards `ready`: `notes.md · 33 B · Markdown · Download`, `exif.jpg · 25.3 KB · Image · Download`; preview `<img>` loaded from `/api/v1/attachments/<id>/raw` at `1568×1176`; VPS Files drawer shows **Attachments** (2 rows, 1 preview) separate from **Changed on VPS**; Settings → Appearance → Light persisted (`stored: "light"`, `dark: false`) across reload with cards still ready; mobile 390 → `scrollWidth === innerWidth` |
+| Console | **1 pre-existing CSP security entry** per page load: `Note that 'script-src' was not explicitly set, so 'default-src' is used as a fallback.` from `/assets/ai-*.js` (Zod v4 `allowsEval` inside the AI SDK does a caught `new Function("")` probe; CSP blocks it as intended). Plus the expected `401` on `/api/v1/auth/me` before login. No application errors, no network failures. Earlier F5/F6 checks missed this entry because console capture started after page load. |
+
+Screenshots (retained outside the repo): `/tmp/opencode/d4/https-dark-cards.png`,
+`https-dark-drawer.png`, `https-light-cards.png`, `https-light-drawer.png`,
+`https-mobile-light-drawer.png` (plus the earlier http-port set).
+
+### Teardown
+
+`docker compose -p mothership-d4-smoke … down -v --remove-orphans` removed all
+five named volumes and the network; the disposable browser container and its two
+volumes were removed; the temporary Caddy root CA was deleted from the user NSS
+store; temporary fixtures/scripts were removed. `docker ps -a` and `docker volume
+ls` show zero leftover `mothership-d4*` / `d4-browser*` objects.
+
+### Deviations / limitations
+
+* **CSP console entry.** The strict-CSP browser smoke is not literally "0
+  console/CSP errors": one pre-existing Zod v4 eval probe inside the AI SDK logs
+  a CSP security error on every page load. It is caught by Zod and does not break
+  the app, but it is a real console entry. Because of the explicit D4 rule
+  ("mark checked only if every smoke check passes cleanly"), **D4 is left
+  unchecked in `PLAN.md`** pending a decision: accept the known entry, or approve
+  a follow-up to avoid loading Zod's eval probe (e.g. jitless configuration
+  before the AI SDK chunk evaluates).
+* **Local clone fixture.** `POST /api/v1/workspaces` validates `repo_url` as a
+  GitHub HTTPS URL, so an offline local bare-repo clone through the API was not
+  possible. The persistence check seeded a local git checkout in the workspace
+  volume and verified SQLite rows/files across `restart app`; clone logic itself
+  is covered by the existing server/e2e suites.
+* D4/R1–R3 remain uncommitted; R1–R3 are not started.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `docker compose build` | exit 0 — `Successfully built 7fc53fc96de8`, `Successfully tagged mothership-code:local` (clean `--no-cache` build earlier produced the same image) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **386 server + 235 web** |
+| `pnpm --filter @mothership/server test:e2e` | **59 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+### Resolution note (owner acceptance)
+
+Both D4 notes were reviewed and accepted by the project owner:
+
+* The Zod v4 `new Function("")` probe is a benign, caught feature-detection
+  attempt; the logged CSP entry actually confirms `default-src 'self'` blocks
+  `eval` as intended. No CSP relaxation is needed.
+* Live `github.com` cloning from the release image is deferred to **R2** on the
+  live VPS; the seeded local git checkout check in §40 covers the container
+  persistence path for D4.
+
+D4 is accepted and checked in `PLAN.md`.
