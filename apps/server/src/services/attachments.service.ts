@@ -628,6 +628,43 @@ export async function readNormalizedText(
   return { text: bytes.toString('utf8'), metadata };
 }
 
+/**
+ * F4: the normalized preview of an image, pinned to one session.
+ *
+ * The chat pipeline never touches the original bytes: it reads the sanitized,
+ * downscaled, metadata-free `preview`, and the session pin means an id from
+ * another session cannot be resolved even if the caller supplies it.
+ */
+export async function readAttachmentPreviewInSession(
+  sessionId: string,
+  id: string,
+): Promise<{ bytes: Buffer; metadata: AttachmentMetadata }> {
+  const safeSession = assertSafeId(sessionId, 'session_id');
+  const safeId = assertSafeId(id, 'attachment_id');
+  const row = findAttachmentInSession(safeSession, safeId);
+
+  if (!row) throw new ApiError('NOT_FOUND', 'Attachment not found');
+
+  if (row.kind !== 'image') {
+    throw new ApiError('VALIDATION_ERROR', 'Attachment is not an image');
+  }
+
+  if (row.status !== 'ready') {
+    throw new ApiError('CONFLICT', 'Attachment is not ready');
+  }
+
+  const directory = await attachmentDirectory(row.session_id, row.id);
+  const filePath = path.join(directory, PREVIEW_FILE);
+
+  await assertContainedFile(filePath);
+
+  const bytes = await fs.readFile(filePath).catch(() => {
+    throw new ApiError('NOT_FOUND', 'Attachment content is not available');
+  });
+
+  return { bytes, metadata: toAttachmentMetadata(row) };
+}
+
 /** Update the processing outcome of an existing attachment. */
 export function updateAttachmentStatus(
   sessionId: string,
@@ -722,6 +759,7 @@ export const attachmentStorage = {
   read: readAttachmentBytes,
   readById: readAttachmentById,
   readNormalizedText,
+  readAttachmentPreviewInSession,
   update: updateAttachmentStatus,
   bytes: sessionAttachmentBytes,
   delete: deleteAttachment,

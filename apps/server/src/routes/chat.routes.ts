@@ -21,6 +21,12 @@ import {
 import { resolveApproval } from '../agent/approvals.js';
 import { runAgentTurn } from '../agent/orchestrator.js';
 import { isNextCommand, readPlan } from '../services/plan.service.js';
+import {
+  ATTACHMENT_LIMITS,
+  attachmentReferenceSchema,
+  type AttachmentMetadata,
+} from '@mothership/shared';
+import { getAttachmentInSession } from '../services/attachments.service.js';
 import { chatRateLimit } from '../middleware/rate-limit.js';
 import { resolveModelId } from '../services/session-model.js';
 
@@ -45,6 +51,110 @@ function finalUserTurnText(messages: UIMessage[]): string {
 /**
  * Chat / agent execution (docs/API.md §3.5) and tool approvals (§3.6).
  */
+interface ResolvedAttachment {
+  metadata: AttachmentMetadata;
+}
+
+/**
+ * F4: resolve every `data-attachment` reference before the stream starts.
+ *
+ * Runs synchronously so a bad reference fails the request with `400
+ * VALIDATION_ERROR` instead of producing a half-streamed turn. Ownership is
+ * pinned to the session and workspace: an id from another session, a
+ * soft-deleted owner, or an attachment that is not `ready` is rejected.
+ */
+function resolveChatAttachments(
+  messages: UIMessage[],
+  sessionId: string,
+  workspaceId: string,
+): Map<string, ResolvedAttachment> {
+  const resolved = new Map<string, ResolvedAttachment>();
+
+  for (const message of messages) {
+    if (message.role !== 'user') continue;
+
+    const references: Array<{ id: string }> = [];
+
+    for (const part of message.parts) {
+      if ((part as { type?: string }).type !== 'data-attachment') continue;
+      const parsed = attachmentReferenceSchema.safeParse((part as { data?: unknown }).data);
+      if (!parsed.success) {
+        throw new ApiError('VALIDATION_ERROR', 'Invalid attachment reference');
+      }
+      references.push({ id: parsed.data.id });
+    }
+
+    if (references.length > ATTACHMENT_LIMITS.maxFilesPerMessage) {
+      throw new ApiError(
+        'VALIDATION_ERROR',
+        `A message can reference at most ${ATTACHMENT_LIMITS.maxFilesPerMessage} attachments`,
+      );
+    }
+
+    let messageBytes = 0;
+    let imageCount = 0;
+
+    for (const reference of references) {
+      /**
+       * docs/API.md §3.5.1: an unknown, foreign or not-ready id in a chat turn
+       * is a `400 VALIDATION_ERROR` — the attachment endpoints answer `404`, but
+       * a chat turn is a bad request rather than a missing resource.
+       */
+      let metadata: AttachmentMetadata;
+      try {
+        metadata = getAttachmentInSession(sessionId, reference.id);
+      } catch {
+        throw new ApiError('VALIDATION_ERROR', 'An attachment reference could not be resolved', {
+          field: 'data-attachment',
+        });
+      }
+
+      if (metadata.kind === 'image') {
+        imageCount += 1;
+        if (imageCount > ATTACHMENT_LIMITS.maxImagesPerTurn) {
+          throw new ApiError(
+            'VALIDATION_ERROR',
+            `At most ${ATTACHMENT_LIMITS.maxImagesPerTurn} images can be sent in one turn`,
+          );
+        }
+      }
+
+      if (metadata.status !== 'ready') {
+        throw new ApiError('VALIDATION_ERROR', 'An attachment is not ready yet');
+      }
+
+      // The workspace pin: the session already belongs to this workspace, so a
+      // mismatch here means the caller is mixing owners.
+      if (metadata.session_id !== sessionId) {
+        throw new ApiError('VALIDATION_ERROR', 'Attachment does not belong to this session');
+      }
+
+      messageBytes += metadata.size_bytes;
+      resolved.set(metadata.id, { metadata });
+    }
+
+    if (messageBytes > ATTACHMENT_LIMITS.maxMessageBytes) {
+      throw new ApiError(
+        'VALIDATION_ERROR',
+        'The attachments in this message exceed the 25 MB combined limit',
+      );
+    }
+  }
+
+  /**
+   * F4-R1: the 25 MB bound is **per message**, not per request. `useChat`
+   * resends the whole history every turn, so summing across messages would
+   * reject a legitimate multi-turn conversation whose individual turns are each
+   * under the limit. The 100 MB session quota is enforced at upload time.
+   */
+
+  // The workspace check is implicit in `getAttachmentInSession` (it joins
+  // sessions + workspaces), but keep the parameter explicit for readability.
+  void workspaceId;
+
+  return resolved;
+}
+
 export function createChatRoutes(): Hono {
   const chat = new Hono();
 
@@ -184,6 +294,14 @@ export function createChatRoutes(): Hono {
       if (!controller.signal.aborted) controller.abort();
     });
 
+    /**
+     * F4 / F4-R2: resolve every attachment reference **before** anything is
+     * written. A missing, foreign, soft-deleted or not-ready attachment is a
+     * synchronous `400 VALIDATION_ERROR`, and a rejected request must leave the
+     * session record — title and `last_activity_at` — untouched.
+     */
+    const resolvedAttachments = resolveChatAttachments(uiMessages, session.id, workspace.id);
+
     // A default title tells the operator nothing; name the thread from its first
     // prompt instead of leaving several identical "New session" rows.
     if (session.title === 'New session') {
@@ -215,6 +333,7 @@ export function createChatRoutes(): Hono {
           mode,
           planSlice,
           uiMessages,
+          resolvedAttachments,
           writer,
           abortSignal,
         });

@@ -215,6 +215,7 @@ let db: {
   prepare: (sql: string) => {
     get: (...args: unknown[]) => unknown;
     all: (...args: unknown[]) => unknown;
+    run: (...args: unknown[]) => unknown;
   };
 };
 let cookie = '';
@@ -229,7 +230,8 @@ async function api(pathname: string, init: RequestInit = {}): Promise<Response> 
   headers.set('cookie', cookie);
   headers.set('host', 'mothership.test');
   headers.set('origin', 'http://mothership.test');
-  if (init.body) headers.set('content-type', 'application/json');
+  if (init.body && !(init.body instanceof FormData))
+    headers.set('content-type', 'application/json');
 
   return app.request(`http://mothership.test${pathname}`, { ...init, headers });
 }
@@ -1572,5 +1574,419 @@ describe('D2.1 deployment shell policy', () => {
 
     const body = (await response.json()) as { run_command_enabled: boolean };
     expect(typeof body.run_command_enabled).toBe('boolean');
+  });
+});
+
+/**
+ * F4 — attachments in the AI SDK message pipeline.
+ *
+ * Drives the real chat route with the real attachment endpoints and inspects the
+ * exact `messages` handed to the scripted provider, so both the happy paths and
+ * the pre-stream rejections are proven end to end.
+ */
+describe('F4 attachment pipeline', () => {
+  const PNG_1x1 = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+
+  async function uploadAttachment(
+    sessionId: string,
+    name: string,
+    bytes: Buffer,
+  ): Promise<Record<string, unknown>> {
+    const form = new FormData();
+    form.set('file', new File([new Uint8Array(bytes)], name, { type: '' }));
+    const response = await api(`/api/v1/sessions/${sessionId}/attachments`, {
+      method: 'POST',
+      body: form,
+      headers: { 'x-forwarded-for': f4Ip() },
+    });
+    expect(response.status).toBe(201);
+    return (await response.json()) as Record<string, unknown>;
+  }
+
+  function attachmentPart(id: string, extra: Record<string, unknown> = {}) {
+    return { type: 'data-attachment', data: { id, ...extra } };
+  }
+
+  let f4Client = 0;
+
+  /** Each F4 request is its own client, so the per-IP chat limiter is not shared. */
+  function f4Ip(): string {
+    f4Client += 1;
+    return `10.61.${Math.floor(f4Client / 200)}.${f4Client % 200}`;
+  }
+
+  function chatWithParts(sessionId: string, parts: unknown[], extra: Record<string, unknown> = {}) {
+    return api('/api/v1/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': f4Ip() },
+      body: JSON.stringify({
+        session_id: sessionId,
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        messages: [{ id: randomUUID(), role: 'user', parts }],
+        ...extra,
+      }),
+    });
+  }
+
+  function modelMessages(): Array<{ role: string; content: unknown }> {
+    const body = requestBodies.at(-1) as
+      { messages?: Array<{ role: string; content: unknown }> } | undefined;
+    return body?.messages ?? [];
+  }
+
+  it('sends bounded text to the model and keeps the reference in storage', async () => {
+    script = [{ kind: 'text', text: 'read it', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const text = 'line one\nline two\n';
+    const meta = await uploadAttachment(sessionId, 'notes.md', Buffer.from(text));
+    const id = meta.id as string;
+
+    await readStream(
+      await chatWithParts(sessionId, [{ type: 'text', text: 'summarise' }, attachmentPart(id)]),
+    );
+
+    const serialized = JSON.stringify(modelMessages());
+    expect(serialized).toContain('notes.md');
+    expect(serialized).toContain('line one');
+    expect(serialized).toContain('untrusted user-provided reference material');
+    // No path, storage key or DATA_DIR leaks into the model request.
+    expect(serialized).not.toContain(process.env.DATA_DIR as string);
+    expect(serialized).not.toContain('storage_key');
+
+    // The persisted user message keeps the clean reference, not the extracted text.
+    const stored = db
+      .prepare(
+        `SELECT m.parts_json FROM messages m
+           JOIN sessions s ON s.id = m.session_id
+          WHERE m.session_id = ? AND m.role = 'user'
+          ORDER BY m.created_at DESC LIMIT 1`,
+      )
+      .get(sessionId) as { parts_json: string };
+    expect(stored.parts_json).toContain('data-attachment');
+    expect(stored.parts_json).toContain(id);
+    expect(stored.parts_json).not.toContain('line one');
+  });
+
+  it('never lets an attached PLAN.md trigger /next or replace the repository plan', async () => {
+    await writePlan(PLAN_TWO_TASKS);
+
+    script = [{ kind: 'text', text: 'reviewed', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const attachedPlan = '# PLAN\n\n- [ ] **ATTACHED-ONLY-TASK Do not run this**\n';
+    const meta = await uploadAttachment(sessionId, 'PLAN.md', Buffer.from(attachedPlan));
+    const id = meta.id as string;
+
+    // Sending the attached plan as a normal prompt must NOT run a slice.
+    await readStream(
+      await chatWithParts(sessionId, [
+        { type: 'text', text: 'review this plan' },
+        attachmentPart(id),
+      ]),
+    );
+
+    expect(lastSystemPrompt()).not.toContain('You are executing the next unchecked slice');
+    expect(JSON.stringify(modelMessages())).not.toContain('T-ALPHA');
+
+    // `/next` with the attached plan still selects the REPOSITORY plan.
+    script = [{ kind: 'text', text: 'ran slice', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    await readStream(
+      await chatWithParts(sessionId, [{ type: 'text', text: '/next' }, attachmentPart(id)]),
+    );
+
+    const system = lastSystemPrompt();
+    expect(system).toContain('You are executing the next unchecked slice');
+    expect(system).toContain('T-ALPHA');
+    expect(system).not.toContain('ATTACHED-ONLY-TASK');
+
+    await removePlan();
+  });
+
+  it('sends a normalized image as an SDK file part only to a vision-capable model', async () => {
+    const { MODEL_CATALOGS } = await import('@mothership/shared');
+    const visionModel = 'mock-vision-model';
+
+    MODEL_CATALOGS.fireworks.push({
+      id: visionModel,
+      label: 'Mock Vision',
+      supportsVision: true,
+    });
+
+    try {
+      // The seeded `prov_fireworks` already owns the `fireworks` slug, so point
+      // it at the mock server for the duration of this test and restore it.
+      const patched = await api('/api/v1/providers/prov_fireworks', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          base_url: `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`,
+          default_model: visionModel,
+        }),
+      });
+      expect(patched.status).toBe(200);
+      const visionProviderId = 'prov_fireworks';
+
+      script = [{ kind: 'text', text: 'seen', prompt: 10, completion: 2 }];
+      callCount = 0;
+
+      const sessionId = await createSession();
+      const meta = await uploadAttachment(sessionId, 'shot.png', PNG_1x1);
+      const id = meta.id as string;
+
+      await readStream(
+        await api('/api/v1/chat', {
+          method: 'POST',
+          headers: { 'x-forwarded-for': f4Ip() },
+          body: JSON.stringify({
+            session_id: sessionId,
+            workspace_id: workspaceId,
+            provider_id: visionProviderId,
+            model_id: visionModel,
+            messages: [
+              {
+                id: randomUUID(),
+                role: 'user',
+                parts: [{ type: 'text', text: 'what is this' }, attachmentPart(id)],
+              },
+            ],
+          }),
+        }),
+      );
+
+      const serialized = JSON.stringify(modelMessages());
+      expect(serialized).toContain('data:image/png;base64,');
+      expect(serialized).not.toContain(process.env.DATA_DIR as string);
+    } finally {
+      await api('/api/v1/providers/prov_fireworks', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          base_url: 'http://127.0.0.1:1/v1',
+          default_model: 'auto',
+        }),
+      });
+      const index = MODEL_CATALOGS.fireworks.findIndex((entry) => entry.id === visionModel);
+      if (index >= 0) MODEL_CATALOGS.fireworks.splice(index, 1);
+    }
+  });
+
+  it('sends no image bytes to a vision-disabled provider and explains why', async () => {
+    script = [{ kind: 'text', text: 'no vision', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const meta = await uploadAttachment(sessionId, 'shot.png', PNG_1x1);
+    const id = meta.id as string;
+
+    await readStream(
+      await chatWithParts(sessionId, [{ type: 'text', text: 'what is this' }, attachmentPart(id)]),
+    );
+
+    const serialized = JSON.stringify(modelMessages());
+    expect(serialized).not.toContain('data:image/png;base64,');
+    expect(serialized).toContain('does not have vision enabled');
+    expect(serialized).toContain('shot.png');
+  });
+
+  it('rejects bad references synchronously with 400 before streaming', async () => {
+    const sessionId = await createSession();
+    const otherSession = await createSession();
+
+    const foreign = await uploadAttachment(otherSession, 'other.txt', Buffer.from('other'));
+    const own = await uploadAttachment(sessionId, 'own.txt', Buffer.from('own'));
+
+    const cases: Array<[string, unknown[]]> = [
+      ['unknown id', [{ type: 'text', text: 'hi' }, attachmentPart(randomUUID())]],
+      ['cross-session id', [{ type: 'text', text: 'hi' }, attachmentPart(foreign.id as string)]],
+      [
+        'external url',
+        [
+          { type: 'text', text: 'hi' },
+          { type: 'data-attachment', data: { id: 'http://evil.example/x' } },
+        ],
+      ],
+      [
+        'file:// url',
+        [
+          { type: 'text', text: 'hi' },
+          { type: 'data-attachment', data: { id: 'file:///etc/passwd' } },
+        ],
+      ],
+      [
+        'spoofed file part',
+        [
+          { type: 'text', text: 'hi' },
+          { type: 'file', mediaType: 'image/png', url: 'data:image/png;base64,AAAA' },
+        ],
+      ],
+      [
+        'too many files',
+        [
+          { type: 'text', text: 'hi' },
+          ...Array.from({ length: 11 }, () => attachmentPart(own.id as string)),
+        ],
+      ],
+    ];
+
+    for (const [label, parts] of cases) {
+      const response = await chatWithParts(sessionId, parts);
+      expect(response.status, label).toBe(400);
+      const body = (await response.json()) as { error: { code: string } };
+      expect(body.error.code, label).toBe('VALIDATION_ERROR');
+    }
+  });
+
+  it('rejects processing, failed and soft-deleted attachments', async () => {
+    const sessionId = await createSession();
+    const meta = await uploadAttachment(sessionId, 'state.txt', Buffer.from('state'));
+    const id = meta.id as string;
+
+    for (const status of ['processing', 'failed'] as const) {
+      db.prepare('UPDATE attachments SET status = ? WHERE id = ?').run(status, id);
+      const response = await chatWithParts(sessionId, [
+        { type: 'text', text: 'hi' },
+        attachmentPart(id),
+      ]);
+      expect(response.status, status).toBe(400);
+    }
+
+    db.prepare('UPDATE attachments SET status = ? WHERE id = ?').run('ready', id);
+    db.prepare('UPDATE sessions SET deleted_at = ? WHERE id = ?').run(
+      new Date().toISOString(),
+      sessionId,
+    );
+
+    const deleted = await chatWithParts(sessionId, [
+      { type: 'text', text: 'hi' },
+      attachmentPart(id),
+    ]);
+    // The session itself is gone, so the route answers 404/400 — either way the
+    // turn never reaches the model.
+    expect([400, 404]).toContain(deleted.status);
+    db.prepare('UPDATE sessions SET deleted_at = NULL WHERE id = ?').run(sessionId);
+  });
+
+  it('applies the 25 MB limit per message, not across the resent history', async () => {
+    script = [{ kind: 'text', text: 'turn two ok', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+
+    // Seed two attachments whose sizes sum past 25 MB but each is under it,
+    // without uploading 27 MB of bytes: the size comes from the stored row.
+    const insert = db.prepare(
+      `INSERT INTO attachments
+         (id, session_id, workspace_id, original_name, media_type, size_bytes, kind, storage_key, status)
+       VALUES (?, ?, ?, ?, 'text/plain', ?, 'text', ?, 'ready')`,
+    );
+
+    const turnOne = randomUUID();
+    const turnTwo = randomUUID();
+    insert.run(
+      turnOne,
+      sessionId,
+      workspaceId,
+      'turn-one.txt',
+      15 * 1024 * 1024,
+      `${sessionId}/${turnOne}`,
+    );
+    insert.run(
+      turnTwo,
+      sessionId,
+      workspaceId,
+      'turn-two.txt',
+      12 * 1024 * 1024,
+      `${sessionId}/${turnTwo}`,
+    );
+
+    // Each row needs real bytes on disk for the model-facing read.
+    for (const [id, name] of [
+      [turnOne, 'turn-one.txt'],
+      [turnTwo, 'turn-two.txt'],
+    ] as const) {
+      const dir = path.join(process.env.DATA_DIR as string, 'attachments', sessionId, id);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(path.join(dir, 'original'), `${name} body\n`);
+    }
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': f4Ip() },
+      body: JSON.stringify({
+        session_id: sessionId,
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        messages: [
+          {
+            id: randomUUID(),
+            role: 'user',
+            parts: [{ type: 'text', text: 'first turn' }, attachmentPart(turnOne)],
+          },
+          { id: randomUUID(), role: 'assistant', parts: [{ type: 'text', text: 'ok' }] },
+          {
+            id: randomUUID(),
+            role: 'user',
+            parts: [{ type: 'text', text: 'second turn' }, attachmentPart(turnTwo)],
+          },
+        ],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+
+    // A single message over 25 MB is still rejected.
+    const over = await chatWithParts(sessionId, [
+      { type: 'text', text: 'one message too big' },
+      attachmentPart(turnOne),
+      attachmentPart(turnTwo),
+    ]);
+    expect(over.status).toBe(400);
+    expect(((await over.json()) as { error: { code: string } }).error.code).toBe(
+      'VALIDATION_ERROR',
+    );
+  });
+
+  it('leaves a new session untouched when an attachment reference is rejected', async () => {
+    const sessionId = await createSession();
+
+    const response = await chatWithParts(sessionId, [
+      { type: 'text', text: 'this should not rename the session' },
+      attachmentPart(randomUUID()),
+    ]);
+
+    expect(response.status).toBe(400);
+
+    const row = db.prepare('SELECT title FROM sessions WHERE id = ?').get(sessionId) as {
+      title: string;
+    };
+    expect(row.title).toBe('New session');
+  });
+
+  it('rejects more than three images in one turn', async () => {
+    const sessionId = await createSession();
+    const ids: string[] = [];
+
+    for (let i = 0; i < 4; i += 1) {
+      const meta = await uploadAttachment(sessionId, `img-${i}.png`, PNG_1x1);
+      ids.push(meta.id as string);
+    }
+
+    const response = await chatWithParts(sessionId, [
+      { type: 'text', text: 'four images' },
+      ...ids.map((id) => attachmentPart(id)),
+    ]);
+
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
+      'VALIDATION_ERROR',
+    );
   });
 });

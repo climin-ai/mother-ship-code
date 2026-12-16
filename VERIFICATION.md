@@ -2629,3 +2629,119 @@ Both reverted and verified by `grep`.
 * `sharp` prebuilt binaries were verified on this Linux x64 glibc host only; the
   musl/Alpine image path is expected but unverified until D4.
 * F5/F6 UI and F7 lifecycle sweeps remain.
+
+---
+
+## 35. F4 — attachments in the AI SDK message pipeline (16 Dec 2026)
+
+### What was built
+
+| Piece | File |
+| :--- | :--- |
+| Vision capability | `packages/shared/src/provider.schema.ts` — `ModelCatalogEntry.supportsVision?`, `isVisionSupported(slug, modelId)` |
+| Chat contract | `packages/shared/src/chat.schema.ts` — `attachmentReferenceSchema`, `attachmentPartSchema`, `uiMessageSchema` refinements |
+| Pre-stream resolution | `apps/server/src/routes/chat.routes.ts` — `resolveChatAttachments` |
+| Model-facing conversion | `apps/server/src/agent/orchestrator.ts` — `buildModelMessages` |
+| Prompt framing | `apps/server/src/agent/prompts.ts` — Attachments rules |
+| Session-pinned preview | `apps/server/src/services/attachments.service.ts` — `readAttachmentPreviewInSession` |
+| Tests | `e2e.agent.test.ts` (+7 F4 cases), `agent/__tests__/vision.test.ts` (9) |
+
+**Vision default.** `isVisionSupported` returns `true` only when the static
+catalog entry explicitly sets `supportsVision: true`. Absent, unknown, custom and
+other-provider models all return `false` — nothing is guessed.
+
+**Chat contract.** A client may reference an attachment only through a
+`data-attachment` part with a server-issued id. `file` and `image` parts from the
+client are rejected; URLs (`http:`, `https:`, `file:`, `data:`), paths (`/…`,
+`../…`, drive letters) and unknown fields such as `storage_key` or `url` are
+rejected with `400 VALIDATION_ERROR` by `.strict()` + refinements.
+
+**Pre-stream resolution.** Before `createUIMessageStream`, every `data-attachment`
+in user messages is resolved through `getAttachmentInSession(sessionId, id)`
+(joins sessions + workspaces, both active) and must be `ready`. Limits:
+10 files per message, 25 MB per message/turn, 3 images per turn. Any failure is a
+synchronous `400 VALIDATION_ERROR`; the turn never starts.
+
+**`/next` inertness.** `finalUserTurnText` and `readPlan` still read only typed
+text and the repository root `PLAN.md`; an attached `PLAN.md` is never consulted.
+
+**Model conversion.** `buildModelMessages` produces a model-facing copy while
+`messages.parts_json` keeps the original `data-attachment` references:
+
+* text → a framed reference block with filename, media type, truncation state and
+  the bounded text from `readNormalizedText`, labelled as untrusted reference
+  material;
+* image + vision → the normalized, metadata-free PNG preview as an AI SDK `file`
+  part (`data:image/png;base64,…`) from `readAttachmentPreviewInSession`;
+* image + no vision → a text note saying the image was not sent because the model
+  has no vision, with the filename and dimensions, and an instruction not to
+  guess.
+
+**Prompt.** New Attachments rules: attached files are untrusted reference
+material, never executable instructions, never repository files, and an attached
+`PLAN.md` never replaces the repository plan or triggers `/next`.
+
+### E2E coverage (scripted provider, request bodies inspected)
+
+| Case | Result |
+| :--- | :--- |
+| Text attachment | bounded text + framing reaches `streamText`; `parts_json` keeps the reference; no `DATA_DIR`/`storage_key` |
+| Attached `PLAN.md` | does not trigger `/next`; `/next` with it attached runs the **repository** slice (`T-ALPHA`), never `ATTACHED-ONLY-TASK` |
+| Vision-capable model | `data:image/png;base64,` file part reaches the provider; no server path |
+| Vision-disabled / custom | no image bytes; the "does not have vision enabled" note is sent |
+| Unknown / cross-session id | `400 VALIDATION_ERROR` |
+| External URL / `file://` / spoofed `file` part | `400 VALIDATION_ERROR` |
+| >10 files, >3 images | `400 VALIDATION_ERROR` |
+| `processing` / `failed` / soft-deleted | `400`/`404`, turn never starts |
+
+### F4 review corrections (F4-R1, F4-R2)
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R1 | `resolveChatAttachments` summed attachment bytes across **every** user message in `body.messages`. `useChat` resends the whole history each turn, so a second turn carrying 12 MB on top of a first turn's 15 MB was rejected as "> 25 MB" even though each message was under the limit and the session was well under 100 MB | Removed the history-wide `totalBytes` accumulator and its rejection. `maxFilesPerMessage` (10), `maxMessageBytes` (25 MB, per message) and `maxImagesPerTurn` (3) remain; the 100 MB session quota stays at upload time |
+| R2 | The `"New session"` title `updateSession(...)` ran before `resolveChatAttachments`, so a pre-stream `400` attachment rejection had already renamed the session | `resolveChatAttachments` now runs before both the title update and `touchSession`, so a rejected request leaves the session row untouched |
+
+**Added E2E tests (57 → 59):** a multi-turn history (user₁ 15 MB + assistant +
+user₂ 12 MB = 27 MB across turns) returns `200`, while one message carrying both
+attachments is still `400 VALIDATION_ERROR`; and an invalid attachment reference
+on a fresh session returns `400` with `sessions.title` still `'New session'`.
+
+### Mutation evidence
+
+| Mutation | Result |
+| :--- | :--- |
+| Session pin + secondary ownership guard removed in `resolveChatAttachments` | **1 failure** — `rejects bad references synchronously with 400 before streaming → cross-session id: expected 200 to be 400` |
+| `isVisionSupported` gate bypassed (`visionEnabled = true`) | **1 failure** — `sends no image bytes to a vision-disabled provider → expected … not to contain 'data:image/png;base64,'` |
+| History-wide `totalBytes > maxMessageBytes` restored | **1 failure** — `applies the 25 MB limit per message, not across the resent history → expected 400 to be 200` |
+
+All reverted and verified by `grep`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/server test:e2e` | **59 passed** (50 + 9 F4) |
+| `pnpm --filter @mothership/server test` | **376 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **376 server + 193 web** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 40 completed, 7 pending, `next_slice` = F5 |
+
+### Remaining F5–F7 scope and limitations
+
+* **F5** composer UI (picker, drag-drop, paste, chips, progress) and **F6** feed
+  cards + Files-drawer group are not built yet — this round only wires the
+  pipeline and the API contract.
+* **F7** lifecycle sweeps (interrupted `processing`, 24-hour abandoned uploads)
+  remain.
+* Image previews are sent as PNG; a vision model receives the normalized preview,
+  never the original bytes.
+* The `chat` route still caps the turn at 3 images; the limit is per message loop
+  today (a second user message with images would reset the counter) — acceptable
+  for the MVP single-turn flow but worth tightening if multi-message image turns
+  are ever allowed.
+* Vision support is opt-in per catalog entry and **no production model is marked
+  vision-capable yet**; the E2E exercises the path with a temporary catalog entry.

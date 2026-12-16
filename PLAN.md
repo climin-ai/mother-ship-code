@@ -280,7 +280,7 @@
   * Files: `apps/server/src/services/attachments.service.ts`
   * **Verify:** `pnpm --filter @mothership/server test`
 
-- [ ] **F4 Integrate attachments into the AI SDK message pipeline**
+- [x] **F4 Integrate attachments into the AI SDK message pipeline**
   * Priority: High
   * Build: Resolve authorized references, convert text to bounded context, resolve images to SDK file parts, check per-model vision capability (unknown models default to disabled), then convert and stream. Never accept external URLs or expose server paths. An uploaded `PLAN.md` must never trigger `/next`.
   * Files: `apps/server/src/agent/orchestrator.ts`, `apps/server/src/routes/chat.routes.ts`, `packages/shared/src/chat.schema.ts`

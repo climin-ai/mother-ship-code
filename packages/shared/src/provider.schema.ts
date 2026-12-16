@@ -10,6 +10,12 @@ export interface ModelCatalogEntry {
   label: string;
   /** Context capacity in tokens, when known. Drives the Context Ring. */
   contextLimit?: number;
+  /**
+   * F4: whether this model accepts image input. Absent means **vision disabled**
+   * — an unknown or custom model is never assumed to support images
+   * (docs/API.md §3.5.1, ARCHITECTURE.md §3.2.1).
+   */
+  supportsVision?: boolean;
 }
 
 export const PROVIDER_SLUGS = ['fireworks', 'climin', 'custom'] as const;
@@ -84,6 +90,18 @@ export function isModelAllowedForProvider(slug: string, modelId: string): boolea
 export function getContextLimit(slug: string, modelId: string): number | undefined {
   const catalog = MODEL_CATALOGS[slug as ProviderSlug];
   return catalog?.find((entry) => entry.id === modelId.trim())?.contextLimit;
+}
+
+/**
+ * F4: whether a provider/model pair can accept image input.
+ *
+ * Only an explicit `supportsVision: true` in the static catalog enables vision.
+ * An unknown model, a custom endpoint or an entry without the flag is disabled —
+ * the pipeline must never send image bytes to a model that may not accept them.
+ */
+export function isVisionSupported(slug: string, modelId: string): boolean {
+  const catalog = MODEL_CATALOGS[slug as ProviderSlug];
+  return catalog?.find((entry) => entry.id === modelId.trim())?.supportsVision === true;
 }
 
 /**
