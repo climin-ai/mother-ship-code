@@ -213,6 +213,74 @@ describe('E3 responsive layout contract', () => {
   });
 });
 
+describe('F5 composer attachment contract', () => {
+  const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
+
+  it('renders the attachment bar with approved solid tokens only', () => {
+    const bar = file('components/composer/AttachmentBar.tsx');
+    expect(bar).not.toBe('');
+    // No blur, glow, translucency or suppressed focus.
+    expect(bar).not.toMatch(/backdrop-blur|shadow-|\/\d{1,2}\b|outline-none/);
+    // The documented tokens for chips, progress and errors.
+    expect(bar).toContain('bg-elevated');
+    expect(bar).toContain('bg-error-bg');
+    expect(bar).toContain('border-error-border');
+    expect(bar).toContain('text-error-text');
+    expect(bar).toContain('bg-primary');
+    expect(bar).toContain('bg-border');
+    // 40px image thumbnail and the documented focus ring.
+    expect(bar).toContain('h-10 w-10');
+    expect(bar).toContain(
+      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    );
+    // Accessible roles and labels.
+    expect(bar).toContain('role="alert"');
+    expect(bar).toContain('aria-live="polite"');
+    expect(bar).toContain('role="progressbar"');
+    expect(bar).toContain('aria-label={`Remove ${name}`}');
+    expect(bar).toContain('Retry');
+    expect(bar).toContain('Processing…');
+  });
+
+  it('wires the picker, drag-and-drop and paste into the composer', () => {
+    const composer = file('components/composer/FloatingComposer.tsx');
+    expect(composer).toContain('aria-label="Attach files"');
+    expect(composer).toContain('type="file"');
+    expect(composer).toContain('multiple');
+    expect(composer).toContain('accept={ATTACHMENT_ACCEPT}');
+    // Reset after selection so picking the same file again works.
+    expect(composer).toContain("event.target.value = ''");
+    // Drag handlers + the solid hint.
+    expect(composer).toContain('onDragEnter={handleDragEnter}');
+    expect(composer).toContain('onDragOver={handleDragOver}');
+    expect(composer).toContain('onDragLeave={handleDragLeave}');
+    expect(composer).toContain('onDrop={handleDrop}');
+    expect(composer).toContain('Drop to attach');
+    expect(composer).toContain("dragging && 'border-focusring'");
+    // Paste on the textarea.
+    expect(composer).toContain('onPaste={handlePaste}');
+    expect(composer).toContain("item.type.startsWith('image/')");
+    // Send is blocked while an attachment is pending.
+    expect(composer).toContain('attachmentsBlockReason(drafts)');
+    expect(composer).toContain('!attachmentBlock');
+    // F5-R1: Send is enabled only by a READY draft, never by an error chip.
+    expect(composer).toContain('hasReadyAttachments(drafts)');
+    expect(composer).not.toContain('drafts.length > 0 && !attachmentBlock');
+  });
+
+  it('isolates drafts per session and sends data-attachment parts', () => {
+    const workspace = file('components/canvas/AgentWorkspace.tsx');
+    // Session switch aborts in-flight uploads and clears drafts.
+    expect(workspace).toContain('clearDrafts');
+    expect(workspace).toContain('draft.abort?.()');
+    expect(workspace).toContain('}, [activeSession?.id, clearDrafts]);');
+    // Send builds the parts from ready drafts only.
+    expect(workspace).toContain('readyAttachmentParts(draftsRef.current)');
+    expect(workspace).toContain('sendMessage({ parts } as never)');
+    expect(workspace).toContain('attachmentPending');
+  });
+});
+
 describe('E3 review corrections', () => {
   const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
 

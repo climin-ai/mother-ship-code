@@ -286,7 +286,7 @@
   * Files: `apps/server/src/agent/orchestrator.ts`, `apps/server/src/routes/chat.routes.ts`, `packages/shared/src/chat.schema.ts`
   * **Verify:** `pnpm --filter @mothership/server test:e2e`
 
-- [ ] **F5 Add file selection, drag-and-drop and screenshot paste**
+- [x] **F5 Add file selection, drag-and-drop and screenshot paste**
   * Priority: High
   * Build: File picker, multiple files, drag-and-drop, clipboard image paste, upload progress, thumbnails, removal, retry, validation errors and mobile selection. Sending is blocked while an attachment is processing.
   * Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/components/composer/`

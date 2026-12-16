@@ -65,3 +65,50 @@ describe('runSubmission', () => {
     expect(sent).toEqual(['/next']);
   });
 });
+
+/**
+ * F5: a pending attachment blocks every submission path — the button, Enter and
+ * a queued prompt all funnel through `runSubmission`.
+ */
+describe('F5 attachment blocking', () => {
+  const ready = { hasSession: true, hasProvider: true, permissionPending: false };
+
+  it('blocks while an attachment is uploading or processing', () => {
+    const result = runSubmission(
+      'look at this',
+      { ...ready, attachmentPending: 'An attachment is still uploading.' },
+      () => {
+        throw new Error('must not send');
+      },
+    );
+
+    expect(result.sent).toBe(false);
+    expect(result.reason).toBe('An attachment is still uploading.');
+  });
+
+  it('sends once the attachment is ready', () => {
+    let sent = '';
+    const result = runSubmission('look at this', { ...ready, attachmentPending: null }, (text) => {
+      sent = text;
+    });
+
+    expect(result.sent).toBe(true);
+    expect(sent).toBe('look at this');
+  });
+
+  it('keeps the permission guard ahead of the attachment guard', () => {
+    const result = runSubmission(
+      'hi',
+      {
+        hasSession: true,
+        hasProvider: true,
+        permissionPending: true,
+        attachmentPending: 'pending',
+      },
+      () => {
+        throw new Error('must not send');
+      },
+    );
+    expect(result.reason).toMatch(/permission change/);
+  });
+});

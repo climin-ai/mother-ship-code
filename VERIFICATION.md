@@ -2745,3 +2745,123 @@ All reverted and verified by `grep`.
   are ever allowed.
 * Vision support is opt-in per catalog entry and **no production model is marked
   vision-capable yet**; the E2E exercises the path with a temporary catalog entry.
+
+---
+
+## 36. F5 — composer file picker, drag-and-drop and screenshot paste (16 Dec 2026)
+
+### What was built
+
+| Piece | File |
+| :--- | :--- |
+| Upload transport | `apps/web/src/lib/attachments.ts` — XHR upload with progress + `AbortSignal`, delete, preview URL, pasted-name helper |
+| Draft model | `apps/web/src/lib/attachment-drafts.ts` — validation, send blocking, `data-attachment` parts, size formatting |
+| Attachment bar | `apps/web/src/components/composer/AttachmentBar.tsx` |
+| Composer wiring | `apps/web/src/components/composer/FloatingComposer.tsx` |
+| Session state | `apps/web/src/components/canvas/AgentWorkspace.tsx` |
+| Submission guard | `apps/web/src/lib/submission.ts` — `attachmentPending` |
+| Tests | `attachment-drafts.test.ts`, `attachments.test.ts`, `submission.test.ts`, `appearance-contract.test.ts` |
+
+**Transport.** `uploadAttachment` posts multipart to
+`POST /api/v1/sessions/:id/attachments` with `withCredentials`, reports 0–100 via
+`xhr.upload.onprogress`, aborts through an `AbortSignal`, and parses the standard
+`{ error: { code, message } }` envelope on failure. `deleteAttachment` is
+best-effort cleanup for a chip removed before sending; `attachmentPreviewUrl`
+returns the same-origin `/api/v1/attachments/:id/raw` path.
+
+**Attachment bar** (DESIGN.md §5.7): solid tokens only (`bg-elevated`,
+`bg-card`, `border-border`, `bg-primary` on a `bg-border` track, `bg-error-bg` /
+`border-error-border` / `text-error-text`), no blur/glow/translucency and no
+`outline-none`; logical properties only. Four states: uploading (spinner +
+`role="progressbar"` 2px bar + percent), processing (`Processing…`), ready (text
+chip or 40px thumbnail + name + size + `Remove <name>`), error (`role="alert"`,
+reason, `Retry`, remove). A `sr-only aria-live="polite"` region announces the
+busy/ready transition.
+
+**Composer.** Hidden `<input type="file" multiple accept={ATTACHMENT_ACCEPT}>`
+driven by a quiet `Attach files` icon button (value reset after selection so the
+same file can be picked twice); enter/leave-depth drag handlers on the form show
+a solid `bg-elevated` "Drop to attach" hint with a `border-focusring` border;
+paste on the textarea uploads image items as `pasted-screenshot.png` (plain text
+paste is untouched); Send is disabled and Enter is blocked while any chip is
+uploading or processing.
+
+**Workspace state.** Drafts are per active session; switching sessions aborts
+in-flight uploads (`draft.abort?.()`) and clears the list, and late upload results
+for a previous session are discarded. Send builds
+`{ parts: [textPart?, ...data-attachment parts] }` from **ready** drafts only,
+clears the drafts, and sends. Failed chips do not block but are never sent.
+
+### F5 review correction (F5-R1)
+
+**Root cause:** `canSendAttachments` used `drafts.length > 0`, while
+`attachmentsBlockReason` returns `null` for an error-only list and `submit` sends
+only ready parts. With an empty textarea and one failed chip, Send was enabled
+but clicking it silently did nothing.
+
+**Correction:** new `hasReadyAttachments(drafts)` in `attachment-drafts.ts`
+(backed by `readyAttachmentParts(drafts).length > 0`); `FloatingComposer` uses
+it for `canSendAttachments`, so an error-only, uploading or processing list with
+no text keeps Send disabled, while text + ready or ready-only still enables it.
+
+**Tests added:** `hasReadyAttachments` returns `false` for `[error]`,
+`[uploading]`, `[processing]` and `[]`, and `true` when any ready draft is
+present; the appearance contract asserts the composer calls
+`hasReadyAttachments(drafts)` and no longer uses `drafts.length > 0 &&
+!attachmentBlock`.
+
+### Tests (193 → 223 web tests)
+
+* `attachment-drafts.test.ts` — validation (unsupported, empty, 2 MB / 10 MB, 10
+  files, 3 images, 25 MB), blocking while uploading/processing, ready-only parts,
+  size formatting.
+* `attachments.test.ts` — fake `XMLHttpRequest`: multipart + credentials +
+  progress, error envelope, network error, abort; preview URL, accept list,
+  pasted naming, best-effort delete.
+* `submission.test.ts` — attachment pending blocks `runSubmission`; permission
+  guard still wins.
+* `appearance-contract.test.ts` — AttachmentBar token/focus/role contract, picker
+  + drag + paste wiring, session isolation and `data-attachment` send.
+
+### Browser verification (isolated stack, production build behind Hono)
+
+Desktop 1440 and mobile 390, dark and light:
+
+| Check | Result |
+| :--- | :--- |
+| Paste a PNG into the composer | chip reaches `data-status="ready"`, name `pasted-screenshot.png`, thumbnail loaded from `/api/v1/attachments/…/raw`, Send enabled |
+| Drag over the composer | "Drop to attach" shown, form border `rgb(139, 147, 157)` (`--ring`); hint clears after a balanced drag-leave |
+| Mobile 390 light | chip + 40px thumbnail rendered, `documentElement.scrollWidth === innerWidth` (no overflow) |
+| Console | **0 errors, 0 warnings, 0 CSP violations** |
+
+Screenshots: `/tmp/opencode/f5/desktop-dark-chip.png`,
+`/tmp/opencode/f5/mobile-light-chip.png`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/web test` | **223 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **376 server + 223 web** |
+| `pnpm --filter @mothership/server test:e2e` | **59 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 41 completed, 6 pending, `next_slice` = F6 |
+
+### Remaining F6–F7 scope and limitations
+
+* **F6** — persistent attachment cards in `AgentFeed` and the `Attachments`
+  group in `VpsFilesDrawer` are not built; the server already keeps the
+  `data-attachment` parts in `messages.parts_json` for them.
+* **F7** — lifecycle sweeps (interrupted `processing`, 24-hour abandoned uploads)
+  remain.
+* No DOM test library is installed, so component behaviour is covered by pure
+  logic tests plus source-contract assertions rather than rendered RTL tests.
+* The browser run exercised paste and drag-hint; the native file picker dialog
+  cannot be driven by the tooling, so the picker path is covered by the source
+  contract and the same `addFiles` code path as paste.
+* Upload of a chip removed before sending is best-effort; if the DELETE fails the
+  orphan is swept by F7.

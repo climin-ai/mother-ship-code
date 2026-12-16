@@ -6,6 +6,14 @@ import { api } from '@/lib/api';
 import { readableRunError } from '@/lib/run-error';
 import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
 import { runSubmission } from '@/lib/submission';
+import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
+import {
+  attachmentsBlockReason,
+  readyAttachmentParts,
+  uploadErrorMessage,
+  validateDraftFile,
+  type DraftAttachment,
+} from '@/lib/attachment-drafts';
 import { useInspectorStore } from '@/store/inspector-store';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
@@ -164,6 +172,158 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
   const lastSubmittedRef = useRef('');
 
   /**
+   * F5: draft attachments belong to the active session. A ref mirrors the state
+   * so async upload callbacks can tell whether their session is still active.
+   */
+  const [drafts, setDrafts] = useState<DraftAttachment[]>([]);
+  const draftsRef = useRef<DraftAttachment[]>([]);
+  draftsRef.current = drafts;
+  const activeSessionIdRef = useRef<string | null>(activeSession?.id ?? null);
+  activeSessionIdRef.current = activeSession?.id ?? null;
+  const draftCounter = useRef(0);
+
+  /** F5: abort every in-flight upload and drop the drafts. */
+  const clearDrafts = useCallback(() => {
+    for (const draft of draftsRef.current) {
+      if (draft.status === 'uploading') draft.abort?.();
+    }
+    setDrafts([]);
+  }, []);
+
+  // F5: switching sessions must never carry Session A's attachments into B.
+  useEffect(() => {
+    clearDrafts();
+  }, [activeSession?.id, clearDrafts]);
+
+  const updateDraft = useCallback((localId: string, patch: Partial<DraftAttachment>) => {
+    setDrafts((current) =>
+      current.map((draft) => (draft.localId === localId ? { ...draft, ...patch } : draft)),
+    );
+  }, []);
+
+  const startUpload = useCallback(
+    (draft: DraftAttachment) => {
+      const sessionId = activeSessionIdRef.current;
+      if (!sessionId) return;
+
+      const handle = uploadAttachment({
+        sessionId,
+        file: draft.file,
+        onProgress: (progress) => {
+          if (activeSessionIdRef.current !== sessionId) return;
+          updateDraft(draft.localId, {
+            progress,
+            status: progress >= 100 ? 'processing' : 'uploading',
+          });
+        },
+      });
+
+      updateDraft(draft.localId, { abort: handle.abort });
+
+      handle.promise
+        .then((metadata) => {
+          // A session switch in flight discards the late result.
+          if (activeSessionIdRef.current !== sessionId) return;
+          updateDraft(draft.localId, {
+            status: 'ready',
+            id: metadata.id,
+            mediaType: metadata.media_type,
+            metadata,
+            progress: 100,
+            abort: undefined,
+          });
+        })
+        .catch((caught: unknown) => {
+          if (activeSessionIdRef.current !== sessionId) return;
+          updateDraft(draft.localId, {
+            status: 'error',
+            error: uploadErrorMessage(caught),
+            abort: undefined,
+          });
+        });
+    },
+    [updateDraft],
+  );
+
+  const addFiles = useCallback(
+    (files: File[]) => {
+      if (!activeSessionIdRef.current || files.length === 0) return;
+
+      const next: DraftAttachment[] = [];
+
+      for (const file of files) {
+        const existing = [...draftsRef.current, ...next];
+        const validation = validateDraftFile(file, existing);
+
+        draftCounter.current += 1;
+        const localId = `draft-${draftCounter.current}`;
+
+        if (validation.error) {
+          next.push({
+            localId,
+            file,
+            name: validation.name,
+            size: file.size,
+            kind: validation.kind,
+            status: 'error',
+            progress: 0,
+            error: validation.error,
+          });
+          continue;
+        }
+
+        next.push({
+          localId,
+          file,
+          name: validation.name,
+          size: file.size,
+          kind: validation.kind,
+          status: 'uploading',
+          progress: 0,
+        });
+      }
+
+      setDrafts((current) => [...current, ...next]);
+
+      for (const draft of next) {
+        if (draft.status === 'uploading') startUpload(draft);
+      }
+    },
+    [startUpload],
+  );
+
+  const removeAttachment = useCallback((localId: string) => {
+    const target = draftsRef.current.find((draft) => draft.localId === localId);
+    if (!target) return;
+
+    if (target.status === 'uploading') target.abort?.();
+    if (target.id) void deleteAttachment(target.id);
+
+    setDrafts((current) => current.filter((draft) => draft.localId !== localId));
+  }, []);
+
+  const retryAttachment = useCallback(
+    (localId: string) => {
+      const target = draftsRef.current.find((draft) => draft.localId === localId);
+      if (!target) return;
+
+      const validation = validateDraftFile(
+        target.file,
+        draftsRef.current.filter((draft) => draft.localId !== localId),
+      );
+
+      if (validation.error) {
+        updateDraft(localId, { status: 'error', error: validation.error });
+        return;
+      }
+
+      updateDraft(localId, { status: 'uploading', progress: 0, error: undefined, id: undefined });
+      startUpload({ ...target, status: 'uploading', progress: 0, error: undefined, id: undefined });
+    },
+    [startUpload, updateDraft],
+  );
+
+  /**
    * The transport is built once, so per-request context is read from a ref that
    * always holds the latest selection.
    */
@@ -271,19 +431,32 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
        * submission is reported and dropped — never replayed once the pending
        * update settles.
        */
+      const attachmentPending = attachmentsBlockReason(draftsRef.current);
+      const attachmentParts = readyAttachmentParts(draftsRef.current);
+      const hasContent = text.trim().length > 0 || attachmentParts.length > 0;
+
+      if (!hasContent) return;
+
       const attempt = runSubmission(
         text,
         {
           hasSession: Boolean(activeSession),
           hasProvider: Boolean(selectedProvider && selectedModelId),
           permissionPending,
+          attachmentPending,
         },
         (prompt) => {
           setError(null);
           setRunFailed(false);
           lastSubmittedRef.current = prompt;
+
+          const textPart = prompt.length > 0 ? [{ type: 'text' as const, text: prompt }] : [];
+          const parts = [...textPart, ...attachmentParts];
+
           setInput('');
-          void sendMessage({ text: prompt } satisfies { text: string });
+          // The draft list is cleared once submitted; the server owns the ids.
+          setDrafts([]);
+          void sendMessage({ parts } as never);
         },
       );
 
@@ -342,6 +515,10 @@ function AgentCanvas({ initialMessages }: { initialMessages: UIMessage[] }) {
         onOpenProviderModal={(trigger) => openProviderModal(trigger)}
         error={error}
         failed={runFailed}
+        drafts={drafts}
+        onAddFiles={addFiles}
+        onRemoveAttachment={removeAttachment}
+        onRetryAttachment={retryAttachment}
       />
     </>
   );

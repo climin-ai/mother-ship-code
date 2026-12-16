@@ -1,4 +1,12 @@
-import { useEffect, useRef, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -6,7 +14,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ArrowUp, CaretDown, Cpu, Square } from '@phosphor-icons/react';
+import { ArrowUp, CaretDown, Cpu, Paperclip, Square } from '@phosphor-icons/react';
 import {
   REASONING_EFFORT_LABELS,
   SESSION_MODES,
@@ -19,6 +27,13 @@ import { cn } from '@/lib/utils';
 import { PermissionSelector } from '@/components/composer/PermissionSelector';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { AttachmentBar } from '@/components/composer/AttachmentBar';
+import { ATTACHMENT_ACCEPT, pastedImageName, renamedFile } from '@/lib/attachments';
+import {
+  attachmentsBlockReason,
+  hasReadyAttachments,
+  type DraftAttachment,
+} from '@/lib/attachment-drafts';
 
 /**
  * Zone 5 — floating bottom composer (DESIGN.md §6.2, §5.2).
@@ -48,6 +63,12 @@ interface FloatingComposerProps {
   error: string | null;
   /** A run failed: border turns crimson, the toast carries the message. */
   failed: boolean;
+  /** F5: the draft attachments for the active session. */
+  drafts?: DraftAttachment[];
+  /** F5: picked, dropped or pasted files to upload. */
+  onAddFiles?: (files: File[]) => void;
+  onRemoveAttachment?: (localId: string) => void;
+  onRetryAttachment?: (localId: string) => void;
 }
 
 export function FloatingComposer({
@@ -68,8 +89,16 @@ export function FloatingComposer({
   onOpenProviderModal,
   error,
   failed,
+  drafts = [],
+  onAddFiles,
+  onRemoveAttachment,
+  onRetryAttachment,
 }: FloatingComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  /** Enter/leave depth so moving over a child element does not flicker the hint. */
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
 
   // Auto-grow up to a cap so the canvas keeps most of the viewport.
   useEffect(() => {
@@ -79,7 +108,13 @@ export function FloatingComposer({
     element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
   }, [value]);
 
-  const canSubmit = value.trim().length > 0 && !disabled && !streaming;
+  const attachmentBlock = attachmentsBlockReason(drafts);
+  const canSendAttachments =
+    hasReadyAttachments(drafts) && !attachmentBlock && !disabled && !streaming;
+  const canSubmit =
+    (value.trim().length > 0 || canSendAttachments) && !disabled && !streaming && !attachmentBlock;
+
+  const attachmentsDisabled = disabled || streaming;
 
   function handleSubmit(event?: FormEvent): void {
     event?.preventDefault();
@@ -94,17 +129,89 @@ export function FloatingComposer({
     }
   }
 
+  function pickFiles(files: FileList | null): void {
+    if (!files || files.length === 0 || !onAddFiles) return;
+    onAddFiles(Array.from(files));
+  }
+
+  /** F5: drop is scoped to the composer; anything dropped outside is ignored. */
+  function handleDragEnter(event: DragEvent<HTMLFormElement>): void {
+    if (attachmentsDisabled || !onAddFiles) return;
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLFormElement>): void {
+    if (attachmentsDisabled || !onAddFiles) return;
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLFormElement>): void {
+    if (!onAddFiles) return;
+    event.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLFormElement>): void {
+    if (attachmentsDisabled || !onAddFiles) return;
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    pickFiles(event.dataTransfer.files);
+  }
+
+  /** F5: an image pasted into the textarea uploads like a picked screenshot. */
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    if (attachmentsDisabled || !onAddFiles) return;
+
+    const items = Array.from(event.clipboardData?.items ?? []);
+    const images = items
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+
+    if (images.length === 0) return;
+
+    event.preventDefault();
+    onAddFiles(images.map((file, index) => renamedFile(file, pastedImageName(file, index))));
+  }
+
   return (
     <div className="mx-auto w-full max-w-[896px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <form
         onSubmit={handleSubmit}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
         className={cn(
-          'rounded-xl border bg-surface transition-colors duration-150',
+          'relative rounded-xl border bg-surface transition-colors duration-150',
           error || failed
             ? 'border-crimson-border'
             : 'border-ink-secondary focus-within:border-focusring',
+          dragging && 'border-focusring',
         )}
       >
+        {dragging ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-elevated"
+          >
+            <span className="text-ui text-ink-secondary">Drop to attach</span>
+          </div>
+        ) : null}
+
+        <AttachmentBar
+          drafts={drafts}
+          onRemove={(localId) => onRemoveAttachment?.(localId)}
+          onRetry={(localId) => onRetryAttachment?.(localId)}
+          disabled={attachmentsDisabled}
+        />
         <label htmlFor="composer-input" className="sr-only">
           Prompt the agent
         </label>
@@ -115,6 +222,7 @@ export function FloatingComposer({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           rows={1}
           placeholder="Prompt the agent"
           className="max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
@@ -135,6 +243,31 @@ export function FloatingComposer({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 pb-2.5 pt-1">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept={ATTACHMENT_ACCEPT}
+            className="sr-only"
+            aria-label="Attach files"
+            tabIndex={-1}
+            disabled={attachmentsDisabled}
+            onChange={(event) => {
+              pickFiles(event.target.files);
+              // Reset so picking the same file again still fires `change`.
+              event.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Attach files"
+            disabled={attachmentsDisabled}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Paperclip aria-hidden="true" className="h-4 w-4" />
+          </button>
+
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}

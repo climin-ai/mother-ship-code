@@ -13,6 +13,12 @@ export function submitBlockReason(input: {
   hasSession: boolean;
   hasProvider: boolean;
   permissionPending: boolean;
+  /**
+   * F5: why an attachment blocks sending (still uploading or processing), or
+   * `null`/absent when nothing does. A pending attachment is a hard stop for
+   * every submission path, including Enter and queued prompts.
+   */
+  attachmentPending?: string | null;
 }): SubmitBlockReason {
   if (input.permissionPending) {
     return 'A permission change is still saving. Try again once it is confirmed.';
@@ -20,6 +26,10 @@ export function submitBlockReason(input: {
 
   if (!input.hasSession || !input.hasProvider) {
     return 'Pick a provider and model before sending a prompt.';
+  }
+
+  if (input.attachmentPending) {
+    return input.attachmentPending;
   }
 
   return null;
@@ -32,7 +42,12 @@ export function submitBlockReason(input: {
  */
 export function runSubmission(
   text: string,
-  guard: { hasSession: boolean; hasProvider: boolean; permissionPending: boolean },
+  guard: {
+    hasSession: boolean;
+    hasProvider: boolean;
+    permissionPending: boolean;
+    attachmentPending?: string | null;
+  },
   send: (text: string) => void,
 ): { sent: boolean; reason: SubmitBlockReason } {
   const reason = submitBlockReason(guard);
