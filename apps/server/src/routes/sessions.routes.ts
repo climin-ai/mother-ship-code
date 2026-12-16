@@ -29,8 +29,14 @@ import {
   listSessionAttachments,
   removeSessionAttachments,
 } from '../services/attachments.service.js';
+import { compactSession, type CompactSummarizer } from '../services/compact.service.js';
 
-export function createSessionRoutes(): Hono {
+export interface SessionRouteOptions {
+  /** G3: injectable summarizer for deterministic tests. */
+  compactSummarizer?: CompactSummarizer;
+}
+
+export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
   const sessions = new Hono();
 
   sessions.use('*', requireAdmin);
@@ -210,6 +216,15 @@ export function createSessionRoutes(): Hono {
     }
 
     return c.json(toSessionDto(updated));
+  });
+
+  sessions.post('/:id/compact', async (c) => {
+    const id = c.req.param('id');
+    const session = await compactSession({
+      sessionId: id,
+      ...(options.compactSummarizer ? { summarizer: options.compactSummarizer } : {}),
+    });
+    return c.json({ session }, 201);
   });
 
   sessions.delete('/:id', async (c) => {

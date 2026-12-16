@@ -14,16 +14,24 @@ import {
  * attachment by id only, never by URL, path or an inline binary part.
  */
 describe('F4 isVisionSupported', () => {
-  it('treats every current catalog entry as vision-disabled', () => {
+  it('enables vision only for Fireworks Nexus Auto', () => {
+    expect(isVisionSupported('fireworks', 'auto')).toBe(true);
+
     for (const [slug, entries] of Object.entries(MODEL_CATALOGS)) {
       for (const entry of entries) {
-        expect(isVisionSupported(slug, entry.id), `${slug}/${entry.id}`).toBe(false);
+        const expected = slug === 'fireworks' && entry.id === 'auto';
+        expect(isVisionSupported(slug, entry.id), `${slug}/${entry.id}`).toBe(expected);
       }
     }
   });
 
-  it('returns false for unknown models, unknown slugs and custom endpoints', () => {
+  it('returns false for every other catalog model, unknown model/slug and custom endpoint', () => {
+    expect(isVisionSupported('fireworks', 'accounts/fireworks/models/deepseek-v3p1')).toBe(false);
+    expect(isVisionSupported('fireworks', 'accounts/fireworks/models/kimi-k2-instruct')).toBe(
+      false,
+    );
     expect(isVisionSupported('fireworks', 'does-not-exist')).toBe(false);
+    expect(isVisionSupported('climin', 'climin/auto-fast')).toBe(false);
     expect(isVisionSupported('custom', 'any-model')).toBe(false);
     expect(isVisionSupported('mock', 'mock-model')).toBe(false);
     expect(isVisionSupported('', '')).toBe(false);

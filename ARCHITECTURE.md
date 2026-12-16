@@ -89,7 +89,7 @@ mother-ship-code/
     │       │   ├── auth.routes.ts    # POST /api/v1/auth/login, POST /api/v1/auth/logout, GET /api/v1/auth/me
     │       │   ├── system.routes.ts  # Public GET /api/v1/health and admin GET /api/v1/system
     │       │   ├── workspaces.routes.ts # Clone, list, rotate PAT, delete repos, read PLAN.md, create PR, GET /api/v1/workspaces/:id/prs
-    │       │   ├── sessions.routes.ts   # CRUD for project chat sessions & JSON export
+    │       │   ├── sessions.routes.ts   # CRUD, /compact handoff & JSON export for chat sessions
     │       │   ├── providers.routes.ts  # Manage encrypted API keys & model presets
     │       │   └── chat.routes.ts       # POST /api/v1/chat and POST /api/v1/runs/:id/approvals
     │       ├── agent/
@@ -105,6 +105,7 @@ mother-ship-code/
     │       │       └── git-diff.ts   # Tool 6: git_diff (read-only, 50 KB cap)
     │       └── services/
     │           ├── git.service.ts    # git clone, branch, commit, push, and GitHub PR API call
+    │           ├── compact.service.ts # G3: bounded transcript + /compact handoff summary
     │           └── plan.service.ts   # PLAN.md checkbox parser for /next execution
     │
     └── web/                          # React + Vite + Tailwind + shadcn/ui SPA
@@ -120,6 +121,8 @@ mother-ship-code/
             ├── lib/
             │   ├── api.ts            # Typed fetch wrapper with credentials & error normalization
             │   ├── welcome-tour.ts   # First-login tour dismissal persistence (localStorage)
+            │   ├── composer-menus.ts # G2: @file mention and / slash-command helpers
+            │   ├── provider-form.ts  # G2: + Add Provider validation and slug derivation
             │   └── utils.ts          # cn() class merger and formatters (tokens, cost, tok/s)
             ├── store/
             │   └── workspace-store.tsx # Lightweight React Context for active tabs, drawers, modals
@@ -212,9 +215,9 @@ Attachments never touch the Git workspace and never add a seventh tool.
      │     same session and workspace** (a cross-session id is rejected), reject unknown or
      │     not-ready ids, and never accept an external URL or an absolute server path
      │  7. Text attachments become bounded context parts; image attachments become SDK file
-     │     parts **only** when the selected model is vision-capable. F4 adds
-     │     `supportsVision?: boolean` to ModelCatalogEntry (absent today = disabled); an
-     │     unknown model defaults to vision disabled and the image is described instead
+     │     parts **only** when the selected model is vision-capable. `fireworks/auto`
+     │     (Nexus Auto) is vision-enabled (live-verified); every other catalog entry,
+     │     custom/unknown model and unverified endpoint stays vision disabled
      │  8. await convertToModelMessages() -> streamText()
      ▼
 [ Persistence ]  the original parts (including attachment references) are stored in

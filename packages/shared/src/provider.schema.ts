@@ -28,8 +28,12 @@ export const MODEL_CATALOGS: Record<ProviderSlug, ModelCatalogEntry[]> = {
     {
       // Fireworks' auto-routing model. Context capacity is not published, so the
       // Context Ring reports it as unavailable rather than guessing.
+      // Live-verified on Fireworks Nexus: `auto` routed an image to
+      // deepseek-v4p1-flash-1214-ultrafast while direct kimi-k3p1-pro returned
+      // 403 FORBIDDEN. Only this explicit opt-in enables vision.
       id: 'auto',
       label: 'Nexus Auto',
+      supportsVision: true,
     },
     {
       id: 'accounts/fireworks/models/deepseek-v3p1',

@@ -50,6 +50,7 @@ interface SessionStoreValue {
   refreshSessions: () => Promise<void>;
   refreshProviders: () => Promise<void>;
   createSession: () => Promise<SessionDto | null>;
+  compactSession: (sessionId?: string | null) => Promise<SessionDto>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   deleteSession: (sessionId: string) => Promise<void>;
 }
@@ -281,6 +282,24 @@ export function SessionProvider({
     }
   }, [workspaceId, selectedProviderId, selectedModelId, reasoningEffort, handleFailure]);
 
+  const compactSession = useCallback(
+    async (sessionId?: string | null): Promise<SessionDto> => {
+      const targetId = sessionId ?? activeSessionId;
+      if (!targetId) throw new Error('No active session to compact.');
+
+      const created = await api.sessions.compact(targetId);
+      overviewModeRef.current = false;
+      setSessions((current) => [
+        created,
+        ...current.filter((session) => session.id !== created.id),
+      ]);
+      setActiveSessionId(created.id);
+      await refreshSessions();
+      return created;
+    },
+    [activeSessionId, refreshSessions],
+  );
+
   const renameSession = useCallback(
     async (sessionId: string, title: string): Promise<void> => {
       const trimmed = title.trim();
@@ -346,6 +365,7 @@ export function SessionProvider({
       refreshSessions,
       refreshProviders,
       createSession,
+      compactSession,
       renameSession,
       deleteSession,
     }),
@@ -371,6 +391,7 @@ export function SessionProvider({
       refreshSessions,
       refreshProviders,
       createSession,
+      compactSession,
       renameSession,
       deleteSession,
     ],

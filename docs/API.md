@@ -501,6 +501,17 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Success Response (`200 OK`):** Returns updated session object.
 * **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 
+#### `POST /api/v1/sessions/:id/compact`
+* **Purpose:** Summarize a session's conversation and workspace diff into a fresh continuation session (Option A `/compact` handoff). The continuation session inherits `workspace_id`, `provider_id`, `model_id`, `mode`, `reasoning_effort` and `permission_mode`, is titled `Compact: <original title>` (capped), and starts with an `assistant` message containing the Markdown handoff summary.
+* **Auth Required:** Yes (`admin`). This is a state-mutating request and passes through the same `sameOriginGuard` CSRF check as `POST /api/v1/sessions`.
+* **Request Headers:** `Cookie: mothership_session=<jwt>`, same-origin `Origin`/`Host`.
+* **Request Body:** None.
+* **Success Response (`201 Created`):**
+  ```json
+  { "session": { "id": "sess_compact_01", "workspace_id": "ws_mothership", "provider_id": "prov_fireworks", "title": "Compact: fix-sandbox-timeout", "model_id": "auto", "mode": "build", "reasoning_effort": "max", "permission_mode": "workspace_jail", "total_tokens": 0, "total_cost_usd": null, "last_activity_at": "2026-12-16T12:00:00.000Z", "created_at": "2026-12-16T12:00:00.000Z", "updated_at": "2026-12-16T12:00:00.000Z" } }
+  ```
+* **Error Responses:** `400 VALIDATION_ERROR` (malformed request/CSRF origin), `401 UNAUTHORIZED`, `404 NOT_FOUND` (missing session/workspace/provider), `409 CONFLICT` (`This session has no messages to compact yet.`), `502 UPSTREAM_ERROR` (provider summary failed; credentials and raw payloads are never included).
+
 #### `DELETE /api/v1/sessions/:id`
 * **Purpose:** Soft-delete a session (`deleted_at = now()`).
 * **Auth Required:** Yes (`admin`)
@@ -641,10 +652,12 @@ and PR shipping); the other three follow the `120 / minute` default.
 * Text attachments are converted into bounded context. Images become SDK file
   parts only when the selected model is vision-capable. F4 adds an optional
   `supportsVision?: boolean` to `ModelCatalogEntry` in
-  `packages/shared/src/provider.schema.ts` — it is **not present today**, and
-  absent means vision disabled, so every model starts disabled until configured.
-  An unknown or custom model defaults to **vision disabled** and the response
-  explains that the image was not sent.
+  `packages/shared/src/provider.schema.ts`; absent means vision disabled.
+  **`fireworks/auto` (`Nexus Auto`) is vision-enabled** (live-verified on
+  Fireworks Nexus: `auto` routed an image to `deepseek-v4p1-flash-1214-ultrafast`,
+  while direct `kimi-k3p1-pro` returned `403 FORBIDDEN`). Every other catalog
+  entry, custom endpoint, unknown slug/model and unverified model stays
+  **vision disabled**, and the response explains that the image was not sent.
 * An attached `PLAN.md` is reference material only: it never replaces the
   repository `PLAN.md`, never modifies the workspace and never triggers `/next`.
 * Attachment references are persisted in `messages.parts_json` with the rest of

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /**
  * End-to-end agent run against a mock OpenAI-compatible provider (PLAN.md B5).
@@ -222,6 +222,7 @@ let cookie = '';
 let workspaceId = '';
 let providerId = '';
 let mockBaseUrl = '';
+let compactCalls: Array<{ prompt: string; transcript: string; diffSummary: string }> = [];
 /** The cloned fixture repository, used to write PLAN.md for the D1 tests. */
 let workspacePath = '';
 
@@ -382,7 +383,37 @@ beforeAll(async () => {
   const { port } = provider.address() as AddressInfo;
   mockBaseUrl = `http://127.0.0.1:${port}/v1`;
 
-  app = createApp() as unknown as typeof app;
+  app = createApp({
+    compactSummarizer: async (input) => {
+      compactCalls.push({
+        prompt: input.prompt,
+        transcript: input.transcript,
+        diffSummary: input.diffSummary,
+      });
+      if (input.prompt.includes('TRIGGER_COMPACT_ERROR')) {
+        throw new Error(
+          `upstream failed at ${process.env.DATA_DIR}/attachments data:image/png;base64,AAAA////====`,
+        );
+      }
+      return [
+        '## Goal',
+        '',
+        'Continue the session.',
+        '',
+        '## Completed Work',
+        '',
+        '- Initial work.',
+        '',
+        '## Files Changed',
+        '',
+        '- README.md',
+        '',
+        '## Remaining Next Steps',
+        '',
+        '- Review the changes.',
+      ].join('\n');
+    },
+  }) as unknown as typeof app;
 
   const login = await api('/api/v1/auth/login', {
     method: 'POST',
@@ -2101,5 +2132,127 @@ describe('R2 selection persistence', () => {
       .prepare('SELECT provider_id, model_id, reasoning_effort FROM sessions WHERE id = ?')
       .get(sessionId) as { provider_id: string; model_id: string; reasoning_effort: string };
     expect(after).toEqual(before);
+  });
+});
+
+describe('G3 /compact session handoff', () => {
+  it('refuses an empty session with 409 CONFLICT', async () => {
+    const sessionId = await createSession();
+
+    const response = await api(`/api/v1/sessions/${sessionId}/compact`, {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '10.10.0.1' },
+    });
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error: { message: string } };
+    expect(body.error.message).toBe('This session has no messages to compact yet.');
+  });
+
+  it('returns 404 for a missing session', async () => {
+    const response = await api('/api/v1/sessions/does-not-exist/compact', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '10.10.0.2' },
+    });
+
+    expect(response.status).toBe(404);
+  });
+
+  it('returns 502 UPSTREAM_ERROR without leaking paths or image payloads when summarization fails', async () => {
+    script = [{ kind: 'text', text: 'Work completed.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const chat = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, 'TRIGGER_COMPACT_ERROR'),
+      headers: { 'x-forwarded-for': '10.10.0.5' },
+    });
+    expect(chat.status).toBe(200);
+    await readStream(chat);
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const response = await api(`/api/v1/sessions/${sessionId}/compact`, {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '10.10.0.6' },
+      });
+
+      expect(response.status).toBe(502);
+      const body = (await response.json()) as { error: { code: string; message: string } };
+      expect(body.error.code).toBe('UPSTREAM_ERROR');
+      expect(body.error.message).toContain('could not be compacted');
+
+      const logged = errorSpy.mock.calls.flat().map(String).join(' ');
+      expect(logged).toContain('[compact] upstream error');
+      expect(logged).not.toContain(process.env.DATA_DIR as string);
+      expect(logged).not.toContain('data:image/png;base64');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('creates a Compact continuation session with the Markdown summary and inherited settings', async () => {
+    compactCalls = [];
+    script = [{ kind: 'text', text: 'Work completed.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession({
+      title: 'Original Session',
+      mode: 'ask',
+      reasoning_effort: 'low',
+      permission_mode: 'read_only',
+    });
+
+    const chat = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, 'Please summarize this session'),
+      headers: { 'x-forwarded-for': '10.10.0.3' },
+    });
+    expect(chat.status).toBe(200);
+    await readStream(chat);
+
+    const response = await api(`/api/v1/sessions/${sessionId}/compact`, {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '10.10.0.4' },
+    });
+
+    expect(response.status).toBe(201);
+    const payload = (await response.json()) as {
+      session: {
+        id: string;
+        workspace_id: string;
+        provider_id: string | null;
+        title: string;
+        model_id: string;
+        mode: string;
+        reasoning_effort: string;
+        permission_mode: string;
+      };
+    };
+
+    expect(payload.session.title).toBe('Compact: Original Session');
+    expect(payload.session.workspace_id).toBe(workspaceId);
+    expect(payload.session.provider_id).toBe(providerId);
+    expect(payload.session.model_id).toBe('mock-model');
+    expect(payload.session.mode).toBe('ask');
+    expect(payload.session.reasoning_effort).toBe('low');
+    expect(payload.session.permission_mode).toBe('read_only');
+
+    const detail = await api(`/api/v1/sessions/${payload.session.id}`);
+    const detailBody = (await detail.json()) as {
+      messages: Array<{ role: string; content: string; parts_json: string | null }>;
+    };
+    expect(detailBody.messages).toHaveLength(1);
+    expect(detailBody.messages[0]?.role).toBe('assistant');
+    expect(detailBody.messages[0]?.content).toContain('## Goal');
+    expect(detailBody.messages[0]?.content).toContain('## Remaining Next Steps');
+    expect(JSON.parse(detailBody.messages[0]?.parts_json ?? '[]')).toEqual([
+      { type: 'text', text: detailBody.messages[0]?.content },
+    ]);
+
+    expect(compactCalls).toHaveLength(1);
+    expect(compactCalls[0]?.prompt).toContain('Please summarize this session');
+    expect(compactCalls[0]?.transcript).not.toContain(process.env.DATA_DIR as string);
   });
 });

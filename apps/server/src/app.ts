@@ -8,7 +8,7 @@ import { createAuthRoutes } from './routes/auth.routes.js';
 import { createApprovalRoutes, createChatRoutes } from './routes/chat.routes.js';
 import { createAttachmentRoutes } from './routes/attachments.routes.js';
 import { createProviderRoutes } from './routes/providers.routes.js';
-import { createSessionRoutes } from './routes/sessions.routes.js';
+import { createSessionRoutes, type SessionRouteOptions } from './routes/sessions.routes.js';
 import { createSystemRoutes } from './routes/system.routes.js';
 import { createWorkspaceRoutes } from './routes/workspaces.routes.js';
 import { mountSpa } from './static.js';
@@ -20,7 +20,9 @@ import { mountSpa } from './static.js';
  * Every error leaves through `onError` in the standardized envelope from
  * docs/API.md §1.3.
  */
-export function createApp(): Hono {
+export type AppOptions = SessionRouteOptions;
+
+export function createApp(options: AppOptions = {}): Hono {
   const app = new Hono();
 
   // Hardening headers (docs/AUTH_SECURITY.md §4). Fonts and assets are
@@ -72,7 +74,7 @@ export function createApp(): Hono {
   app.route('/api/v1/system', createSystemRoutes());
   app.route('/api/v1/workspaces', createWorkspaceRoutes());
   app.route('/api/v1/providers', createProviderRoutes());
-  app.route('/api/v1/sessions', createSessionRoutes());
+  app.route('/api/v1/sessions', createSessionRoutes(options));
   app.route('/api/v1/chat', createChatRoutes());
   app.route('/api/v1/runs', createApprovalRoutes());
   app.route('/api/v1', createAttachmentRoutes());

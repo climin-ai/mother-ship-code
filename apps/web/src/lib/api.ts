@@ -295,6 +295,8 @@ export const api = {
       return get<Paginated<SessionDto>>(`/sessions${suffix}`);
     },
     create: (input: CreateSessionInput) => post<SessionDto>('/sessions', input),
+    compact: async (id: string) =>
+      (await post<{ session: SessionDto }>(`/sessions/${encodeURIComponent(id)}/compact`)).session,
     get: (id: string) => get<SessionDetail>(`/sessions/${encodeURIComponent(id)}`),
     update: (
       id: string,

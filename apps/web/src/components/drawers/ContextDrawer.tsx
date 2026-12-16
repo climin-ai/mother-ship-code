@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { CircleNotch, DownloadSimple } from '@phosphor-icons/react';
 import { api } from '@/lib/api';
 import { cn, formatCost, formatCount, latestCompletedRun } from '@/lib/utils';
@@ -5,6 +6,7 @@ import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { SlideOverDrawer } from '@/components/drawers/SlideOverDrawer';
 import { Skeleton } from '@/components/ui/skeleton';
+import { toast } from '@/components/ui/toast';
 
 /**
  * Context & Telemetry Inspector (DESIGN.md §6.3, docs/FEATURES.md Feature 7).
@@ -15,7 +17,8 @@ import { Skeleton } from '@/components/ui/skeleton';
  */
 export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { telemetry, telemetryLoading } = useInspectorStore();
-  const { activeSession, selectedProvider } = useSessionStore();
+  const { activeSession, selectedProvider, compactSession } = useSessionStore();
+  const [compacting, setCompacting] = useState(false);
 
   const session = telemetry?.session ?? null;
   const latestRun = latestCompletedRun(telemetry?.runs);
@@ -26,6 +29,18 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
     contextTokens !== null && contextLimit !== null && contextLimit > 0
       ? (contextTokens / contextLimit) * 100
       : null;
+
+  async function handleCompact(): Promise<void> {
+    if (!activeSession || compacting) return;
+    setCompacting(true);
+    try {
+      await compactSession(activeSession.id);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : 'Could not compact this session.');
+    } finally {
+      setCompacting(false);
+    }
+  }
 
   const metrics: Array<{ label: string; value: string }> = [
     { label: 'Session', value: session?.title ?? '—' },
@@ -73,13 +88,26 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           <div className="mt-3 flex items-center justify-between gap-2">
             <p className="label-micro">Raw Message Log</p>
             {activeSession ? (
-              <a
-                href={api.sessions.exportUrl(activeSession.id)}
-                className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink"
-              >
-                <DownloadSimple aria-hidden="true" className="h-3 w-3" />
-                <span>Export JSON</span>
-              </a>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCompact()}
+                  disabled={compacting}
+                  className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:text-ink-secondary"
+                >
+                  {compacting ? (
+                    <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
+                  ) : null}
+                  <span>{compacting ? 'Compacting…' : 'Compact'}</span>
+                </button>
+                <a
+                  href={api.sessions.exportUrl(activeSession.id)}
+                  className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-2 py-1 text-ui text-ink transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  <DownloadSimple aria-hidden="true" className="h-3 w-3" />
+                  <span>Export JSON</span>
+                </a>
+              </div>
             ) : null}
           </div>
 

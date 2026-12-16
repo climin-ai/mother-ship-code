@@ -122,7 +122,7 @@ function AgentCanvas({
   attachments: AttachmentMetadata[];
   onAttachmentsChange: (next: React.SetStateAction<AttachmentMetadata[]>) => void;
 }) {
-  const { activeWorkspace } = useWorkspaceStore();
+  const { activeWorkspace, system, setDrawer } = useWorkspaceStore();
   const {
     activeSession,
     selectedProvider,
@@ -131,6 +131,8 @@ function AgentCanvas({
     openProviderModal,
     setTokensPerSecond,
     refreshSessions,
+    createSession,
+    compactSession,
     queuedPrompt,
     setQueuedPrompt,
   } = useSessionStore();
@@ -191,6 +193,7 @@ function AgentCanvas({
 
   const [error, setError] = useState<string | null>(null);
   const [runFailed, setRunFailed] = useState(false);
+  const [compacting, setCompacting] = useState(false);
 
   /** Kept so a failed run can hand the prompt back instead of swallowing it. */
   const lastSubmittedRef = useRef('');
@@ -456,6 +459,18 @@ function AgentCanvas({
     refreshSessions,
   ]);
 
+  const handleCompact = useCallback(async (): Promise<void> => {
+    if (compacting || !activeSession) return;
+    setCompacting(true);
+    try {
+      await compactSession(activeSession.id);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : 'Could not compact this session.');
+    } finally {
+      setCompacting(false);
+    }
+  }, [activeSession, compacting, compactSession]);
+
   const submit = useCallback(
     (text: string) => {
       /**
@@ -548,6 +563,14 @@ function AgentCanvas({
         providerNeedsKey={selectedProvider ? isProviderKeyMissing(selectedProvider) : false}
         modelLabel={selectedModelId?.split('/').pop() ?? '—'}
         onOpenProviderModal={(trigger) => openProviderModal(trigger)}
+        workspaceId={activeWorkspace?.id ?? null}
+        runCommandEnabled={system?.run_command_enabled ?? false}
+        onOpenFilesDrawer={() => setDrawer('files')}
+        onNewSession={() => {
+          void createSession();
+        }}
+        onCompact={() => void handleCompact()}
+        compacting={compacting}
         error={error}
         failed={runFailed}
         drafts={drafts}

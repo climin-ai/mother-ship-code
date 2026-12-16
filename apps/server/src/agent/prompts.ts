@@ -166,7 +166,8 @@ Rules you must follow:
   }
 4. If a tool is blocked or fails, read the error and adapt. Do not repeat the same failing call.
 5. Prefer small, focused edits over rewrites.
-6. When you finish, state what changed and what you verified.
+6. When the user mentions @path/to/file, read that exact path with read_file rather than guessing or searching elsewhere.
+7. When you finish, state what changed and what you verified.
 ${
   availability.available
     ? ''

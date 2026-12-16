@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ClipboardEvent,
@@ -24,6 +25,16 @@ import {
   type SessionMode,
 } from '@mothership/shared';
 import { cn } from '@/lib/utils';
+import { api } from '@/lib/api';
+import {
+  filterFileMentions,
+  filterSlashCommands,
+  findFileMention,
+  findSlashQuery,
+  insertFileMention,
+  shellDisabledSubmissionError,
+  type SlashCommand,
+} from '@/lib/composer-menus';
 import { PermissionSelector } from '@/components/composer/PermissionSelector';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -61,6 +72,15 @@ interface FloatingComposerProps {
   providerNeedsKey?: boolean;
   modelLabel: string;
   onOpenProviderModal: (trigger: HTMLElement) => void;
+  /** G2: workspace id for @file mentions; changing it clears/caches the file list. */
+  workspaceId?: string | null;
+  /** G2: honest D2.1 hint and ! submission guard. */
+  runCommandEnabled?: boolean;
+  /** G2/G3 slash-command actions. */
+  onOpenFilesDrawer?: () => void;
+  onNewSession?: () => void;
+  onCompact?: () => void;
+  compacting?: boolean;
   /** Validation message, announced inline (no toast accompanies it). */
   error: string | null;
   /** A run failed: border turns crimson, the toast carries the message. */
@@ -90,6 +110,12 @@ export function FloatingComposer({
   providerNeedsKey = false,
   modelLabel,
   onOpenProviderModal,
+  workspaceId = null,
+  runCommandEnabled = false,
+  onOpenFilesDrawer,
+  onNewSession,
+  onCompact,
+  compacting = false,
   error,
   failed,
   drafts = [],
@@ -101,7 +127,14 @@ export function FloatingComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   /** Enter/leave depth so moving over a child element does not flicker the hint. */
   const dragDepth = useRef(0);
+  const fileCacheRef = useRef<Map<string, string[]>>(new Map());
+  const pendingCaretRef = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
+  const [caret, setCaret] = useState(0);
+  const [menuIndex, setMenuIndex] = useState(0);
+  const [menuDismissed, setMenuDismissed] = useState(false);
+  const [shellError, setShellError] = useState<string | null>(null);
 
   // Auto-grow up to a cap so the canvas keeps most of the viewport.
   useEffect(() => {
@@ -110,6 +143,70 @@ export function FloatingComposer({
     element.style.height = 'auto';
     element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
   }, [value]);
+
+  // G2: fetch workspace files once per workspace; a switch clears stale files
+  // immediately and ignores late responses from the previous workspace.
+  useEffect(() => {
+    if (!workspaceId) {
+      setWorkspaceFiles([]);
+      return;
+    }
+
+    const cached = fileCacheRef.current.get(workspaceId);
+    if (cached) {
+      setWorkspaceFiles(cached);
+      return;
+    }
+
+    setWorkspaceFiles([]);
+    let cancelled = false;
+
+    void api.workspaces
+      .files(workspaceId, { max_depth: 4 })
+      .then((result) => {
+        const paths = result.files.filter((file) => file.type === 'file').map((file) => file.path);
+        fileCacheRef.current.set(workspaceId, paths);
+        if (!cancelled) setWorkspaceFiles(paths);
+      })
+      .catch(() => {
+        if (!cancelled) setWorkspaceFiles([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const pending = pendingCaretRef.current;
+    if (pending === null || !textareaRef.current) return;
+    pendingCaretRef.current = null;
+    textareaRef.current.focus();
+    textareaRef.current.setSelectionRange(pending, pending);
+  }, [value]);
+
+  useEffect(() => {
+    setMenuIndex(0);
+    setMenuDismissed(false);
+  }, [value]);
+
+  const mention = useMemo(() => findFileMention(value, caret), [value, caret]);
+  const slash = useMemo(() => findSlashQuery(value, caret), [value, caret]);
+  const fileMatches = useMemo(
+    () => (mention ? filterFileMentions(workspaceFiles, mention.query) : []),
+    [mention, workspaceFiles],
+  );
+  const slashMatches = useMemo(() => (slash ? filterSlashCommands(slash.query) : []), [slash]);
+  const menuKind: 'file' | 'slash' | null = menuDismissed
+    ? null
+    : slash && slashMatches.length > 0
+      ? 'slash'
+      : mention && fileMatches.length > 0
+        ? 'file'
+        : null;
+  const menuCount =
+    menuKind === 'slash' ? slashMatches.length : menuKind === 'file' ? fileMatches.length : 0;
+  const safeMenuIndex = menuCount > 0 ? Math.min(menuIndex, menuCount - 1) : 0;
 
   const attachmentBlock = attachmentsBlockReason(drafts);
   const canSendAttachments =
@@ -122,10 +219,84 @@ export function FloatingComposer({
   function handleSubmit(event?: FormEvent): void {
     event?.preventDefault();
     if (!canSubmit) return;
-    onSubmit(value.trim());
+    const trimmed = value.trim();
+    const disabledMessage = shellDisabledSubmissionError(trimmed, runCommandEnabled);
+    if (disabledMessage) {
+      setShellError(disabledMessage);
+      return;
+    }
+    setShellError(null);
+    onSubmit(trimmed);
+  }
+
+  function selectFile(path: string): void {
+    if (!mention) return;
+    const inserted = insertFileMention(value, mention, path);
+    pendingCaretRef.current = inserted.caret;
+    setCaret(inserted.caret);
+    setMenuDismissed(false);
+    onChange(inserted.value);
+    textareaRef.current?.focus();
+  }
+
+  function executeSlash(command: SlashCommand): void {
+    onChange('');
+    setCaret(0);
+    setMenuDismissed(false);
+    setShellError(null);
+
+    if (command.action === 'next') {
+      pendingCaretRef.current = 6;
+      setCaret(6);
+      onChange('/next');
+    } else if (command.action === 'compact') {
+      onCompact?.();
+    } else if (command.action === 'diff') {
+      onOpenFilesDrawer?.();
+    } else if (command.action === 'clear') {
+      onNewSession?.();
+    } else if (command.action === 'mode' && command.mode) {
+      onModeChange(command.mode);
+    }
+    textareaRef.current?.focus();
+  }
+
+  function selectMenuItem(index: number): void {
+    if (menuKind === 'slash') {
+      const command = slashMatches[index];
+      if (command) executeSlash(command);
+      return;
+    }
+    if (menuKind === 'file') {
+      const path = fileMatches[index];
+      if (path) selectFile(path);
+    }
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (menuKind && menuCount > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setMenuIndex((current) => (current + 1) % menuCount);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setMenuIndex((current) => (current - 1 + menuCount) % menuCount);
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        selectMenuItem(safeMenuIndex);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuDismissed(true);
+        return;
+      }
+    }
+
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       handleSubmit();
@@ -201,6 +372,56 @@ export function FloatingComposer({
           </button>
         </div>
       ) : null}
+      {menuKind && menuCount > 0 ? (
+        <div
+          role="listbox"
+          aria-label={menuKind === 'file' ? 'File mentions' : 'Slash commands'}
+          className="max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1"
+        >
+          {menuKind === 'file'
+            ? fileMatches.map((path, index) => (
+                <button
+                  key={path}
+                  type="button"
+                  role="option"
+                  aria-selected={index === safeMenuIndex}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => selectFile(path)}
+                  className={cn(
+                    'flex w-full items-center rounded-md px-2 py-1.5 text-start font-mono text-code transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    index === safeMenuIndex
+                      ? 'bg-elevated text-ink'
+                      : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                  )}
+                >
+                  <span className="truncate">@{path}</span>
+                </button>
+              ))
+            : slashMatches.map((command, index) => (
+                <button
+                  key={command.command}
+                  type="button"
+                  role="option"
+                  aria-selected={index === safeMenuIndex}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => executeSlash(command)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    index === safeMenuIndex
+                      ? 'bg-elevated text-ink'
+                      : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                  )}
+                >
+                  <span className="shrink-0 font-mono text-code text-ink">{command.command}</span>
+                  <span className="min-w-0 truncate text-micro text-ink-secondary">
+                    {command.action === 'compact' && compacting
+                      ? 'Compacting…'
+                      : command.description}
+                  </span>
+                </button>
+              ))}
+        </div>
+      ) : null}
       <form
         onSubmit={handleSubmit}
         onDragEnter={handleDragEnter}
@@ -238,7 +459,13 @@ export function FloatingComposer({
           id="composer-input"
           ref={textareaRef}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            const next = event.target.value;
+            setCaret(event.target.selectionStart ?? next.length);
+            setShellError(null);
+            onChange(next);
+          }}
+          onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           rows={1}
@@ -250,7 +477,13 @@ export function FloatingComposer({
           <p dir="ltr" className="px-3.5 pb-1 text-start text-micro text-ink-secondary">
             <span className="font-mono">/</span> commands · <span className="font-mono">@</span>{' '}
             files · <span className="font-mono">#</span> skills ·{' '}
-            <span className="font-mono">!</span> shell
+            <span className="font-mono">!</span> {runCommandEnabled ? 'shell' : 'shell (disabled)'}
+          </p>
+        ) : null}
+
+        {shellError ? (
+          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-[11px] leading-4 text-crimson-text">
+            {shellError}
           </p>
         ) : null}
 

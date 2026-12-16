@@ -575,3 +575,39 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(source('lib/shipped-prs.ts')).toContain('isPullRequestUrl');
   });
 });
+
+describe('G2/G3 composer, provider and compact appearance contract', () => {
+  const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
+
+  it('keeps composer popovers solid, logical and keyboard accessible', () => {
+    const composer = file('components/composer/FloatingComposer.tsx');
+    expect(composer).toContain('bg-popover');
+    expect(composer).toContain('border-border');
+    expect(composer).toContain('role="listbox"');
+    expect(composer).toContain('focus-visible:outline-2');
+    expect(composer).toContain('shell (disabled)');
+    expect(composer).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);
+  });
+
+  it('keeps the Add Provider form and Vision badge on solid tokens', () => {
+    const modal = file('components/modals/ModelProviderModal.tsx');
+    expect(modal).toContain('+ Add Provider');
+    expect(modal).toMatch(/>\s*Vision\s*</);
+    expect(modal).toContain('border-input-border bg-background');
+    expect(modal).toContain(
+      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    );
+    expect(modal).toContain('max-h-[90dvh]');
+    expect(modal).toContain('role="alert"');
+    expect(modal).not.toMatch(/backdrop-blur|opacity-|outline-none/);
+  });
+
+  it('keeps the ContextDrawer Compact action on solid tokens with a focus ring', () => {
+    const drawer = file('components/drawers/ContextDrawer.tsx');
+    expect(drawer).toContain('Compact');
+    expect(drawer).toContain('Compacting…');
+    expect(drawer).toContain('border-ink-secondary bg-elevated');
+    expect(drawer).toContain('focus-visible:outline-2');
+    expect(drawer).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);
+  });
+});

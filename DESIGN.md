@@ -392,13 +392,13 @@ Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 2. **Left Collapsible Sidebar (`240px`):** `Home`, live `Search sessions...`, `Automations` with a quiet `/next` label, `New session` button, a `VPS Projects` accordion with nested chat sessions, and a footer with the `/workspaces` mount path plus a `Docker OK` status dot.
 3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed at `max-w-[896px] mx-auto` streaming trace pills, collapsible Shell cards, `Edit File` badges, summaries, and collapsible `Changed files` diff cards with a **Commit & Open PR** button.
 4. **On-Demand Slide-Over Right Drawers:**
-   * **Context & Telemetry Inspector (`360px`):** metric grid, raw message log, `Export JSON`.
+   * **Context & Telemetry Inspector (`360px`):** metric grid, raw message log, `Export JSON`, and **Compact** action (spinner while summarizing into a continuation session).
    * **VPS Files & `PLAN.md` Drawer (`340px`):** changed-files list and the `/next` slice queue trigger.
-5. **Floating Bottom Composer (`max-w-[896px] mx-auto`):** removable context chips, an auto-growing textarea supporting `/` commands, `@` files, `#` skills and `!` shell, and a bottom toolbar where only the **VPS SSD Permission** pill is bordered.
+5. **Floating Bottom Composer (`max-w-[896px] mx-auto`):** removable context chips, an auto-growing textarea supporting keyboard-navigable `@file` mention and `/` command popovers (`bg-popover border-border` above the composer), `#` skills and an honest `! shell (disabled)` hint when D2.1 disables shell execution, plus a bottom toolbar where only the **VPS SSD Permission** pill is bordered.
 
 ### 6.3 Modals
 * **Welcome & Feature Tour (`max-w-lg`):** five-card first-login tour with Previous/Next, `1 / 5` step indicator, Skip, and Get Started / Clone Your First Repo; reopenable from Settings → Product Tour and WorkspaceDetails.
-* **Provider & Model Selector (`max-w-2xl`):** search bar filtering grouped providers, with a `208px` right column for Reasoning Effort and model capabilities.
+* **Provider & Model Selector (`max-w-2xl`):** search bar filtering grouped providers, with a `208px` right column for Reasoning Effort and model capabilities, a subtle `Vision` badge on vision-enabled catalog models, and a collapsible **+ Add Provider** form (name, base URL, default model, optional encrypted API key, default toggle).
 * **Clone GitHub Repo Modal (`max-w-md`):** repository URL, optional encrypted PAT, `Cancel` and `Clone to /workspaces`.
 
 ---

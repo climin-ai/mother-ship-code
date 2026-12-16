@@ -3613,3 +3613,107 @@ unchecked. Part 1 (`docs/MARKETING.md`) was already committed and pushed as
 | `git diff --check` | clean |
 
 All Part 2 changes are unstaged and uncommitted for review.
+
+---
+
+## 46. G2 + G3 — vision, provider UI, composer palettes and `/compact` (16 Dec 2026)
+
+Part 1 committed and pushed Slice G1 as `bedcf2e`
+(`feat(web): add welcome tour, sidebar navigation, shipped PRs and code copy`).
+All G2/G3 changes remain unstaged and uncommitted for review.
+
+### G2 — Nexus Auto vision, `+ Add Provider`, composer palettes and honest hint
+
+* **Vision:** `packages/shared/src/provider.schema.ts` marks only
+  `{ id: 'auto', label: 'Nexus Auto', supportsVision: true }`. Every other
+  catalog entry, custom endpoint, unknown slug/model and unverified model stays
+  disabled. `vision.test.ts` asserts `fireworks/auto === true` and all others
+  `false`; `docs/API.md` §3.5.1 and `ARCHITECTURE.md` §3.2.1 record the
+  live-verified result (`auto` routed an image to
+  `deepseek-v4p1-flash-1214-ultrafast`; direct `kimi-k3p1-pro` returned
+  `403 FORBIDDEN`). `ModelProviderModal` shows a subtle `Vision` badge on
+  vision-enabled catalog models.
+* **`+ Add Provider`:** `provider-form.ts` derives a valid `^[a-z0-9-]+$` slug
+  and validates name/base URL/default model/key via the shared provider schemas.
+  `ModelProviderModal` adds a collapsible form (Name, Base URL, Default Model
+  ID, optional password API Key, Set as default) backed by
+  `api.providers.create`; loading spinner, disabled submit, `role="alert"`
+  errors, form reset + `refreshProviders()` + selection of the new provider/model
+  on `201`.
+* **Composer menus:** `composer-menus.ts` provides pure `@file` token detection,
+  filtering (top 12), insertion with caret update, `/` command detection and
+  filtering, and the `!` shell-disabled guard. `FloatingComposer` fetches/caches
+  workspace files per workspace via `api.workspaces.files(..., { max_depth: 4 })`
+  with cancellation on workspace change; renders solid `bg-popover border-border`
+  listboxes above the composer with ArrowUp/ArrowDown/Enter/Tab/Escape handling;
+  wires `/next`, `/compact`, `/diff`, `/clear`, `/build`, `/plan`, `/ask`.
+  `prompts.ts` adds the exact `@path/to/file` → `read_file` rule.
+* **Honest hint:** `runCommandEnabled` is passed from `system?.run_command_enabled`
+  into `FloatingComposer`; the empty hint shows `! shell (disabled)` when D2.1
+  disables shell execution, and submitting `!…` shows the inline D2.1 alert
+  instead of sending.
+
+### G3 — `/compact` Option A handoff
+
+* **Docs:** `docs/API.md` §3.4 documents `POST /api/v1/sessions/:id/compact`
+  (admin auth, same-origin mutation guard, `201 { session }`, `400`/`401`/`404`/
+  `409`/`502` errors).
+* **Backend:** `compact.service.ts` resolves session/workspace/provider and
+  `resolveModelId`, refuses empty sessions with `409 CONFLICT`
+  (`This session has no messages to compact yet.`), builds a sanitized bounded
+  transcript (`COMPACT_MAX_TRANSCRIPT_CHARS = 40_000`) plus non-fatal workspace
+  diff summary, and calls `generateText()` through `@ai-sdk/openai-compatible`
+  with a 60 s AbortSignal timeout. Summarizer is injectable for deterministic
+  tests; upstream failures are logged with `redactForLog` and returned as `502
+  UPSTREAM_ERROR` without keys/paths/payloads. A SQLite transaction creates
+  `Compact: <oldTitle>` (capped) inheriting workspace/provider/model/mode/
+  reasoning_effort/permission_mode with an initial assistant Markdown message.
+  `sessions.routes.ts` exposes the route; `createApp` accepts an optional test
+  summarizer.
+* **Frontend:** `api.sessions.compact(id)` unwraps `{ session }`;
+  `session-store.compactSession()` clears overview mode, activates the new
+  session, refreshes sessions (InspectorProvider refreshes telemetry on the
+  active-session change), and propagates errors. `ContextDrawer` has a
+  **Compact** button beside **Export JSON** with spinner and `toast.error`;
+  `/compact` in the composer palette invokes the same action.
+* **Docs:** `ARCHITECTURE.md` §2 lists `compact.service.ts`, `composer-menus.ts`
+  and `provider-form.ts`; `DESIGN.md` §6.2–§6.3 document the popovers, honest
+  hint, Compact action, `+ Add Provider` and `Vision` badge.
+
+### Tests added
+
+* Server: updated `vision.test.ts`; new `compact.service.test.ts` (path/token/
+  image sanitization, transcript formatting, character cap); E2E
+  `G3 /compact session handoff` (empty `409`, missing `404`, upstream `502`
+  with redacted logs, valid `201` inheriting settings + Markdown summary message).
+* Web: new `composer-menus.test.ts`, `provider-form.test.ts`, `g2-g3-ui.test.ts`;
+  `appearance-contract.test.ts` G2/G3 checks for composer popovers, Add Provider
+  form/Vision badge and ContextDrawer Compact action.
+
+### Browser verification (isolated production build + local mock provider)
+
+| Check | Result |
+| :--- | :--- |
+| Provider modal | One `Vision` badge on `Nexus Auto`; `+ Add Provider` created `Demo Local` (`demo-local`, `http://127.0.0.1:3971/v1`, `mock-model`) with encrypted key (DB value not plaintext); `Use selection` persisted session provider/model and header showed `Demo Local · mock-model · Max` |
+| `@file` menu | Typing `@` listed `PLAN.md`, `README.md`, `src/app.ts`; selecting inserted `@PLAN.md ` and closed the menu |
+| `/` menu | Typing `/` listed `/next`, `/compact`, `/diff`, `/clear`, `/build`, `/plan`, `/ask` |
+| Honest shell hint/guard | Hint contained `! shell (disabled)`; submitting `!ls` showed the D2.1 inline alert and did not send |
+| `/compact` | Selecting `/compact` called the mock provider and switched to `Compact: G23 Session`; Markdown headings `Goal`, `Completed Work`, `Files Changed`, `Remaining Next Steps` rendered; old message gone; input cleared; context ring reset to `Context usage unavailable` |
+| ContextDrawer | Compact button beside Export JSON present |
+| Themes / overflow | `scrollWidth === innerWidth` at 1440 and 390 in both Dark and Light |
+| Console | Only the known benign Zod v4 CSP probe entries; zero app errors |
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm test` | **291 web passed** (21 files) + **396 server passed** (25 files) |
+| `pnpm --filter @mothership/server test:e2e` | **66 passed** (1 file) |
+| `pnpm -r build` | clean — server `Done in 98ms`, web `✓ built in 4.22s` |
+| `git diff --check` | clean |
+
+PLAN.md: G1, G2, G3 complete; R3 remains unchecked. Part 2 changes are unstaged
+and uncommitted for review.

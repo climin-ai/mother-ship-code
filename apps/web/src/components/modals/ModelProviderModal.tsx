@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Check, CircleNotch, Key, MagnifyingGlass } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import {
   defaultDraftModelForProvider,
   PROVIDER_KEY_LOCK_NOTE,
 } from '@/lib/model-selection';
+import { buildProviderCreateInput } from '@/lib/provider-form';
 import { cn } from '@/lib/utils';
 import { useSessionStore } from '@/store/session-store';
 
@@ -50,6 +51,14 @@ export function ModelProviderModal() {
   const [savingKey, setSavingKey] = useState(false);
   const [savingSelection, setSavingSelection] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [addName, setAddName] = useState('');
+  const [addBaseUrl, setAddBaseUrl] = useState('');
+  const [addDefaultModel, setAddDefaultModel] = useState('');
+  const [addApiKey, setAddApiKey] = useState('');
+  const [addIsDefault, setAddIsDefault] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addingProvider, setAddingProvider] = useState(false);
 
   const searchId = useId();
   const keyId = useId();
@@ -66,6 +75,14 @@ export function ModelProviderModal() {
     setError(null);
     setSavingKey(false);
     setSavingSelection(false);
+    setAddOpen(false);
+    setAddName('');
+    setAddBaseUrl('');
+    setAddDefaultModel('');
+    setAddApiKey('');
+    setAddIsDefault(false);
+    setAddError(null);
+    setAddingProvider(false);
   }, [providerModalOpen, selectedProvider, selectedModelId, reasoningEffort]);
 
   const draftProvider = useMemo(
@@ -100,6 +117,54 @@ export function ModelProviderModal() {
   }, [providers, query]);
 
   const hasResults = grouped.some((group) => group.models.length > 0);
+
+  function resetAddForm(): void {
+    setAddName('');
+    setAddBaseUrl('');
+    setAddDefaultModel('');
+    setAddApiKey('');
+    setAddIsDefault(false);
+    setAddError(null);
+  }
+
+  async function handleAddProvider(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (addingProvider) return;
+
+    const built = buildProviderCreateInput({
+      name: addName,
+      baseUrl: addBaseUrl,
+      defaultModel: addDefaultModel,
+      apiKey: addApiKey,
+      isDefault: addIsDefault,
+    });
+
+    if (!built.input) {
+      setAddError(built.error);
+      return;
+    }
+
+    setAddingProvider(true);
+    setAddError(null);
+
+    try {
+      const created = await api.providers.create(built.input);
+      await refreshProviders();
+      resetAddForm();
+      setAddOpen(false);
+      setDraftProviderId(created.id);
+      setDraftModelId(created.default_model);
+      selectModel(created.id, created.default_model);
+    } catch (caught) {
+      setAddError(
+        caught instanceof ApiClientError
+          ? caught.message
+          : 'Could not add the provider. Check the server and retry.',
+      );
+    } finally {
+      setAddingProvider(false);
+    }
+  }
 
   async function handleSaveKey(): Promise<void> {
     if (!draftProvider || apiKey.trim().length === 0 || savingKey) return;
@@ -187,6 +252,114 @@ export function ModelProviderModal() {
           </div>
         </div>
 
+        <div className="border-b border-line px-4 py-3">
+          <button
+            type="button"
+            aria-expanded={addOpen}
+            onClick={() => {
+              setAddOpen((open) => !open);
+              setAddError(null);
+            }}
+            className="flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span>+ Add Provider</span>
+          </button>
+
+          {addOpen ? (
+            <form
+              onSubmit={(event) => void handleAddProvider(event)}
+              className="mt-3 flex flex-col gap-2"
+            >
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
+                  Name
+                  <input
+                    value={addName}
+                    disabled={addingProvider}
+                    onChange={(event) => setAddName(event.target.value)}
+                    placeholder="Local vLLM"
+                    className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                  />
+                </label>
+                <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
+                  Base URL
+                  <input
+                    value={addBaseUrl}
+                    disabled={addingProvider}
+                    onChange={(event) => setAddBaseUrl(event.target.value)}
+                    placeholder="https://api.example.com/v1"
+                    className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                  />
+                </label>
+                <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
+                  Default Model ID
+                  <input
+                    value={addDefaultModel}
+                    disabled={addingProvider}
+                    onChange={(event) => setAddDefaultModel(event.target.value)}
+                    placeholder="qwen3-coder"
+                    className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                  />
+                </label>
+                <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
+                  API Key (optional)
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={addApiKey}
+                    disabled={addingProvider}
+                    onChange={(event) => setAddApiKey(event.target.value)}
+                    placeholder="Encrypted with AES-256-GCM"
+                    className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                  />
+                </label>
+              </div>
+
+              <label className="flex items-center gap-2 text-ui text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={addIsDefault}
+                  disabled={addingProvider}
+                  onChange={(event) => setAddIsDefault(event.target.checked)}
+                  className="h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry"
+                />
+                <span>Set as default</span>
+              </label>
+
+              {addError ? (
+                <p role="alert" className="text-[11px] leading-4 text-crimson-text">
+                  {addError}
+                </p>
+              ) : null}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={addingProvider}
+                  className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+                >
+                  {addingProvider ? (
+                    <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                  ) : null}
+                  <span>{addingProvider ? 'Adding…' : 'Add Provider'}</span>
+                </button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={addingProvider}
+                  onClick={() => {
+                    setAddOpen(false);
+                    resetAddForm();
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : null}
+        </div>
+
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <div
             role="group"
@@ -252,7 +425,14 @@ export function ModelProviderModal() {
                         )}
                       >
                         <span className="min-w-0">
-                          <span className="block truncate">{model.label}</span>
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate">{model.label}</span>
+                            {model.supportsVision === true ? (
+                              <span className="shrink-0 rounded border border-line bg-elevated px-1 py-0.5 font-mono text-micro text-ink-secondary">
+                                Vision
+                              </span>
+                            ) : null}
+                          </span>
                           <span className="block truncate font-mono text-code text-ink-secondary">
                             {model.id}
                           </span>
