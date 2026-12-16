@@ -319,6 +319,23 @@ export function createChatRoutes(): Hono {
       }
     }
 
+    // Persist the resolved selection alongside the turn so a refreshSessions()
+    // after completion never snaps the UI back to an older provider/model/effort.
+    if (
+      provider.id !== session.provider_id ||
+      modelId !== session.model_id ||
+      reasoningEffort !== session.reasoning_effort
+    ) {
+      updateSession({
+        id: session.id,
+        ...(provider.id !== session.provider_id ? { provider_id: provider.id } : {}),
+        ...(modelId !== session.model_id ? { model_id: modelId } : {}),
+        ...(reasoningEffort !== session.reasoning_effort
+          ? { reasoning_effort: reasoningEffort }
+          : {}),
+      });
+    }
+
     touchSession(session.id);
 
     const stream = createUIMessageStream({

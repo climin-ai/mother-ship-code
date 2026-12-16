@@ -17,6 +17,18 @@ function parse(overrides: Record<string, string> = {}) {
   return parseConfig({ ...BASE, ...overrides });
 }
 
+describe('parseConfig — DEFAULT_MODEL', () => {
+  it('defaults Fireworks Nexus to the auto-routing model', () => {
+    expect(parse().defaultModel).toBe('auto');
+  });
+
+  it('keeps an explicit override', () => {
+    expect(
+      parse({ DEFAULT_MODEL: 'accounts/fireworks/models/kimi-k2-instruct' }).defaultModel,
+    ).toBe('accounts/fireworks/models/kimi-k2-instruct');
+  });
+});
+
 describe('parseConfig — RUN_COMMAND_TIMEOUT_SECONDS', () => {
   it('defaults to 60 seconds', () => {
     expect(parse().runCommandTimeoutMs).toBe(60_000);

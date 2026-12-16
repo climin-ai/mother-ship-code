@@ -70,7 +70,7 @@ PORT=3000
 DATA_DIR=/app/data
 WORKSPACES_DIR=/workspaces
 DEFAULT_PROVIDER_URL=https://api.fireworks.ai/inference/v1
-DEFAULT_MODEL=accounts/fireworks/models/deepseek-v3p1
+DEFAULT_MODEL=auto
 ```
 
 Start the stack (Caddy + Mothership app):

@@ -270,7 +270,7 @@ Avoid Redux or heavy global state libraries. Split state cleanly into three buck
 | `DATA_DIR` | No | `/app/data` | Directory for the SQLite database file (`mothership.db`). |
 | `WORKSPACES_DIR` | No | `/workspaces` | Root directory for isolated cloned GitHub repositories. |
 | `DEFAULT_PROVIDER_URL` | No | `https://api.fireworks.ai/inference/v1` | Default OpenAI-compatible base URL. |
-| `DEFAULT_MODEL` | No | `accounts/fireworks/models/deepseek-v3p1` | Default model ID preselected on first boot. |
+| `DEFAULT_MODEL` | No | `auto` | Default model ID preselected on first boot (Fireworks Nexus Auto). |
 | `RUN_COMMAND_ENABLED` | No | `false` | D2.1 deployment policy for agent shell execution. Strict boolean string (`true`/`false` only); production refuses to boot with `true` until Phase C2 isolates command execution. |
 | `RUN_COMMAND_TIMEOUT_SECONDS` | No | `60` | Per-call shell timeout in seconds (1–600). Operator setting only; the model cannot change it. |
 

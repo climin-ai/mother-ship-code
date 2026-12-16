@@ -7,6 +7,7 @@ import {
   loadShipRecovery,
   saveShipRecovery,
   shipFailureFrom,
+  showShippedSummary,
   type StorageLike,
 } from '../ship-recovery';
 
@@ -274,5 +275,13 @@ describe('D5-R28 success binding', () => {
 
     // A new diff arrives with a different snapshot.
     expect(shouldClearShipped(submitted, 'snap-next')).toBe(true);
+  });
+});
+
+describe('R2 shipped summary state', () => {
+  it('collapses to the shipped summary only when the tree is clean', () => {
+    expect(showShippedSummary({ number: 7, url: 'https://github.com/o/n/pull/7' }, 0)).toBe(true);
+    expect(showShippedSummary({ number: 7, url: 'https://github.com/o/n/pull/7' }, 2)).toBe(false);
+    expect(showShippedSummary(null, 0)).toBe(false);
   });
 });

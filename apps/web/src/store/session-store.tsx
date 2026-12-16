@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { ProviderDto, ReasoningEffort, SessionDto } from '@mothership/shared';
 import { ApiClientError, api } from '@/lib/api';
+import { persistModelSelection } from '@/lib/model-selection';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 /**
@@ -42,6 +43,8 @@ interface SessionStoreValue {
   setReasoningEffort: (effort: ReasoningEffort) => void;
   setTokensPerSecond: (value: number) => void;
   selectModel: (providerId: string, modelId: string) => void;
+  /** R2: persist provider default + active-session selection across reloads. */
+  persistSelection: (providerId: string, modelId: string, effort: ReasoningEffort) => Promise<void>;
   selectSession: (sessionId: string) => void;
   refreshSessions: () => Promise<void>;
   refreshProviders: () => Promise<void>;
@@ -195,6 +198,42 @@ export function SessionProvider({
     setExplicitModelId(modelId);
   }, []);
 
+  const persistSelection = useCallback(
+    async (providerId: string, modelId: string, effort: ReasoningEffort): Promise<void> => {
+      try {
+        const { provider, session } = await persistModelSelection(api, {
+          providerId,
+          modelId,
+          reasoningEffort: effort,
+          activeSessionId,
+        });
+
+        setProviders((current) =>
+          current.map((entry) => {
+            if (entry.id === provider.id) return provider;
+            if (provider.is_default && entry.is_default) return { ...entry, is_default: false };
+            return entry;
+          }),
+        );
+        if (session) {
+          setSessions((current) =>
+            current.map((entry) => (entry.id === session.id ? session : entry)),
+          );
+        }
+        setSelectedProviderId(providerId);
+        setExplicitModelId(modelId);
+        setReasoningEffort(effort);
+        await Promise.all([refreshProviders(), refreshSessions()]);
+      } catch (caught) {
+        // The provider PATCH may have landed before a session PATCH failed; keep
+        // the provider list truthful, then surface the error to the caller.
+        await refreshProviders();
+        throw caught;
+      }
+    },
+    [activeSessionId, refreshProviders, refreshSessions],
+  );
+
   const createSession = useCallback(async (): Promise<SessionDto | null> => {
     if (!workspaceId || !selectedProviderId) return null;
 
@@ -271,6 +310,7 @@ export function SessionProvider({
       setReasoningEffort,
       setTokensPerSecond,
       selectModel,
+      persistSelection,
       selectSession: setActiveSessionId,
       refreshSessions,
       refreshProviders,
@@ -295,6 +335,7 @@ export function SessionProvider({
       tokensPerSecond,
       queuedPrompt,
       selectModel,
+      persistSelection,
       refreshSessions,
       refreshProviders,
       createSession,

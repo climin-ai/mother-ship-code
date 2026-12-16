@@ -3,6 +3,8 @@ import type { AttachmentMetadata } from '@mothership/shared';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
 import { indexAttachments, readAttachmentReference } from '@/lib/attachment-cards';
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
+import { MarkdownText } from '@/components/canvas/MarkdownText';
+import { visibleFeedMessages } from '@/lib/feed-parts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -49,7 +51,8 @@ export function AgentFeed({
   attachments = [],
 }: AgentFeedProps) {
   const attachmentIndex = indexAttachments(attachments);
-  if (messages.length === 0) {
+  const visibleMessages = visibleFeedMessages(messages);
+  if (visibleMessages.length === 0) {
     return (
       <div className="mx-auto w-full max-w-[896px] px-4 py-10">
         <Card>
@@ -87,7 +90,7 @@ export function AgentFeed({
       aria-label="Agent conversation"
       className="mx-auto flex w-full max-w-[896px] flex-col gap-4 px-4 py-6"
     >
-      {messages.map((message) => {
+      {visibleMessages.map((message) => {
         const isUser = message.role === 'user';
 
         return (
@@ -95,8 +98,8 @@ export function AgentFeed({
             key={message.id}
             className={
               isUser
-                ? 'self-end max-w-[85%] rounded-xl border border-line bg-elevated px-3.5 py-2.5'
-                : 'w-full'
+                ? 'min-w-0 self-end max-w-[85%] rounded-xl border border-line bg-elevated px-3.5 py-2.5'
+                : 'w-full min-w-0'
             }
           >
             {!isUser ? (
@@ -108,10 +111,22 @@ export function AgentFeed({
             <div className="flex flex-col gap-2">
               {message.parts.map((part, index) => {
                 if (isTextPart(part)) {
+                  if (part.text.trim().length === 0) return null;
+
+                  if (!isUser) {
+                    return (
+                      <MarkdownText
+                        key={`${message.id}-text-${index}`}
+                        text={part.text}
+                        className="text-body text-ink"
+                      />
+                    );
+                  }
+
                   return (
                     <p
                       key={`${message.id}-text-${index}`}
-                      className="whitespace-pre-wrap text-body text-ink"
+                      className="whitespace-pre-wrap break-words text-body text-ink"
                     >
                       {part.text}
                     </p>

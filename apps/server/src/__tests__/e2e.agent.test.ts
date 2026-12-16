@@ -221,6 +221,7 @@ let db: {
 let cookie = '';
 let workspaceId = '';
 let providerId = '';
+let mockBaseUrl = '';
 /** The cloned fixture repository, used to write PLAN.md for the D1 tests. */
 let workspacePath = '';
 
@@ -379,6 +380,7 @@ beforeAll(async () => {
 
   await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve));
   const { port } = provider.address() as AddressInfo;
+  mockBaseUrl = `http://127.0.0.1:${port}/v1`;
 
   app = createApp() as unknown as typeof app;
 
@@ -397,7 +399,7 @@ beforeAll(async () => {
     body: JSON.stringify({
       name: 'Mock Provider',
       slug: 'mock',
-      base_url: `http://127.0.0.1:${port}/v1`,
+      base_url: mockBaseUrl,
       api_key: 'test-key',
       default_model: 'mock-model',
       is_default: true,
@@ -1185,6 +1187,26 @@ describe('D1 /next command', () => {
     expect(response.status).toBe(409);
     const body = (await response.json()) as { error: { message: string } };
     expect(body.error.message).toContain('PLAN.md');
+    expect(requestBodies.length).toBe(callsBefore);
+  });
+
+  it('refuses /next when PLAN.md has no runnable task slices, without starting a run', async () => {
+    await writePlan(
+      ['# PLAN', '', '| Task | Owner |', '| --- | --- |', '| Read docs | Team |', ''].join('\n'),
+    );
+
+    const sessionId = await createSession({ mode: 'build' });
+    const callsBefore = requestBodies.length;
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, '/next'),
+      headers: { 'x-forwarded-for': '10.8.0.1' },
+    });
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { error: { message: string } };
+    expect(body.error.message).toMatch(/no PLAN\.md with runnable tasks/i);
     expect(requestBodies.length).toBe(callsBefore);
   });
 
@@ -1988,5 +2010,96 @@ describe('F4 attachment pipeline', () => {
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
       'VALIDATION_ERROR',
     );
+  });
+});
+
+describe('R2 selection persistence', () => {
+  it('persists provider, model and reasoning effort changed by a chat turn', async () => {
+    const createdProvider = await api('/api/v1/providers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Mock Provider 2',
+        slug: 'mock2',
+        base_url: mockBaseUrl,
+        api_key: 'test-key-2',
+        default_model: 'mock-model-2',
+        is_default: false,
+      }),
+    });
+    expect(createdProvider.status).toBe(201);
+    const secondProviderId = ((await createdProvider.json()) as { id: string }).id;
+
+    script = [{ kind: 'text', text: 'Selection saved.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, 'Use the other provider', {
+        provider_id: secondProviderId,
+        model_id: 'mock-model-2',
+        reasoning_effort: 'low',
+      }),
+      headers: { 'x-forwarded-for': '10.8.0.2' },
+    });
+
+    expect(response.status).toBe(200);
+    await readStream(response);
+
+    const row = db
+      .prepare('SELECT provider_id, model_id, reasoning_effort FROM sessions WHERE id = ?')
+      .get(sessionId) as { provider_id: string; model_id: string; reasoning_effort: string };
+
+    expect(row).toEqual({
+      provider_id: secondProviderId,
+      model_id: 'mock-model-2',
+      reasoning_effort: 'low',
+    });
+
+    const detail = await api(`/api/v1/sessions/${sessionId}`);
+    const payload = (await detail.json()) as {
+      session: { provider_id: string; model_id: string; reasoning_effort: string };
+    };
+    expect(payload.session.provider_id).toBe(secondProviderId);
+    expect(payload.session.model_id).toBe('mock-model-2');
+    expect(payload.session.reasoning_effort).toBe('low');
+  });
+
+  it('does not persist a selection when the turn is rejected before streaming', async () => {
+    script = [{ kind: 'text', text: 'Should not run.', prompt: 10, completion: 2 }];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const before = db
+      .prepare('SELECT provider_id, model_id, reasoning_effort FROM sessions WHERE id = ?')
+      .get(sessionId) as { provider_id: string; model_id: string; reasoning_effort: string };
+
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: sessionId,
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        model_id: 'mock-model-2',
+        reasoning_effort: 'low',
+        messages: [
+          {
+            id: randomUUID(),
+            role: 'user',
+            parts: [
+              { type: 'text', text: 'bad attachment' },
+              { type: 'data-attachment', data: { id: 'missing-attachment', kind: 'text' } },
+            ],
+          },
+        ],
+      }),
+      headers: { 'x-forwarded-for': '10.8.0.3' },
+    });
+
+    expect(response.status).toBe(400);
+    const after = db
+      .prepare('SELECT provider_id, model_id, reasoning_effort FROM sessions WHERE id = ?')
+      .get(sessionId) as { provider_id: string; model_id: string; reasoning_effort: string };
+    expect(after).toEqual(before);
   });
 });

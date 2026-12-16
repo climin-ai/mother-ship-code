@@ -78,6 +78,7 @@ export function VpsFilesDrawer({
   }, [open, refreshFiles, refreshPlan]);
 
   const changed = files.filter((file) => file.git_status !== 'clean' && file.type === 'file');
+  const hasPlanFile = files.some((file) => file.path === 'PLAN.md' && file.type === 'file');
 
   /**
    * A6: the server owns the slice. Sending `/next` is enough — the route reads
@@ -205,8 +206,14 @@ export function VpsFilesDrawer({
       <div className="mt-4 rounded-lg border border-royal-border bg-royal p-3">
         <p className="label-micro text-royal-text">PLAN.md Queue</p>
 
-        {!plan?.has_plan_md ? (
-          <p className="mt-1.5 text-ui text-royal-text">No PLAN.md found in repo root.</p>
+        {plan === null ? (
+          <p className="mt-1.5 text-ui text-royal-text">Reading PLAN.md…</p>
+        ) : !plan.has_plan_md ? (
+          <p className="mt-1.5 text-ui text-royal-text">
+            {hasPlanFile
+              ? 'PLAN.md exists, but has no - [ ] **Task** slices for /next.'
+              : 'No PLAN.md found in repo root.'}
+          </p>
         ) : plan.next_slice === null ? (
           <p className="mt-1.5 text-ui text-royal-text">
             All PLAN.md slices complete ✓ ({plan.completed_count}/{plan.total_count})

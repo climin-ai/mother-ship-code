@@ -62,7 +62,7 @@ Stores GitHub repositories cloned onto the VPS SSD inside `/workspaces/<slug>`.
 | `local_path` | `TEXT` | `NOT NULL UNIQUE` | Canonical path on VPS (e.g., `/workspaces/mother-ship-code`). |
 | `github_pat_encrypted` | `TEXT` | `DEFAULT NULL` | Optional AES-256-GCM encrypted GitHub PAT for private repos/PRs. |
 | `default_permission_mode` | `TEXT` | `NOT NULL DEFAULT 'workspace_jail' CHECK (default_permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd'))` | Default VPS SSD permission mode for this workspace. |
-| `has_plan_md` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (has_plan_md IN (0, 1))` | `1` if `PLAN.md` was detected in repo root. |
+| `has_plan_md` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (has_plan_md IN (0, 1))` | `1` if a root `PLAN.md` with runnable `- [ ] **Title**` / `- [x] **Title**` slices was detected. |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp. |
@@ -436,6 +436,7 @@ Migrations run synchronously and idempotently (`CREATE TABLE IF NOT EXISTS`) on 
 8. `008_create_indexes`
 9. `009_…` / `010_add_pr_snapshot_id` — the D5 shipping recovery migrations (already in `apps/server/src/db/migrations.ts`)
 10. `011_create_attachments` — F0: `attachments` table plus its two indexes (`CREATE TABLE IF NOT EXISTS`, so re-running is a no-op)
+11. `012_default_fireworks_nexus_auto` — R2: moves `prov_fireworks.default_model` and `prov_fireworks` sessions still on `accounts/fireworks/models/deepseek-v3p1` to `auto`; explicit catalog choices and other providers are untouched (`WHERE` guards make it idempotent)
 
 ### Sample Seed Data (First Boot)
 For the optional development workspace, `apps/server/src/db/migrations.ts` resolves `workspaces.local_path` from `${WORKSPACES_DIR}/<slug>` and binds the canonical result as `@local_path`. The configured root defaults to `/workspaces`.
@@ -446,7 +447,7 @@ Use the configured `DEFAULT_PROVIDER_URL` and `DEFAULT_MODEL` on first boot. The
 -- 1. Default Providers (API keys added later via Provider & Model Selector modal)
 INSERT OR IGNORE INTO providers (id, name, slug, base_url, default_model, is_default)
 VALUES
-  ('prov_fireworks', 'Fireworks Nexus', 'fireworks', 'https://api.fireworks.ai/inference/v1', 'accounts/fireworks/models/deepseek-v3p1', 1),
+  ('prov_fireworks', 'Fireworks Nexus', 'fireworks', 'https://api.fireworks.ai/inference/v1', 'auto', 1),
   ('prov_climin', 'Climin AI Gateway', 'climin', 'https://api.climin.ai/v1', 'climin/auto-fast', 0),
   ('prov_custom', 'Custom OpenAI API', 'custom', 'https://api.openai.com/v1', 'gpt-4o', 0);
 
@@ -458,5 +459,5 @@ VALUES
 -- 3. Sample Initial Session (optional dev seed, requires the workspace above)
 INSERT OR IGNORE INTO sessions (id, workspace_id, provider_id, title, model_id, mode, reasoning_effort, permission_mode)
 VALUES
-  ('sess_init_01', 'ws_mothership', 'prov_fireworks', 'vps-sandbox-audit', 'accounts/fireworks/models/deepseek-v3p1', 'build', 'max', 'workspace_jail');
+  ('sess_init_01', 'ws_mothership', 'prov_fireworks', 'vps-sandbox-audit', 'auto', 'build', 'max', 'workspace_jail');
 ```

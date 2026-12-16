@@ -3358,3 +3358,122 @@ lockfiles, `.env*`, or `docs/FIX_AND_FEATURES.md` were modified.
 | Parser | 47 total, 45 completed, 2 pending, `next_slice` = R2 |
 
 R2 remains unchecked; R3 is not started.
+
+---
+
+## 43. R2 — live-VPS bug fixes (16 Dec 2026)
+
+**R2 remains `[ ]` unchecked in `PLAN.md`**; the live VPS deployment and §7
+acceptance checklist are still pending. These are the pre-deployment fixes.
+
+### 1. Default model, provider/session persistence and key-gated model locking
+
+* `DEFAULT_MODEL` now defaults to `auto` (Fireworks Nexus Auto) in
+  `apps/server/src/config.ts` and `.env.example`; docs updated in
+  `docs/DATABASE.md` §7, `docs/API.md` examples, `ARCHITECTURE.md`,
+  `docs/SETUP.md`, `docs/INTEGRATIONS.md` and `docs/HOSTING.md`.
+  `accounts/fireworks/models/deepseek-v3p1` remains an explicit catalog choice.
+* Migration `012_default_fireworks_nexus_auto` updates existing `prov_fireworks`
+  defaults and `prov_fireworks` sessions still on the old default to `auto`,
+  leaving explicit choices and other providers untouched; documented in
+  `docs/DATABASE.md` §7.
+* `ModelProviderModal` + `session-store` persist **Use selection** with
+  `PATCH /api/v1/providers/:id` (`default_model`, `is_default: true`) and, when a
+  session is active, `PATCH /api/v1/sessions/:id` (`provider_id`, `model_id`,
+  `reasoning_effort`), then refresh providers/sessions; loading and `role="alert"`
+  error states are shown, and failures propagate (no silent catch).
+* `POST /api/v1/chat` persists a resolved provider/model/reasoning effort that
+  differs from the session after `resolveChatAttachments` and alongside
+  `touchSession`, so `refreshSessions()` cannot snap the UI back.
+* Provider headers stay clickable for key entry; models for a provider with
+  `has_api_key === false` are disabled with the note
+  `Add an API key below to enable models`, and **Use selection** is disabled
+  while the provider has no key. The composer shows a non-blocking
+  "No API key configured…" prompt with an **Add API key** button; server/API
+  behavior for keyless local endpoints is unchanged.
+
+### 2. Consistent PLAN.md detection
+
+* Extracted the pure parser into `apps/server/src/services/plan-parser.ts`
+  (`plan.service.ts` re-exports `parsePlan`).
+* `detectPlanMd()` now checks for runnable `- [ ] **Title**` / `- [x] **Title**`
+  slices (with containment/size guards) instead of file existence, so
+  `workspaces.has_plan_md`, the sidebar `plan` badge and `/next` are only offered
+  for runnable plans.
+* `VpsFilesDrawer` distinguishes a missing file from an existing non-runnable
+  file with `"PLAN.md exists, but has no - [ ] **Task** slices for /next."`;
+  `WorkspaceDetails` reads the live plan (`plan?.has_plan_md`) for its `/next`
+  callout. `/next` server validation remains unchanged.
+
+### 3. Safe Markdown rendering
+
+* Added pure parser `apps/web/src/lib/markdown.ts` and renderer
+  `apps/web/src/components/canvas/MarkdownText.tsx` (no new packages, no
+  `dangerouslySetInnerHTML`, no raw HTML interpretation): `#`/`##`/`###`
+  headings, paragraphs, **bold**, *italic*, inline code, fenced code blocks,
+  bullet/numbered lists, horizontal rules and pipe tables.
+* Assistant text parts in `AgentFeed` use `MarkdownText`; code blocks and tables
+  scroll inside `max-w-full overflow-x-auto` containers using `font-mono`,
+  `bg-canvas`, `border-line` and logical properties. Raw `<script>`/HTML stays
+  escaped text.
+
+### 4. Post-PR diff cleanup and inline PAT management
+
+* `DiffViewerCard` collapses to a shipped summary with the clickable
+  `PR #N Opened ✓` link when `shipped` is set and `filesChanged === 0`, hiding
+  the stale branch/commit/PR inputs; `shouldClearShipped` still restores the
+  full card when a new review snapshot appears.
+* `WorkspaceDetails` adds an inline **Add PAT** / **Rotate PAT** form backed by
+  `PATCH /api/v1/workspaces/:id`, clears the input, refreshes workspaces, shows
+  loading/`role="alert"` error states, uses `border-input-border bg-background`
+  and the 2px focus ring, and never echoes the stored PAT.
+
+### 5. Empty assistant placeholders
+
+* `apps/web/src/lib/feed-parts.ts` filters assistant messages with zero
+  renderable/non-empty parts in `AgentFeed`, preventing an orphan `Mothership`
+  label row after a failed run before any streamed content.
+
+### Tests added
+
+* Server: `config.test.ts` (`DEFAULT_MODEL=auto`), `migrations.test.ts`
+  (migration 012 idempotence/custom choices), `plan.test.ts` / `plan-read.test.ts`
+  (table-only PLAN.md, `detectPlanMd`), `e2e.agent.test.ts` (chat selection
+  persistence, rejected turn leaves session untouched, `/next` with no runnable
+  tasks → `409`).
+* Web: `model-selection.test.ts` (locking + both PATCH calls + error
+  propagation), `markdown.test.ts` (parser + SSR rendering + escaped raw HTML),
+  `feed-parts.test.ts` (empty assistant suppression + SSR AgentFeed),
+  `ship-recovery.test.ts` (`showShippedSummary`), `appearance-contract.test.ts`
+  (R2 modal/store/plan/markdown/PAT/shipped contracts).
+
+### Browser verification (isolated production build on port 3950)
+
+| Check | Result |
+| :--- | :--- |
+| Provider modal lock | Fireworks/Climin models disabled with `Add an API key below to enable models`; **Use selection** disabled; provider headers clickable |
+| Save key + selection | Fireworks key saved (`configured`, input cleared, models enabled); Nexus Auto selected; provider default/is_default persisted; reload shows `Fireworks Nexus · auto · Max` |
+| Active-session persistence | Switched to DeepSeek V3.1 → session + provider default updated; reloaded still DeepSeek; switched back to Nexus Auto → reload shows `auto`; DB session `provider_id=prov_fireworks, model_id=auto, reasoning_effort=max` |
+| WorkspaceDetails PAT | Add PAT → badge `configured`, button `Rotate PAT`; rotate → still configured; DB value encrypted and not plaintext |
+| Markdown | `h1`/`h2`/`h3`, `strong`, `em`, inline code, code block (`max-w-full overflow-x-auto … bg-canvas border-line font-mono`), table (`max-w-full overflow-x-auto`), lists and `hr` rendered; no raw `#`/`**`/fences/table pipes; `<script>` escaped as text |
+| Mobile/desktop | `scrollWidth === innerWidth` at 1440 and 390 in both dark and light themes; code/table containers scroll internally (`preOverflow: true`, `tableOverflow: true` at 390) |
+| Empty assistant | Only 1 `Mothership` label for the real assistant message; empty placeholder suppressed |
+| Console | Only the known benign Zod v4 CSP probe entry (`script-src` fallback); zero app errors and zero new CSP violations |
+
+Screenshots: `/tmp/opencode/r2/desktop-dark-markdown.png`,
+`desktop-light-markdown.png`, `mobile-light-markdown.png`,
+`mobile-dark-markdown.png`.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm test` | **257 web passed** (16 files) + **393 server passed** (24 files) |
+| `pnpm --filter @mothership/server test:e2e` | **62 passed** (1 file) |
+| `pnpm -r build` | clean — server `Done in 90ms`, web `✓ built in 4.05s` |
+| `git diff --check` | clean |
+
+All changes are unstaged and uncommitted for review; R2 remains unchecked.

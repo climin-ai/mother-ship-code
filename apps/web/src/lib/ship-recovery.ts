@@ -237,3 +237,16 @@ export function shouldClearShipped(
 ): boolean {
   return Boolean(shippedSnapshot && nextSnapshot && shippedSnapshot !== nextSnapshot);
 }
+
+/**
+ * R2: once a successful ship has left the tree clean, the card collapses to a
+ * compact shipped summary instead of showing stale editable branch/PR inputs
+ * above the success badge. A new review still clears `shipped` via
+ * `shouldClearShipped` and restores the full diff card.
+ */
+export function showShippedSummary(
+  shipped: { number: number; url: string } | null,
+  filesChanged: number,
+): boolean {
+  return Boolean(shipped && filesChanged === 0);
+}

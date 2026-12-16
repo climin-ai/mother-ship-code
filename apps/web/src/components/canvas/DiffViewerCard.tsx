@@ -8,6 +8,7 @@ import {
   loadShipRecovery,
   saveShipRecovery,
   shipFailureFrom,
+  showShippedSummary,
   type ShipRecovery,
 } from '@/lib/ship-recovery';
 import { cn, diffCount } from '@/lib/utils';
@@ -116,6 +117,29 @@ export function DiffViewerCard() {
   const canShip = Boolean(diff?.snapshot_id) && !diff?.truncated && branch.trim().length > 0;
 
   if (!activeWorkspace) return null;
+
+  if (showShippedSummary(shipped, filesChanged) && shipped) {
+    return (
+      <section
+        aria-label="Pull request shipped"
+        className="overflow-hidden rounded-lg border border-line bg-surface"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+          <p className="text-ui font-medium text-ink">Pull request opened</p>
+          <a
+            href={shipped.url}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
+          >
+            <Check aria-hidden="true" className="h-3.5 w-3.5" />
+            PR #{shipped.number} Opened ✓
+          </a>
+        </div>
+      </section>
+    );
+  }
+
   if (!diffLoading && filesChanged === 0 && !shipped && !recovery) {
     return (
       <p

@@ -453,3 +453,81 @@ describe('E3 RTL and layout hygiene', () => {
     }
   });
 });
+
+describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
+  const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
+  const source = (relative: string) => fs.readFileSync(path.join(srcRoot, relative), 'utf8');
+
+  it('locks unconfigured provider models while keeping provider headers clickable', () => {
+    const modal = file('components/modals/ModelProviderModal.tsx');
+    expect(modal).toContain('persistSelection');
+    expect(modal).toContain('canUseModelSelection');
+    expect(modal).toContain('PROVIDER_KEY_LOCK_NOTE');
+    expect(modal).toContain('disabled={locked}');
+    expect(modal).toContain('disabled:text-ink-secondary');
+    expect(modal).toContain('savingSelection');
+    expect(modal).toContain('role="alert"');
+    expect(modal).toContain('aria-pressed={draftProviderId === provider.id}');
+    expect(modal).toContain('defaultDraftModelForProvider');
+
+    const selection = source('lib/model-selection.ts');
+    expect(selection).toContain('Add an API key below to enable models');
+    expect(selection).toContain('default_model: input.modelId');
+    expect(selection).toContain('is_default: true');
+    expect(selection).toContain('provider_id: input.providerId');
+    expect(selection).toContain('model_id: input.modelId');
+    expect(selection).toContain('reasoning_effort: input.reasoningEffort');
+
+    const store = source('store/session-store.tsx');
+    expect(store).toContain('persistModelSelection(api');
+    expect(store).toContain('await Promise.all([refreshProviders(), refreshSessions()])');
+    expect(store).toContain('throw caught');
+
+    const composer = file('components/composer/FloatingComposer.tsx');
+    expect(composer).toContain('providerNeedsKey');
+    expect(composer).toContain('Add API key');
+    expect(file('components/canvas/AgentWorkspace.tsx')).toContain('isProviderKeyMissing');
+  });
+
+  it('distinguishes an empty PLAN.md from a missing one and advertises /next only for runnable slices', () => {
+    const drawer = file('components/drawers/VpsFilesDrawer.tsx');
+    expect(drawer).toContain('PLAN.md exists, but has no - [ ] **Task** slices for /next.');
+    expect(drawer).toContain("file.path === 'PLAN.md'");
+    expect(file('components/canvas/WorkspaceDetails.tsx')).toContain('plan?.has_plan_md');
+  });
+
+  it('renders safe markdown without raw HTML and scrolls wide blocks internally', () => {
+    const markdown = file('components/canvas/MarkdownText.tsx');
+    expect(markdown).not.toContain('dangerouslySetInnerHTML');
+    expect(markdown).toContain('overflow-x-auto');
+    expect(markdown).toContain('bg-canvas');
+    expect(markdown).toContain('border-line');
+    expect(markdown).toContain('font-mono');
+    expect(markdown).toContain('text-start');
+    expect(file('components/canvas/AgentFeed.tsx')).toContain('MarkdownText');
+    expect(file('components/canvas/AgentFeed.tsx')).toContain('visibleFeedMessages');
+  });
+
+  it('collapses the diff card after shipping and offers inline PAT update with approved tokens', () => {
+    const diff = file('components/canvas/DiffViewerCard.tsx');
+    expect(diff).toContain('showShippedSummary');
+    expect(diff).toContain('aria-label="Pull request shipped"');
+    expect(diff).toContain('PR #{shipped.number} Opened ✓');
+    expect(diff).toContain('shouldClearShipped');
+
+    const details = file('components/canvas/WorkspaceDetails.tsx');
+    expect(details).toContain('api.workspaces.update(activeWorkspace.id, { github_pat: trimmed })');
+    expect(details).toContain('border-input-border bg-background');
+    expect(details).toContain(
+      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    );
+    expect(details).toContain('role="alert"');
+    expect(details).toContain('Rotate PAT');
+    expect(details).toContain('Add PAT');
+    expect(details).toContain('type="password"');
+    expect(details).toContain('autoComplete="off"');
+    expect(details).toContain('await refresh()');
+    // Never echo a stored PAT into the form.
+    expect(details).not.toContain('activeWorkspace.github_pat');
+  });
+});

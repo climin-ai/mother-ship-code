@@ -12,6 +12,11 @@ import {
   type ReasoningEffort,
 } from '@mothership/shared';
 import { ApiClientError, api } from '@/lib/api';
+import {
+  canUseModelSelection,
+  defaultDraftModelForProvider,
+  PROVIDER_KEY_LOCK_NOTE,
+} from '@/lib/model-selection';
 import { cn } from '@/lib/utils';
 import { useSessionStore } from '@/store/session-store';
 
@@ -32,6 +37,7 @@ export function ModelProviderModal() {
     selectedModelId,
     reasoningEffort,
     selectModel,
+    persistSelection,
     setReasoningEffort,
     refreshProviders,
   } = useSessionStore();
@@ -42,6 +48,7 @@ export function ModelProviderModal() {
   const [draftEffort, setDraftEffort] = useState<ReasoningEffort>(reasoningEffort);
   const [apiKey, setApiKey] = useState('');
   const [savingKey, setSavingKey] = useState(false);
+  const [savingSelection, setSavingSelection] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const searchId = useId();
@@ -58,6 +65,7 @@ export function ModelProviderModal() {
     setApiKey('');
     setError(null);
     setSavingKey(false);
+    setSavingSelection(false);
   }, [providerModalOpen, selectedProvider, selectedModelId, reasoningEffort]);
 
   const draftProvider = useMemo(
@@ -114,11 +122,33 @@ export function ModelProviderModal() {
     }
   }
 
-  function handleApply(): void {
-    if (!draftProviderId || !draftModelId) return;
-    selectModel(draftProviderId, draftModelId);
-    setReasoningEffort(draftEffort);
-    setProviderModalOpen(false);
+  async function handleApply(): Promise<void> {
+    if (
+      savingSelection ||
+      !draftProvider ||
+      !canUseModelSelection(draftProvider, draftModelId) ||
+      !draftModelId
+    ) {
+      return;
+    }
+
+    setSavingSelection(true);
+    setError(null);
+
+    try {
+      await persistSelection(draftProvider.id, draftModelId, draftEffort);
+      selectModel(draftProvider.id, draftModelId);
+      setReasoningEffort(draftEffort);
+      setProviderModalOpen(false);
+    } catch (caught) {
+      setError(
+        caught instanceof ApiClientError
+          ? caught.message
+          : 'Could not save the model selection. Check the server and retry.',
+      );
+    } finally {
+      setSavingSelection(false);
+    }
   }
 
   function handleOpenChange(open: boolean): void {
@@ -170,32 +200,55 @@ export function ModelProviderModal() {
             ) : (
               grouped.map(({ provider, models }) => (
                 <section key={provider.id} className="mb-2">
-                  <p className="label-micro px-2 py-1.5">
-                    {provider.name}
+                  <button
+                    type="button"
+                    aria-pressed={draftProviderId === provider.id}
+                    onClick={() => {
+                      setDraftProviderId(provider.id);
+                      setDraftModelId((current) =>
+                        draftProviderId === provider.id && current
+                          ? current
+                          : defaultDraftModelForProvider(provider, current),
+                      );
+                    }}
+                    className="flex w-full items-center rounded-md px-2 py-1.5 text-start label-micro transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    <span className="min-w-0 truncate">{provider.name}</span>
                     {provider.is_default ? (
                       <span className="ms-1.5 rounded border border-cherry bg-cherry-surface px-1 py-0.5 text-cherry-text">
                         default
                       </span>
                     ) : null}
-                  </p>
+                  </button>
+
+                  {!provider.has_api_key ? (
+                    <p className="px-2 pb-1 text-micro text-ink-secondary">
+                      {PROVIDER_KEY_LOCK_NOTE}
+                    </p>
+                  ) : null}
 
                   {models.map((model) => {
+                    const locked = !provider.has_api_key;
                     const isSelected = draftProviderId === provider.id && draftModelId === model.id;
 
                     return (
                       <button
                         key={`${provider.id}:${model.id}`}
                         type="button"
+                        disabled={locked}
                         aria-pressed={isSelected}
                         onClick={() => {
+                          if (locked) return;
                           setDraftProviderId(provider.id);
                           setDraftModelId(model.id);
                         }}
                         className={cn(
                           'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-ui transition-colors duration-150',
-                          isSelected
-                            ? 'bg-cherry-surface text-cherry-text'
-                            : 'text-ink-secondary hover:bg-elevated hover:text-ink',
+                          locked
+                            ? 'cursor-not-allowed text-ink-secondary disabled:text-ink-secondary'
+                            : isSelected
+                              ? 'bg-cherry-surface text-cherry-text'
+                              : 'text-ink-secondary hover:bg-elevated hover:text-ink',
                         )}
                       >
                         <span className="min-w-0">
@@ -204,7 +257,7 @@ export function ModelProviderModal() {
                             {model.id}
                           </span>
                         </span>
-                        {isSelected ? (
+                        {isSelected && !locked ? (
                           <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                         ) : null}
                       </button>
@@ -316,11 +369,18 @@ export function ModelProviderModal() {
           </Button>
           <button
             type="button"
-            onClick={handleApply}
-            disabled={!draftProviderId || !draftModelId}
-            className="rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+            onClick={() => void handleApply()}
+            disabled={
+              savingSelection ||
+              !draftProvider ||
+              !canUseModelSelection(draftProvider, draftModelId)
+            }
+            className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
           >
-            Use selection
+            {savingSelection ? (
+              <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+            ) : null}
+            <span>{savingSelection ? 'Saving…' : 'Use selection'}</span>
           </button>
         </div>
       </DialogContent>

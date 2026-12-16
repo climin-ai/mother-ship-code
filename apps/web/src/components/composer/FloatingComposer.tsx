@@ -57,6 +57,8 @@ interface FloatingComposerProps {
   permissionDisabled?: boolean;
   reasoningEffort: ReasoningEffort;
   providerLabel: string;
+  /** R2: the active provider has no stored API key; offer a shortcut to add one. */
+  providerNeedsKey?: boolean;
   modelLabel: string;
   onOpenProviderModal: (trigger: HTMLElement) => void;
   /** Validation message, announced inline (no toast accompanies it). */
@@ -85,6 +87,7 @@ export function FloatingComposer({
   permissionDisabled = false,
   reasoningEffort,
   providerLabel,
+  providerNeedsKey = false,
   modelLabel,
   onOpenProviderModal,
   error,
@@ -182,7 +185,22 @@ export function FloatingComposer({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[896px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="mx-auto flex w-full max-w-[896px] flex-col gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      {providerNeedsKey ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-border bg-amber-bg px-3 py-2 text-ui text-amber-text"
+        >
+          <span>No API key configured for {providerLabel}. Add one in Provider &amp; Model.</span>
+          <button
+            type="button"
+            onClick={(event) => onOpenProviderModal(event.currentTarget)}
+            className="rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Add API key
+          </button>
+        </div>
+      ) : null}
       <form
         onSubmit={handleSubmit}
         onDragEnter={handleDragEnter}

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ApiError } from '@mothership/shared';
 import { shellEnv } from '../shell-env.js';
 import { config } from '../config.js';
+import { parsePlan, PLAN_MAX_BYTES } from './plan-parser.js';
 
 /**
  * Git operations against the VPS SSD (ARCHITECTURE.md §3.1, §3.3).
@@ -231,9 +232,33 @@ export async function detectDefaultBranch(localPath: string): Promise<string> {
   return branch.length > 0 ? branch : 'main';
 }
 
-/** `/next` mode is only offered for repositories that ship a PLAN.md at the root. */
+/**
+ * `/next` mode is only offered for repositories that ship a PLAN.md with at
+ * least one runnable `- [ ] **Title**` / `- [x] **Title**` slice at the root.
+ * A PLAN.md containing only prose or tables is not a runnable plan.
+ */
 export function detectPlanMd(localPath: string): boolean {
-  return fs.existsSync(path.join(localPath, 'PLAN.md'));
+  const root = path.resolve(localPath);
+  const planPath = path.join(root, 'PLAN.md');
+
+  try {
+    if (!fs.existsSync(planPath)) return false;
+
+    const realRoot = fs.realpathSync(root);
+    const realPlan = fs.realpathSync(planPath);
+    const relative = path.relative(realRoot, realPlan);
+
+    if (relative.length === 0 || relative.startsWith('..') || path.isAbsolute(relative)) {
+      return false;
+    }
+
+    const stats = fs.statSync(realPlan);
+    if (!stats.isFile() || stats.size > PLAN_MAX_BYTES) return false;
+
+    return parsePlan(fs.readFileSync(realPlan, 'utf8')).has_plan_md;
+  } catch {
+    return false;
+  }
 }
 
 /** Remove a cloned checkout after a soft delete with `?purge_files=true`. */

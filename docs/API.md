@@ -140,7 +140,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
         "slug": "fireworks",
         "base_url": "https://api.fireworks.ai/inference/v1",
         "has_api_key": true,
-        "default_model": "accounts/fireworks/models/deepseek-v3p1",
+        "default_model": "auto",
         "is_default": true,
         "created_at": "2026-12-14T09:00:00.000Z",
         "updated_at": "2026-12-14T09:00:00.000Z"
@@ -433,7 +433,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
         "workspace_id": "ws_mothership",
         "provider_id": "prov_fireworks",
         "title": "vps-sandbox-audit",
-        "model_id": "accounts/fireworks/models/deepseek-v3p1",
+        "model_id": "auto",
         "mode": "build",
         "reasoning_effort": "max",
         "permission_mode": "workspace_jail",
@@ -457,7 +457,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
     "workspace_id": "ws_mothership",
     "provider_id": "prov_fireworks",
     "title": "New session",
-    "model_id": "accounts/fireworks/models/deepseek-v3p1",
+    "model_id": "auto",
     "mode": "build",
     "reasoning_effort": "max",
     "permission_mode": "workspace_jail"
@@ -473,12 +473,12 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Success Response (`200 OK`):**
   ```json
   {
-    "session": { "id": "sess_init_01", "title": "vps-sandbox-audit", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "total_tokens": 578785, "total_cost_usd": null, "cache_read_tokens": 4400 },
+    "session": { "id": "sess_init_01", "title": "vps-sandbox-audit", "provider_id": "prov_fireworks", "model_id": "auto", "total_tokens": 578785, "total_cost_usd": null, "cache_read_tokens": 4400 },
     "messages": [
       { "id": "550e8400-e29b-41d4-a716-446655440003", "role": "user", "content": "/next", "created_at": "2026-12-14T11:25:00.000Z" }
     ],
     "runs": [
-      { "id": "550e8400-e29b-41d4-a716-446655440004", "provider_id": "prov_fireworks", "model_id": "accounts/fireworks/models/deepseek-v3p1", "status": "completed", "input_tokens": 12000, "output_tokens": 600, "cache_read_tokens": 2400, "context_tokens": 12600, "context_limit": 128000, "tokens_per_sec": 1284.5, "cost_usd": null, "cost_status": "unavailable", "duration_ms": 2150 }
+      { "id": "550e8400-e29b-41d4-a716-446655440004", "provider_id": "prov_fireworks", "model_id": "auto", "status": "completed", "input_tokens": 12000, "output_tokens": 600, "cache_read_tokens": 2400, "context_tokens": 12600, "context_limit": 128000, "tokens_per_sec": 1284.5, "cost_usd": null, "cost_status": "unavailable", "duration_ms": 2150 }
     ],
     "attachments": [
       { "id": "att_01", "session_id": "sess_init_01", "original_name": "PLAN.md", "media_type": "text/markdown", "size_bytes": 4211, "kind": "text", "status": "ready", "derived": { "truncated": false, "characters": 4211, "originalCharacters": 4211 }, "created_at": "2026-12-16T10:00:00.000Z", "updated_at": "2026-12-16T10:00:00.000Z" }
@@ -534,7 +534,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
     "session_id": "sess_init_01",
     "workspace_id": "ws_mothership",
     "provider_id": "prov_fireworks",
-    "model_id": "accounts/fireworks/models/deepseek-v3p1",
+    "model_id": "auto",
     "mode": "next",
     "reasoning_effort": "max",
     "permission_mode": "workspace_jail",

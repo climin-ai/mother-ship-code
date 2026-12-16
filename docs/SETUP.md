@@ -85,7 +85,7 @@ DATA_DIR=/app/data
 WORKSPACES_DIR=/workspaces
 RUN_COMMAND_TIMEOUT_SECONDS=60
 DEFAULT_PROVIDER_URL=https://api.fireworks.ai/inference/v1
-DEFAULT_MODEL=accounts/fireworks/models/deepseek-v3p1
+DEFAULT_MODEL=auto
 ```
 
 Rules enforced by `apps/server/src/config.ts`:
@@ -172,7 +172,7 @@ First boot seeds three providers in SQLite (`providers` table, keys encrypted):
 
 | Provider | Base URL | Default model |
 | :--- | :--- | :--- |
-| Fireworks Nexus (`prov_fireworks`) | `https://api.fireworks.ai/inference/v1` | `accounts/fireworks/models/deepseek-v3p1` (or `DEFAULT_MODEL`) |
+| Fireworks Nexus (`prov_fireworks`) | `https://api.fireworks.ai/inference/v1` | `auto` (Nexus Auto, or `DEFAULT_MODEL`) |
 | Climin AI Gateway (`prov_climin`) | `https://api.climin.ai/v1` | `climin/auto-fast` |
 | Custom OpenAI API (`prov_custom`) | `https://api.openai.com/v1` | `gpt-4o` |
 

@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { readableRunError } from '@/lib/run-error';
 import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
 import { runSubmission } from '@/lib/submission';
+import { isProviderKeyMissing } from '@/lib/model-selection';
 import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
 import {
   attachmentsBlockReason,
@@ -544,6 +545,7 @@ function AgentCanvas({
         permissionDisabled={permissionPending}
         reasoningEffort={reasoningEffort}
         providerLabel={selectedProvider?.name ?? 'No provider'}
+        providerNeedsKey={selectedProvider ? isProviderKeyMissing(selectedProvider) : false}
         modelLabel={selectedModelId?.split('/').pop() ?? '—'}
         onOpenProviderModal={(trigger) => openProviderModal(trigger)}
         error={error}

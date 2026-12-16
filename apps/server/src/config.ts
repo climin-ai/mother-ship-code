@@ -35,7 +35,7 @@ const schema = z.object({
    */
   WEB_DIST_DIR: z.string().trim().optional(),
   DEFAULT_PROVIDER_URL: z.string().trim().url().default('https://api.fireworks.ai/inference/v1'),
-  DEFAULT_MODEL: z.string().trim().min(1).default('accounts/fireworks/models/deepseek-v3p1'),
+  DEFAULT_MODEL: z.string().trim().min(1).default('auto'),
   /**
    * B2: installs, builds and test suites routinely exceed a minute, and the old
    * fixed 60 s killed them mid-way. The operator may raise it; the model cannot,

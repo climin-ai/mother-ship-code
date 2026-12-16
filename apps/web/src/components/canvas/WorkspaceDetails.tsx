@@ -1,18 +1,38 @@
-import { Key, ShieldCheck } from '@phosphor-icons/react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { CircleNotch, Key, ShieldCheck } from '@phosphor-icons/react';
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
+import { ApiClientError, api } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { useInspectorStore } from '@/store/inspector-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 /**
  * Repository summary shown when no session is selected (DESIGN.md §6.2).
  *
  * One card per fact, so the empty state still tells the operator what the
- * workspace is and whether `/next` is available.
+ * workspace is and whether `/next` is available. R2 adds an inline PAT form and
+ * reads the live plan so `/next` is only advertised for runnable slices.
  */
 export function WorkspaceDetails() {
-  const { activeWorkspace, openCloneModal } = useWorkspaceStore();
+  const { activeWorkspace, openCloneModal, refresh } = useWorkspaceStore();
+  const { plan } = useInspectorStore();
+
+  const patInputId = useId();
+  const [patFormOpen, setPatFormOpen] = useState(false);
+  const [patValue, setPatValue] = useState('');
+  const [patSaving, setPatSaving] = useState(false);
+  const [patError, setPatError] = useState<string | null>(null);
+
+  const activeWorkspaceId = activeWorkspace?.id ?? null;
+
+  useEffect(() => {
+    setPatFormOpen(false);
+    setPatValue('');
+    setPatSaving(false);
+    setPatError(null);
+  }, [activeWorkspaceId]);
 
   if (!activeWorkspace) {
     return (
@@ -31,6 +51,34 @@ export function WorkspaceDetails() {
       </div>
     );
   }
+
+  async function handleSavePat(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!activeWorkspace || patSaving) return;
+
+    const trimmed = patValue.trim();
+    if (trimmed.length === 0) return;
+
+    setPatSaving(true);
+    setPatError(null);
+
+    try {
+      await api.workspaces.update(activeWorkspace.id, { github_pat: trimmed });
+      setPatValue('');
+      setPatFormOpen(false);
+      await refresh();
+    } catch (caught) {
+      setPatError(
+        caught instanceof ApiClientError
+          ? caught.message
+          : 'Could not save the GitHub PAT. Check the server and retry.',
+      );
+    } finally {
+      setPatSaving(false);
+    }
+  }
+
+  const hasRunnablePlan = plan?.has_plan_md === true;
 
   return (
     <section
@@ -68,17 +116,84 @@ export function WorkspaceDetails() {
         <Card>
           <CardContent className="p-3">
             <p className="label-micro">GitHub PAT</p>
-            <p className="mt-1 flex items-center gap-1.5">
+            <p className="mt-1 flex flex-wrap items-center gap-1.5">
               <Key aria-hidden="true" className="h-3 w-3 text-ink-secondary" />
               <Badge variant={activeWorkspace.has_github_pat ? 'secondary' : 'outline'}>
                 {activeWorkspace.has_github_pat ? 'configured' : 'not configured'}
               </Badge>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={patSaving}
+                onClick={() => {
+                  setPatFormOpen((open) => !open);
+                  setPatError(null);
+                }}
+              >
+                {activeWorkspace.has_github_pat ? 'Rotate PAT' : 'Add PAT'}
+              </Button>
             </p>
+
+            {patFormOpen ? (
+              <form
+                onSubmit={(event) => void handleSavePat(event)}
+                className="mt-2 flex flex-col gap-1.5"
+              >
+                <label htmlFor={patInputId} className="sr-only">
+                  GitHub PAT
+                </label>
+                <input
+                  id={patInputId}
+                  type="password"
+                  autoComplete="off"
+                  value={patValue}
+                  disabled={patSaving}
+                  onChange={(event) => setPatValue(event.target.value)}
+                  placeholder="Paste a fine-grained PAT"
+                  className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                />
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={patSaving || patValue.trim().length === 0}
+                  >
+                    {patSaving ? (
+                      <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                    ) : null}
+                    <span>{patSaving ? 'Saving…' : 'Save PAT'}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={patSaving}
+                    onClick={() => {
+                      setPatFormOpen(false);
+                      setPatValue('');
+                      setPatError(null);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+                <p className="text-micro text-ink-secondary">
+                  Stored encrypted; never shown again.
+                </p>
+              </form>
+            ) : null}
+
+            {patError ? (
+              <p role="alert" className="mt-1.5 text-[11px] leading-4 text-crimson-text">
+                {patError}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       </div>
 
-      {activeWorkspace.has_plan_md ? (
+      {hasRunnablePlan ? (
         <Card className="border-royal-border bg-royal">
           <CardContent className="p-3">
             <p className="label-micro text-royal-text">PLAN.md detected</p>

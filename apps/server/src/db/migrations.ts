@@ -200,6 +200,26 @@ const MIGRATIONS: readonly { id: string; sql: string }[] = [
         ON attachments(status, updated_at);
     `,
   },
+  {
+    // R2: Fireworks Nexus defaults to the auto-routing model. Existing rows that
+    // still point at the old default move to `auto`; explicit catalog choices
+    // (and other providers) are left untouched. The WHERE clauses make this
+    // migration idempotent on every boot.
+    id: '012_default_fireworks_nexus_auto',
+    sql: `
+      UPDATE providers
+         SET default_model = 'auto',
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE id = 'prov_fireworks'
+         AND default_model = 'accounts/fireworks/models/deepseek-v3p1';
+
+      UPDATE sessions
+         SET model_id = 'auto',
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE provider_id = 'prov_fireworks'
+         AND model_id = 'accounts/fireworks/models/deepseek-v3p1';
+    `,
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATIONS.map((migration) => migration.id);

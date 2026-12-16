@@ -73,6 +73,21 @@ describe('parsePlan verification commands', () => {
     });
   });
 
+  it('treats a PLAN.md with no - [ ] **Title** slices as not runnable', () => {
+    const summary = parsePlan(`# Plan
+
+| Task | Owner |
+| :--- | :--- |
+| Read docs | Team |
+| Write code | Team |
+`);
+
+    expect(summary.has_plan_md).toBe(false);
+    expect(summary.total_count).toBe(0);
+    expect(summary.completed_count).toBe(0);
+    expect(summary.next_slice).toBeNull();
+  });
+
   it('reports all slices complete', () => {
     const summary = parsePlan(`# Plan
 

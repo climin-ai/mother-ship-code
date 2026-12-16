@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiError } from '@mothership/shared';
 import { config } from '../../config.js';
 import { readPlan } from '../plan.service.js';
+import { detectPlanMd } from '../git.service.js';
 
 /**
  * D1-R3: `PLAN.md` is read from a repository the model may have written to, so
@@ -50,6 +51,33 @@ describe('readPlan — boundary enforcement', () => {
       completed_count: 0,
       total_count: 0,
     });
+  });
+
+  it('reports a PLAN.md with no runnable tasks as not a plan', async () => {
+    await fs.writeFile(
+      path.join(workspace, 'PLAN.md'),
+      ['# PLAN', '', '| Task | Owner |', '| --- | --- |', '| Docs | Team |', ''].join('\n'),
+    );
+
+    const summary = readPlan(workspace);
+
+    expect(summary.has_plan_md).toBe(false);
+    expect(summary.total_count).toBe(0);
+    expect(summary.next_slice).toBeNull();
+  });
+
+  it('detectPlanMd only accepts runnable - [ ] / - [x] slices', async () => {
+    await fs.writeFile(
+      path.join(workspace, 'PLAN.md'),
+      ['# PLAN', '', '| Task | Owner |', '| --- | --- |', '| Docs | Team |', ''].join('\n'),
+    );
+    expect(detectPlanMd(workspace)).toBe(false);
+
+    await fs.writeFile(path.join(workspace, 'PLAN.md'), PLAN);
+    expect(detectPlanMd(workspace)).toBe(true);
+
+    await fs.rm(path.join(workspace, 'PLAN.md'), { force: true });
+    expect(detectPlanMd(workspace)).toBe(false);
   });
 
   it('refuses a PLAN.md symlink that points outside the workspace', async () => {

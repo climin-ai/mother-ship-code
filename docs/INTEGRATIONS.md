@@ -31,7 +31,7 @@ Powers the autonomous 6-tool coding loop (`POST /api/v1/chat`) with ultra-fast t
 ### 2.2 Optional first-boot defaults & SDK
 * **Env Variables (`.env`):**
   * `DEFAULT_PROVIDER_URL=https://api.fireworks.ai/inference/v1`
-  * `DEFAULT_MODEL=accounts/fireworks/models/deepseek-v3p1`
+  * `DEFAULT_MODEL=auto`
   * *(API key is entered in the UI Model/Provider modal and stored encrypted in SQLite `providers.api_key_encrypted`.)*
 * **SDK / Package:** `@ai-sdk/openai-compatible` + `ai` (Vercel AI SDK Core)
 
