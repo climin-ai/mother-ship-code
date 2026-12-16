@@ -312,6 +312,26 @@
   * Files: `VERIFICATION.md`, `Dockerfile`, `docker-compose.yml`
   * **Verify:** `docker compose build`
 
+## Phase G: Launch readiness & UX polish
+
+- [x] **G1 Welcome tour modal, wired sidebar navigation, Shipped PRs history, and code Copy button**
+  * Priority: Critical
+  * Build: Add a first-login Welcome & Feature Tour dialog with five cards, persisted dismissal, and Settings/WorkspaceDetails reopen entry points; wire sidebar Home and Automations `/next`; list Shipped PRs from `GET /api/v1/workspaces/:id/prs`; add Copy/Copied on fenced code blocks.
+  * Files: `apps/web/src/lib/welcome-tour.ts`, `apps/web/src/components/modals/WelcomeTourDialog.tsx`, `apps/web/src/components/layout/LeftSidebar.tsx`, `apps/web/src/store/session-store.tsx`, `apps/web/src/components/canvas/WorkspaceDetails.tsx`, `apps/web/src/components/canvas/MarkdownText.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/lib/api.ts`, `ARCHITECTURE.md`, `DESIGN.md`, `VERIFICATION.md`
+  * **Verify:** `pnpm test`
+
+- [ ] **G2 Composer @file & / command palettes, + Add Provider UI, and live-verified Nexus Auto vision support**
+  * Priority: Critical
+  * Build: Add composer `@file` and `/` command palettes, a `+ Add Provider` UI, and live-verified Nexus Auto vision support.
+  * Files: `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/components/modals/ModelProviderModal.tsx`, `packages/shared/src/provider.schema.ts`
+  * **Verify:** `pnpm test`
+
+- [ ] **G3 /compact session context handoff (POST /api/v1/sessions/:id/compact)**
+  * Priority: Critical
+  * Build: Implement `/compact` session context handoff via `POST /api/v1/sessions/:id/compact`.
+  * Files: `apps/server/src/routes/sessions.routes.ts`, `apps/web/src/components/composer/FloatingComposer.tsx`
+  * **Verify:** `pnpm test`
+
 ## Phase R: Release verification and submission
 
 - [x] **R1 Complete release regression testing**

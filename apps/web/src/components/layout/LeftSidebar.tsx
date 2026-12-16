@@ -14,6 +14,7 @@ import { cn, formatRelativeTime } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
@@ -34,7 +35,11 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     mobileSidebarOpen,
     closeMobileSidebar,
     openSettings,
+    openCloneModal,
+    drawer,
+    setDrawer,
   } = useWorkspaceStore();
+  const { refreshPlan } = useInspectorStore();
 
   const {
     sessions,
@@ -168,7 +173,12 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
         <div className="flex flex-col gap-1 p-2">
           <button
             type="button"
-            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
+            aria-current={!activeSession ? 'page' : undefined}
+            onClick={() => closeDrawerAnd(() => selectSession(null))}
+            className={cn(
+              'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-ui transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              !activeSession ? 'bg-cherry-surface text-cherry-text' : 'text-ink-secondary',
+            )}
           >
             <House aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Home</span>
@@ -192,7 +202,20 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
 
           <button
             type="button"
-            className="flex items-center justify-between rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
+            aria-expanded={drawer === 'files'}
+            onClick={() => {
+              closeMobileSidebar();
+              if (!activeWorkspace) {
+                openCloneModal();
+                return;
+              }
+              void refreshPlan();
+              setDrawer('files');
+            }}
+            className={cn(
+              'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-ui transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              drawer === 'files' ? 'bg-elevated text-ink' : 'text-ink-secondary',
+            )}
           >
             <span className="flex items-center gap-2">
               <FileCode aria-hidden="true" className="h-3.5 w-3.5" />

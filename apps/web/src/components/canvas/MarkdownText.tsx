@@ -1,4 +1,5 @@
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { copyTextToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import {
   parseMarkdown,
@@ -54,11 +55,7 @@ function MarkdownBlockView({ block, index }: { block: MarkdownBlock; index: numb
       );
 
     case 'code':
-      return (
-        <pre className="max-w-full overflow-x-auto rounded-md border border-line bg-canvas p-3 font-mono text-code text-ink">
-          <code className="whitespace-pre">{block.code}</code>
-        </pre>
-      );
+      return <CodeBlock language={block.language} code={block.code} />;
 
     case 'list': {
       const className = cn(
@@ -158,4 +155,46 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] {
       </code>
     );
   });
+}
+
+function CodeBlock({ language, code }: { language: string | null; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  async function handleCopy(): Promise<void> {
+    const ok = await copyTextToClipboard(code);
+    if (!ok) return;
+
+    setCopied(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      setCopied(false);
+      timerRef.current = null;
+    }, 1500);
+  }
+
+  return (
+    <div className="max-w-full overflow-hidden rounded-md border border-line bg-canvas">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
+        <span className="font-mono text-micro text-ink-secondary">{language ?? 'code'}</span>
+        <button
+          type="button"
+          aria-label="Copy code"
+          onClick={() => void handleCopy()}
+          className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {copied ? 'Copied ✓' : 'Copy'}
+        </button>
+      </div>
+      <pre className="max-w-full overflow-x-auto bg-canvas p-3 font-mono text-code text-ink">
+        <code className="whitespace-pre">{code}</code>
+      </pre>
+    </div>
+  );
 }

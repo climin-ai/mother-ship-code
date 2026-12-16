@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -45,7 +46,7 @@ interface SessionStoreValue {
   selectModel: (providerId: string, modelId: string) => void;
   /** R2: persist provider default + active-session selection across reloads. */
   persistSelection: (providerId: string, modelId: string, effort: ReasoningEffort) => Promise<void>;
-  selectSession: (sessionId: string) => void;
+  selectSession: (sessionId: string | null) => void;
   refreshSessions: () => Promise<void>;
   refreshProviders: () => Promise<void>;
   createSession: () => Promise<SessionDto | null>;
@@ -67,6 +68,12 @@ export function SessionProvider({
   const [providers, setProviders] = useState<ProviderDto[]>([]);
   const [sessions, setSessions] = useState<SessionDto[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  /**
+   * G1: Home/overview mode. While true, background refreshes must not snap back
+   * to an auto-selected session; a session click or workspace switch clears it.
+   */
+  const overviewModeRef = useRef(false);
+  const lastWorkspaceIdRef = useRef<string | null>(null);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [providersLoading, setProvidersLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +134,7 @@ export function SessionProvider({
       const list = await api.sessions.list({ limit: 100 });
       setSessions(list.data);
       setActiveSessionId((current) => {
+        if (overviewModeRef.current) return null;
         if (current && list.data.some((session) => session.id === current)) return current;
         return list.data[0]?.id ?? null;
       });
@@ -148,6 +156,13 @@ export function SessionProvider({
   // Switching workspace tabs should land on a session that belongs to it.
   useEffect(() => {
     if (!workspaceId) return;
+
+    if (lastWorkspaceIdRef.current !== workspaceId) {
+      lastWorkspaceIdRef.current = workspaceId;
+      overviewModeRef.current = false;
+    }
+
+    if (overviewModeRef.current) return;
 
     setActiveSessionId((current) => {
       const currentSession = sessions.find((session) => session.id === current);
@@ -198,6 +213,17 @@ export function SessionProvider({
     setExplicitModelId(modelId);
   }, []);
 
+  const selectSession = useCallback((sessionId: string | null) => {
+    if (sessionId === null) {
+      overviewModeRef.current = true;
+      setActiveSessionId(null);
+      return;
+    }
+
+    overviewModeRef.current = false;
+    setActiveSessionId(sessionId);
+  }, []);
+
   const persistSelection = useCallback(
     async (providerId: string, modelId: string, effort: ReasoningEffort): Promise<void> => {
       try {
@@ -246,6 +272,7 @@ export function SessionProvider({
       });
 
       setSessions((current) => [created, ...current]);
+      overviewModeRef.current = false;
       setActiveSessionId(created.id);
       return created;
     } catch (caught) {
@@ -277,7 +304,11 @@ export function SessionProvider({
         await api.sessions.remove(sessionId);
         setSessions((current) => {
           const next = current.filter((session) => session.id !== sessionId);
-          setActiveSessionId((active) => (active === sessionId ? (next[0]?.id ?? null) : active));
+          setActiveSessionId((active) => {
+            if (active !== sessionId) return active;
+            overviewModeRef.current = false;
+            return next[0]?.id ?? null;
+          });
           return next;
         });
       } catch (caught) {
@@ -311,7 +342,7 @@ export function SessionProvider({
       setTokensPerSecond,
       selectModel,
       persistSelection,
-      selectSession: setActiveSessionId,
+      selectSession,
       refreshSessions,
       refreshProviders,
       createSession,
@@ -336,6 +367,7 @@ export function SessionProvider({
       queuedPrompt,
       selectModel,
       persistSelection,
+      selectSession,
       refreshSessions,
       refreshProviders,
       createSession,

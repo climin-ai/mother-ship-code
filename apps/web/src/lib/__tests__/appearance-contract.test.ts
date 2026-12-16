@@ -531,3 +531,47 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
     expect(details).not.toContain('activeWorkspace.github_pat');
   });
 });
+
+describe('G1 welcome tour and navigation appearance contract', () => {
+  const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
+  const source = (relative: string) => fs.readFileSync(path.join(srcRoot, relative), 'utf8');
+
+  it('keeps WelcomeTourDialog viewport-bounded, solid and keyboard accessible', () => {
+    const tour = file('components/modals/WelcomeTourDialog.tsx');
+    expect(tour).not.toBe('');
+    expect(tour).toContain('max-h-[90dvh]');
+    expect(tour).toContain('w-[calc(100%-2rem)]');
+    expect(tour).toContain('max-w-lg');
+    expect(tour).toContain('overflow-y-auto');
+    expect(tour).toContain('focus-visible:outline-2');
+    expect(tour).toContain('focus-visible:outline-offset-2');
+    expect(tour).toContain('focus-visible:outline-ring');
+    expect(tour).not.toMatch(/backdrop-blur|shadow-|opacity-|outline-none|\/\d{1,2}\b/);
+    expect(tour).toContain('bg-cherry');
+    expect(tour).toContain('text-primary-foreground');
+    expect(tour).toContain('border-line');
+    expect(tour).toContain('text-start');
+  });
+
+  it('keeps the new helpers and copy control within the solid token contract', () => {
+    const markdown = file('components/canvas/MarkdownText.tsx');
+    expect(markdown).toContain('aria-label="Copy code"');
+    expect(markdown).toContain('Copied ✓');
+    expect(markdown).toContain('bg-surface');
+    expect(markdown).toContain('text-ink-secondary');
+    expect(markdown).not.toMatch(/backdrop-blur|shadow-|outline-none|\/\d{1,2}\b/);
+
+    const details = file('components/canvas/WorkspaceDetails.tsx');
+    expect(details).toContain('Shipped Pull Requests');
+    expect(details).toContain('border border-border bg-card');
+    expect(details).toContain('text-emerald-text');
+
+    const sidebar = file('components/layout/LeftSidebar.tsx');
+    expect(sidebar).toContain('aria-current={!activeSession ?');
+    expect(sidebar).toContain('focus-visible:outline-2');
+    expect(sidebar).toContain("setDrawer('files')");
+
+    expect(source('lib/welcome-tour.ts')).toContain('mothership.tour.dismissed');
+    expect(source('lib/shipped-prs.ts')).toContain('isPullRequestUrl');
+  });
+});

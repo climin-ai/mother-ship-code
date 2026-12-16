@@ -16,6 +16,8 @@ import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
 import { ContextDrawer } from '@/components/drawers/ContextDrawer';
 import { VpsFilesDrawer } from '@/components/drawers/VpsFilesDrawer';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
+import { WelcomeTourDialog } from '@/components/modals/WelcomeTourDialog';
+import { isWelcomeTourDismissed } from '@/lib/welcome-tour';
 
 interface WorkspacePageProps {
   domain: string;
@@ -29,8 +31,10 @@ interface WorkspacePageProps {
  * session is active and the repository summary when none is selected.
  */
 function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
-  const { activeWorkspace, loading, error, refresh, drawer, setDrawer } = useWorkspaceStore();
+  const { activeWorkspace, loading, error, refresh, drawer, setDrawer, openCloneModal } =
+    useWorkspaceStore();
   const { activeSession, tokensPerSecond, setQueuedPrompt } = useSessionStore();
+  const [tourOpen, setTourOpen] = useState(() => !isWelcomeTourDismissed());
 
   return (
     <div className="flex h-full max-h-full w-full flex-col overflow-hidden bg-canvas h-dvh pb-[env(safe-area-inset-bottom)]">
@@ -65,7 +69,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
             </div>
           ) : !activeWorkspace ? (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <WorkspaceDetails />
+              <WorkspaceDetails onOpenTour={() => setTourOpen(true)} />
             </div>
           ) : activeSession ? (
             // Keyed so switching sessions starts a clean streaming thread.
@@ -74,7 +78,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
             </ErrorBoundary>
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <WorkspaceDetails />
+              <WorkspaceDetails onOpenTour={() => setTourOpen(true)} />
             </div>
           )}
         </main>
@@ -88,8 +92,16 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
       />
 
       <CloneRepoModal />
-      <SettingsDialog />
+      <SettingsDialog onOpenTour={() => setTourOpen(true)} />
       <ModelProviderModal />
+      <WelcomeTourDialog
+        open={tourOpen}
+        onOpenChange={setTourOpen}
+        hasWorkspace={Boolean(activeWorkspace)}
+        onFinish={() => {
+          if (!activeWorkspace) openCloneModal();
+        }}
+      />
     </div>
   );
 }

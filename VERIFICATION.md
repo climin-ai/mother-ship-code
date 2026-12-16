@@ -3537,3 +3537,79 @@ are recorded here.
 ### Roadmap
 
 R2 is marked complete in `PLAN.md`; R3 remains pending.
+
+---
+
+## 45. G1 — launch-readiness UX polish (16 Dec 2026)
+
+**Phase G added to `PLAN.md` above Phase R** with G1 checked and G2, G3 and R3
+unchecked. Part 1 (`docs/MARKETING.md`) was already committed and pushed as
+`076f4a2`; all G1 changes remain unstaged/uncommitted for review.
+
+### Implemented
+
+* **Welcome & Feature Tour:** `apps/web/src/lib/welcome-tour.ts` persists
+  dismissal under `mothership.tour.dismissed` with safe storage guards matching
+  `theme.ts`. `WelcomeTourDialog.tsx` renders five cards (stack/providers,
+  `/next` + D2.1, snapshot diffs/PRs, attachments/vision/themes) with
+  `1 / 5` indicator, Previous/Next, ArrowLeft/ArrowRight/Escape, Skip, and
+  Get Started / Clone Your First Repo. It opens automatically on `WorkspacePage`
+  for first visits and can be reopened from Settings → **Product Tour** and from
+  **WorkspaceDetails**.
+* **Sidebar navigation:** `session-store` now accepts `selectSession(null)` and
+  tracks overview mode so background refreshes do not snap back to an
+  auto-selected session until a session or workspace switch. `Home` returns to
+  WorkspaceDetails with an active indicator; `Automations /next` closes the
+  mobile drawer first, opens `VPS Files` after refreshing the plan, or opens
+  Clone Repo when no workspace exists.
+* **Shipped Pull Requests:** added `WorkspacePullRequest` in `api.ts` matching
+  `docs/API.md` §3.3 exactly (`id`, `workspace_id`, `pr_number`, `title`,
+  `pr_url`, `status`, `created_at`); `ShippedPullRequest` remains the `createPr`
+  response type. `WorkspaceDetails` fetches `GET /api/v1/workspaces/:id/prs`
+  with loading/empty/error states and cancellation on workspace switch/unmount,
+  rendering PR number (or pending), title, status, formatted UTC date, and only
+  strict GitHub PR links via `safePullRequestUrl`/`isPullRequestUrl`.
+* **Code Copy button:** `MarkdownText.tsx` renders a **Copy** / **Copied ✓**
+  button (`aria-label="Copy code"`) on fenced code blocks using
+  `copyTextToClipboard` (`navigator.clipboard.writeText` with guarded legacy
+  fallback) and timer cleanup.
+* **Docs:** `ARCHITECTURE.md` §2 and `DESIGN.md` §6.3 list
+  `WelcomeTourDialog.tsx` (and `welcome-tour.ts`).
+
+### Tests added
+
+* `welcome-tour.test.ts` — key, dismissal persistence, invalid values and
+  throwing/unavailable storage.
+* `g1-ui.test.ts` — shipped PR helper/URL safety, clipboard helper (modern,
+  unavailable, fallback), WorkspaceDetails Shipped PRs contract, MarkdownText
+  copy UI contract, sidebar/store navigation contract, and Welcome Tour wiring
+  contract.
+* `markdown.test.ts` — SSR copy control on fenced code blocks.
+* `appearance-contract.test.ts` — G1 solid-token/focus/logical-CSS checks for
+  `WelcomeTourDialog`, `MarkdownText`, `WorkspaceDetails` and `LeftSidebar`.
+
+### Browser verification (isolated production build on port 3960)
+
+| Check | Result |
+| :--- | :--- |
+| First-visit tour | Auto-opened after login at `1 / 5`; Previous disabled on step 1; Next/Previous stepped through all 5 cards and headings; final button `Get Started` (workspace exists); Get Started/Skip dismissed and persisted (`mothership.tour.dismissed=true`) across reload |
+| Reopen paths | Settings → Product Tour reopened the tour at `1 / 5`; WorkspaceDetails → Product Tour also reopened it; Escape closed it; Skip dismissed cleanly |
+| Sidebar navigation | Home returned to WorkspaceDetails (`aria-current="page"`); Automations opened the VPS Files drawer showing `PLAN.md Queue` and the seeded `G1 Demo Task` |
+| Shipped PRs | Card rendered `PR #7 · Demo shipped PR`, pending row `PR pending · Pending PR record`, status/date, and exactly one safe link `https://github.com/zvirox/net-watch-pro/pull/7`; unsafe `javascript:` row had no link |
+| Code Copy | Real button click changed `Copy` → `Copied ✓` on the fenced code block |
+| Themes / overflow | `scrollWidth === innerWidth` at 1440 and 390 in both Dark and Light; tour open at 390 had no page overflow |
+| Console | Only the known benign Zod v4 CSP probe entry; zero app errors and zero new CSP violations |
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm test` | **273 web passed** (18 files) + **393 server passed** (24 files) |
+| `pnpm --filter @mothership/server test:e2e` | **62 passed** (1 file) |
+| `pnpm -r build` | clean — server `Done in 90ms`, web `✓ built in 4.02s` |
+| `git diff --check` | clean |
+
+All Part 2 changes are unstaged and uncommitted for review.

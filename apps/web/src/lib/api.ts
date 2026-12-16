@@ -198,6 +198,21 @@ export interface ShippedPullRequest {
   created_at: string;
 }
 
+/**
+ * G1: exact `GET /api/v1/workspaces/:id/prs` list row (docs/API.md §3.3).
+ * `pr_number`/`pr_url` can be NULL while a pushed branch is still waiting for
+ * its PR to be created (D5).
+ */
+export interface WorkspacePullRequest {
+  id: string;
+  workspace_id: string;
+  pr_number: number | null;
+  title: string;
+  pr_url: string | null;
+  status: string;
+  created_at: string;
+}
+
 export const api = {
   auth: {
     me: () => get<AuthMeResponse>('/auth/me'),
@@ -257,7 +272,7 @@ export const api = {
     createPr: (id: string, input: CreatePullRequestInput) =>
       post<ShippedPullRequest>(`/workspaces/${encodeURIComponent(id)}/pr`, input),
     prs: (id: string) =>
-      get<Paginated<ShippedPullRequest>>(`/workspaces/${encodeURIComponent(id)}/prs`),
+      get<Paginated<WorkspacePullRequest>>(`/workspaces/${encodeURIComponent(id)}/prs`),
   },
 
   providers: {

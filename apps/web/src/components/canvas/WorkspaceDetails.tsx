@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { CircleNotch, Key, ShieldCheck } from '@phosphor-icons/react';
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
-import { ApiClientError, api } from '@/lib/api';
+import { ApiClientError, api, type WorkspacePullRequest } from '@/lib/api';
+import { formatShippedPrDate, safePullRequestUrl } from '@/lib/shipped-prs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -15,7 +16,7 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * workspace is and whether `/next` is available. R2 adds an inline PAT form and
  * reads the live plan so `/next` is only advertised for runnable slices.
  */
-export function WorkspaceDetails() {
+export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
   const { activeWorkspace, openCloneModal, refresh } = useWorkspaceStore();
   const { plan } = useInspectorStore();
 
@@ -24,6 +25,9 @@ export function WorkspaceDetails() {
   const [patValue, setPatValue] = useState('');
   const [patSaving, setPatSaving] = useState(false);
   const [patError, setPatError] = useState<string | null>(null);
+  const [prs, setPrs] = useState<WorkspacePullRequest[]>([]);
+  const [prsLoading, setPrsLoading] = useState(false);
+  const [prsError, setPrsError] = useState<string | null>(null);
 
   const activeWorkspaceId = activeWorkspace?.id ?? null;
 
@@ -32,6 +36,44 @@ export function WorkspaceDetails() {
     setPatValue('');
     setPatSaving(false);
     setPatError(null);
+  }, [activeWorkspaceId]);
+
+  // G1: load Shipped PRs for the active workspace, cancelling stale responses
+  // when the operator switches workspaces or unmounts.
+  useEffect(() => {
+    if (!activeWorkspaceId) {
+      setPrs([]);
+      setPrsLoading(false);
+      setPrsError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPrs([]);
+    setPrsLoading(true);
+    setPrsError(null);
+
+    void (async () => {
+      try {
+        const result = await api.workspaces.prs(activeWorkspaceId);
+        if (!cancelled) setPrs(result.data);
+      } catch (caught) {
+        if (!cancelled) {
+          setPrs([]);
+          setPrsError(
+            caught instanceof ApiClientError
+              ? caught.message
+              : 'Could not load shipped pull requests.',
+          );
+        }
+      } finally {
+        if (!cancelled) setPrsLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeWorkspaceId]);
 
   if (!activeWorkspace) {
@@ -43,9 +85,16 @@ export function WorkspaceDetails() {
             <p className="max-w-sm text-body text-ink-secondary">
               Clone a GitHub repository onto the VPS SSD to give the agent something to work on.
             </p>
-            <Button type="button" onClick={(event) => openCloneModal(event.currentTarget)}>
-              Clone Your First Repo
-            </Button>
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+              <Button type="button" onClick={(event) => openCloneModal(event.currentTarget)}>
+                Clone Your First Repo
+              </Button>
+              {onOpenTour ? (
+                <Button type="button" variant="outline" onClick={onOpenTour}>
+                  Product Tour
+                </Button>
+              ) : null}
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -92,6 +141,13 @@ export function WorkspaceDetails() {
           <p className="mt-2 break-all font-mono text-code text-ink-secondary">
             {activeWorkspace.local_path}
           </p>
+          {onOpenTour ? (
+            <div className="mt-3">
+              <Button type="button" variant="outline" size="sm" onClick={onOpenTour}>
+                Product Tour
+              </Button>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -204,6 +260,58 @@ export function WorkspaceDetails() {
           </CardContent>
         </Card>
       ) : null}
+
+      <Card>
+        <CardContent className="p-3">
+          <p className="label-micro">Shipped Pull Requests</p>
+
+          {prsLoading ? (
+            <p className="mt-1.5 flex items-center gap-1.5 text-ui text-ink-secondary">
+              <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              Loading shipped pull requests…
+            </p>
+          ) : prsError ? (
+            <p role="alert" className="mt-1.5 text-ui text-crimson-text">
+              {prsError}
+            </p>
+          ) : prs.length === 0 ? (
+            <p className="mt-1.5 text-ui text-ink-secondary">
+              No pull requests shipped from this workspace yet.
+            </p>
+          ) : (
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {prs.map((pr) => {
+                const safeUrl = safePullRequestUrl(pr.pr_url);
+                return (
+                  <li
+                    key={pr.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-ui text-ink">
+                        {pr.pr_number !== null ? `PR #${pr.pr_number}` : 'PR pending'} · {pr.title}
+                      </span>
+                      <span className="block text-micro text-ink-secondary">
+                        {pr.status} · {formatShippedPrDate(pr.created_at)}
+                      </span>
+                    </span>
+                    {safeUrl ? (
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 text-ui font-semibold text-emerald-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        Open PR
+                      </a>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </section>
   );
 }

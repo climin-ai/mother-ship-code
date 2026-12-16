@@ -397,6 +397,7 @@ Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 5. **Floating Bottom Composer (`max-w-[896px] mx-auto`):** removable context chips, an auto-growing textarea supporting `/` commands, `@` files, `#` skills and `!` shell, and a bottom toolbar where only the **VPS SSD Permission** pill is bordered.
 
 ### 6.3 Modals
+* **Welcome & Feature Tour (`max-w-lg`):** five-card first-login tour with Previous/Next, `1 / 5` step indicator, Skip, and Get Started / Clone Your First Repo; reopenable from Settings → Product Tour and WorkspaceDetails.
 * **Provider & Model Selector (`max-w-2xl`):** search bar filtering grouped providers, with a `208px` right column for Reasoning Effort and model capabilities.
 * **Clone GitHub Repo Modal (`max-w-md`):** repository URL, optional encrypted PAT, `Cancel` and `Clone to /workspaces`.
 

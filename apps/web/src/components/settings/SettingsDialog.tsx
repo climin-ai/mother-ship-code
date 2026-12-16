@@ -28,7 +28,7 @@ const OPTIONS: Array<{ value: ThemePreference; label: string; description: strin
   { value: 'system', label: 'System', description: 'Follow operating system' },
 ];
 
-export function SettingsDialog() {
+export function SettingsDialog({ onOpenTour }: { onOpenTour?: () => void }) {
   const { settingsOpen, setSettingsOpen, settingsTrigger } = useWorkspaceStore();
   const [preference, setPreference] = useState<ThemePreference>(() => getThemePreference());
 
@@ -133,6 +133,25 @@ export function SettingsDialog() {
               );
             })}
           </div>
+
+          {onOpenTour ? (
+            <div className="flex flex-col gap-2 border-t border-line pt-3">
+              <div className="flex flex-col gap-1">
+                <h3 className="text-ui font-semibold text-ink">Product Tour</h3>
+                <p className="text-ui text-ink-secondary">Replay the five-card welcome tour.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  handleOpenChange(false);
+                  onOpenTour();
+                }}
+                className="w-fit rounded-md border border-line bg-card px-3 py-2 text-start text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Product Tour
+              </button>
+            </div>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

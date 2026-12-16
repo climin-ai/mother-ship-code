@@ -119,6 +119,7 @@ mother-ship-code/
             ├── index.css             # CSS custom properties from DESIGN.md (Dark & Light)
             ├── lib/
             │   ├── api.ts            # Typed fetch wrapper with credentials & error normalization
+            │   ├── welcome-tour.ts   # First-login tour dismissal persistence (localStorage)
             │   └── utils.ts          # cn() class merger and formatters (tokens, cost, tok/s)
             ├── store/
             │   └── workspace-store.tsx # Lightweight React Context for active tabs, drawers, modals
@@ -144,6 +145,7 @@ mother-ship-code/
                 │   ├── ContextDrawer.tsx     # Telemetry grid, raw message log, Export JSON
                 │   └── VpsFilesDrawer.tsx    # Changed VPS files + PLAN.md /next trigger
                 └── modals/
+                    ├── WelcomeTourDialog.tsx # G1: five-card first-login product tour
                     ├── ModelProviderModal.tsx# Searchable providers/models + Reasoning Effort
                     └── CloneRepoModal.tsx    # GitHub URL + optional encrypted PAT clone modal
 ```

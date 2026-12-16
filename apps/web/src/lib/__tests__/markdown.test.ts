@@ -109,6 +109,18 @@ describe('MarkdownText rendering', () => {
     expect(html).toContain('text-end');
   });
 
+  it('renders a Copy control on fenced code blocks', () => {
+    const html = render('```ts\nconst x = 1;\n```');
+
+    expect(html).toContain('aria-label="Copy code"');
+    expect(html).toContain('>Copy<');
+    expect(html).toContain('type="button"');
+    expect(html).toContain(
+      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    );
+    expect(html).not.toContain('Copied ✓');
+  });
+
   it('keeps raw HTML and script tags as escaped text, never markup', () => {
     const html = render('<script>alert("x")</script>\n\n<img src=x onerror=alert(1)>');
 
