@@ -9,7 +9,7 @@ import {
   findPullRequestForCommit,
   insertPullRequest,
 } from '../db/queries.js';
-import { assertNotProtected } from '../agent/tools/sandbox.js';
+import { assertNotProtected, resolveSandboxPath } from '../agent/tools/sandbox.js';
 import { assertInsideWorkspaces, runGit, runGitBuffer, runGitRaw } from './git.service.js';
 
 /**
@@ -512,6 +512,184 @@ async function reviewWorkspace(workspaceId: string, root: string): Promise<Revie
 export async function getDiff(workspaceId: string, root: string): Promise<DiffPreview> {
   const { preview } = await reviewWorkspace(workspaceId, root);
   return preview;
+}
+
+export interface RevertWorkspaceChangesInput {
+  workspaceId: string;
+  root: string;
+  snapshotId: string;
+  paths?: string[];
+}
+
+export interface RevertWorkspaceChangesResult {
+  reverted: true;
+  workspace_id: string;
+  snapshot_id: string;
+  reverted_paths: string[];
+}
+
+async function revertStatusMap(
+  root: string,
+): Promise<Map<string, { index: string; worktree: string }>> {
+  const { stdout } = await runGit(['status', '--porcelain=v1', '-z', '-uall', '--no-renames'], {
+    cwd: root,
+  });
+  const map = new Map<string, { index: string; worktree: string }>();
+
+  for (const record of stdout.split('\0')) {
+    if (record.length < 4) continue;
+    const index = record[0] ?? ' ';
+    const worktree = record[1] ?? ' ';
+    const filePath = record.slice(3);
+    if (filePath.length === 0) continue;
+    map.set(filePath, { index, worktree });
+  }
+
+  return map;
+}
+
+async function pathExistsInHead(root: string, relative: string): Promise<boolean> {
+  const result = await runGitRaw(['ls-tree', 'HEAD', '--', relative], { cwd: root });
+
+  if (result.failure !== null || result.killed || result.exitCode !== 0) {
+    throw new ApiError('UPSTREAM_ERROR', 'The workspace HEAD could not be inspected for revert');
+  }
+
+  return result.stdout.trim().length > 0;
+}
+
+async function removeReviewedUntrackedFile(rootPath: string, relative: string): Promise<void> {
+  const lexical = path.resolve(rootPath, relative);
+  assertNotProtected(rootPath, lexical);
+
+  // Validate canonical containment before touching the path. lstat then rejects
+  // symlinks so a revert can never follow a link to another file.
+  await resolveSandboxPath({ workspaceRoot: rootPath, mode: 'workspace_jail' }, relative, {
+    forWrite: false,
+  });
+
+  const linkStats = await fs.promises.lstat(lexical).catch(() => null);
+  if (!linkStats) return;
+  if (linkStats.isSymbolicLink()) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Refusing to remove a symbolic link during revert', {
+      path: relative,
+    });
+  }
+  if (!linkStats.isFile()) {
+    throw new ApiError('VALIDATION_ERROR', `Cannot revert non-regular file ${relative}`, {
+      path: relative,
+    });
+  }
+
+  await fs.promises.unlink(lexical);
+}
+
+function normalizeRevertPath(rootPath: string, raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new ApiError('VALIDATION_ERROR', 'Revert paths must not be empty');
+  }
+  if (trimmed.includes('\0') || path.posix.isAbsolute(trimmed) || path.isAbsolute(trimmed)) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Revert paths must be relative to the workspace', {
+      path: raw,
+    });
+  }
+
+  const normalized = path.posix.normalize(trimmed);
+  if (
+    normalized === '.' ||
+    normalized === '..' ||
+    normalized.startsWith('../') ||
+    normalized.includes('/../')
+  ) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Revert path escapes the workspace', { path: raw });
+  }
+
+  assertNotProtected(rootPath, path.resolve(rootPath, normalized));
+  return normalized;
+}
+
+/**
+ * G7.5 — snapshot-bound Git undo. Reverts only the reviewed working-tree changes
+ * back to HEAD (tracked edits/deletions/staged files and untracked files).
+ */
+export async function revertWorkspaceChanges(
+  input: RevertWorkspaceChangesInput,
+): Promise<RevertWorkspaceChangesResult> {
+  const rootPath = assertInsideWorkspaces(input.root);
+  const current = await getDiff(input.workspaceId, rootPath);
+
+  if (
+    current.files_changed === 0 ||
+    !current.snapshot_id ||
+    current.snapshot_id !== input.snapshotId
+  ) {
+    throw new ApiError(
+      'CONFLICT',
+      'The diff review is stale — refresh the diff review and try again',
+      {
+        workspace_id: input.workspaceId,
+        snapshot_id: input.snapshotId,
+        current_snapshot_id: current.snapshot_id,
+      },
+    );
+  }
+
+  const reviewed = new Map(current.files.map((file) => [file.path, file]));
+  let targets: string[];
+
+  if (input.paths === undefined) {
+    targets = current.files.map((file) => file.path);
+  } else {
+    const normalized = input.paths.map((raw) => normalizeRevertPath(rootPath, raw));
+    targets = Array.from(new Set(normalized));
+    for (const target of targets) {
+      if (!reviewed.has(target)) {
+        throw new ApiError('VALIDATION_ERROR', 'Path is not part of the reviewed diff', {
+          path: target,
+        });
+      }
+    }
+  }
+
+  const status = await revertStatusMap(rootPath);
+
+  for (const target of targets) {
+    const entry = status.get(target);
+    if (!entry) {
+      throw new ApiError(
+        'CONFLICT',
+        'The working tree changed — refresh the diff review and try again',
+        { path: target },
+      );
+    }
+
+    const untracked = entry.index === '?' && entry.worktree === '?';
+    if (untracked) {
+      await removeReviewedUntrackedFile(rootPath, target);
+      continue;
+    }
+
+    // Staged tracked paths are unstaged first; a staged-only new file then
+    // becomes an untracked file that is safely unlinked instead of failing
+    // `git checkout HEAD` because it is absent from HEAD.
+    if (entry.index !== ' ' && entry.index !== '?') {
+      await runGit(['reset', 'HEAD', '--', target], { cwd: rootPath });
+    }
+
+    if (await pathExistsInHead(rootPath, target)) {
+      await runGit(['checkout', 'HEAD', '--', target], { cwd: rootPath });
+    } else {
+      await removeReviewedUntrackedFile(rootPath, target);
+    }
+  }
+
+  return {
+    reverted: true,
+    workspace_id: input.workspaceId,
+    snapshot_id: input.snapshotId,
+    reverted_paths: targets,
+  };
 }
 
 const BOT_NAME = 'Mothership Code';

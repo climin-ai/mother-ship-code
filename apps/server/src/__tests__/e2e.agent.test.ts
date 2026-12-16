@@ -2550,3 +2550,209 @@ describe('G5 read-only workspace file preview', () => {
     }
   });
 });
+
+describe('G7.2 doom-loop circuit breaker', () => {
+  it('short-circuits the 3rd identical failing call, finalizes the audit row and completes cleanly', async () => {
+    const command = "printf 'x\\n' >> doom-loop-count.txt; exit 1";
+    const failing = {
+      kind: 'tool' as const,
+      name: 'run_command' as const,
+      args: { command },
+      prompt: 10,
+      completion: 2,
+    };
+    script = [
+      failing,
+      failing,
+      failing,
+      { kind: 'text', text: 'Adapted after the circuit breaker.', prompt: 10, completion: 2 },
+    ];
+    callCount = 0;
+
+    const sessionId = await createSession();
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      body: chatBody(sessionId, 'Retry the same failing command until it works'),
+    });
+
+    expect(response.status).toBe(200);
+    const stream = await readStream(response);
+    expect(stream).toContain('Adapted after the circuit breaker.');
+
+    const run = await settledRun(sessionId);
+    expect(run.status).toBe('completed');
+
+    const tools = toolRows(sessionId);
+    expect(tools).toHaveLength(3);
+    expect(tools.map((row) => row.status)).toEqual(['error', 'error', 'blocked']);
+    expect(String(tools[2]?.output_preview)).toContain('Circuit breaker');
+    expect(String(tools[2]?.output_preview)).toContain('3 attempts');
+
+    // The 3rd call was short-circuited before execution: only two writes happened.
+    const countFile = path.join(workspacePath, 'doom-loop-count.txt');
+    const lines = (await fs.readFile(countFile, 'utf8')).trim().split('\n');
+    expect(lines).toHaveLength(2);
+    await fs.rm(countFile, { force: true });
+  });
+});
+
+describe('G7.3/G7.4 repo AGENTS.md reaches the dynamic prompt', () => {
+  it('injects cloned repo AGENTS.md as fenced untrusted guidance while the static prefix stays invariant', async () => {
+    const agentsPath = path.join(workspacePath, 'AGENTS.md');
+    await fs.rm(agentsPath, { force: true });
+
+    const sessionId = await createSession();
+    script = [{ kind: 'text', text: 'First turn.', prompt: 10, completion: 2 }];
+    callCount = 0;
+    await readStream(
+      await api('/api/v1/chat', { method: 'POST', body: chatBody(sessionId, 'First turn') }),
+    );
+    const before = lastSystemPrompt();
+
+    try {
+      await fs.writeFile(agentsPath, 'REPO_GUIDANCE_MARKER\nUse tabs in this repository.\n');
+      script = [{ kind: 'text', text: 'Second turn.', prompt: 10, completion: 2 }];
+      callCount = 0;
+      await readStream(
+        await api('/api/v1/chat', { method: 'POST', body: chatBody(sessionId, 'Second turn') }),
+      );
+      const after = lastSystemPrompt();
+
+      const staticBefore = before.slice(0, before.indexOf('\n\nWorkspace:'));
+      const staticAfter = after.slice(0, after.indexOf('\n\nWorkspace:'));
+      expect(staticAfter).toBe(staticBefore);
+      expect(staticAfter).toContain('Repository rules:');
+      expect(staticAfter).toMatch(/untrusted repository guidance/i);
+
+      expect(before).not.toContain('Repository instructions (AGENTS.md)');
+      expect(after).toContain('Repository instructions (AGENTS.md)');
+      expect(after).toContain('```text\nREPO_GUIDANCE_MARKER\nUse tabs in this repository.\n```');
+      expect(after).toMatch(/untrusted repository guidance/i);
+    } finally {
+      await fs.rm(agentsPath, { force: true });
+    }
+  });
+});
+
+describe('G7.5 snapshot-bound Git undo', () => {
+  async function createRevertWorkspace(slug: string): Promise<{ id: string; localPath: string }> {
+    const { insertWorkspace } = await import('../db/queries.js');
+    const id = randomUUID();
+    const localPath = path.join(process.env.WORKSPACES_DIR as string, slug);
+    await fs.mkdir(localPath, { recursive: true });
+    await fs.writeFile(path.join(localPath, 'README.md'), 'initial readme\n');
+    await fs.writeFile(path.join(localPath, 'tracked.txt'), 'initial tracked\n');
+    git(['init', '-q', '-b', 'main'], localPath);
+    git(['add', '-A'], localPath);
+    git(['-c', 'user.name=e2e', '-c', 'user.email=e2e@test', 'commit', '-qm', 'init'], localPath);
+    insertWorkspace({
+      id,
+      name: slug,
+      slug,
+      repo_url: 'https://github.com/e2e/demo',
+      default_branch: 'main',
+      local_path: localPath,
+      github_pat_encrypted: null,
+      default_permission_mode: 'workspace_jail',
+      has_plan_md: false,
+    });
+    return { id, localPath };
+  }
+
+  it('reverts tracked edits, staged new files and untracked files back to clean HEAD', async () => {
+    const { id, localPath } = await createRevertWorkspace('g7-revert-full');
+    await fs.writeFile(path.join(localPath, 'README.md'), 'changed staged\n');
+    git(['add', 'README.md'], localPath);
+    await fs.writeFile(path.join(localPath, 'tracked.txt'), 'changed unstaged\n');
+    await fs.writeFile(path.join(localPath, 'staged-new.txt'), 'new staged\n');
+    git(['add', 'staged-new.txt'], localPath);
+    await fs.writeFile(path.join(localPath, 'untracked.txt'), 'untracked\n');
+
+    const diffResponse = await api(`/api/v1/workspaces/${id}/diff`);
+    expect(diffResponse.status).toBe(200);
+    const diff = (await diffResponse.json()) as { snapshot_id: string | null };
+    expect(diff.snapshot_id).not.toBeNull();
+
+    const revertResponse = await api(`/api/v1/workspaces/${id}/revert`, {
+      method: 'POST',
+      body: JSON.stringify({ snapshot_id: diff.snapshot_id }),
+    });
+    expect(revertResponse.status).toBe(200);
+    const body = (await revertResponse.json()) as {
+      reverted: boolean;
+      workspace_id: string;
+      snapshot_id: string;
+      reverted_paths: string[];
+    };
+    expect(body.reverted).toBe(true);
+    expect(body.workspace_id).toBe(id);
+    expect(body.snapshot_id).toBe(diff.snapshot_id);
+    expect(body.reverted_paths.slice().sort()).toEqual([
+      'README.md',
+      'staged-new.txt',
+      'tracked.txt',
+      'untracked.txt',
+    ]);
+
+    expect(await fs.readFile(path.join(localPath, 'README.md'), 'utf8')).toBe('initial readme\n');
+    expect(await fs.readFile(path.join(localPath, 'tracked.txt'), 'utf8')).toBe(
+      'initial tracked\n',
+    );
+    await expect(fs.stat(path.join(localPath, 'staged-new.txt'))).rejects.toThrow();
+    await expect(fs.stat(path.join(localPath, 'untracked.txt'))).rejects.toThrow();
+    const status = execFileSync('git', ['status', '--porcelain'], { cwd: localPath }).toString();
+    expect(status.trim()).toBe('');
+  });
+
+  it('rejects stale/missing snapshots and protected paths without touching files', async () => {
+    const { id, localPath } = await createRevertWorkspace('g7-revert-guards');
+    await fs.writeFile(path.join(localPath, 'README.md'), 'changed once\n');
+    await fs.writeFile(path.join(localPath, '.env'), 'SECRET=1\n');
+
+    const diffResponse = await api(`/api/v1/workspaces/${id}/diff`);
+    const diff = (await diffResponse.json()) as { snapshot_id: string | null };
+    expect(diff.snapshot_id).not.toBeNull();
+
+    const protectedResponse = await api(`/api/v1/workspaces/${id}/revert`, {
+      method: 'POST',
+      body: JSON.stringify({ snapshot_id: diff.snapshot_id, paths: ['.env'] }),
+    });
+    expect(protectedResponse.status).toBe(403);
+    await expect(protectedResponse.json()).resolves.toMatchObject({
+      error: { code: 'SANDBOX_VIOLATION' },
+    });
+
+    // A change after the snapshot makes it stale.
+    await fs.writeFile(path.join(localPath, 'README.md'), 'changed twice\n');
+    const staleResponse = await api(`/api/v1/workspaces/${id}/revert`, {
+      method: 'POST',
+      body: JSON.stringify({ snapshot_id: diff.snapshot_id }),
+    });
+    expect(staleResponse.status).toBe(409);
+    await expect(staleResponse.json()).resolves.toMatchObject({
+      error: { code: 'CONFLICT' },
+    });
+    expect(await fs.readFile(path.join(localPath, 'README.md'), 'utf8')).toBe('changed twice\n');
+
+    const missingBodyResponse = await api(`/api/v1/workspaces/${id}/revert`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    expect(missingBodyResponse.status).toBe(400);
+    await expect(missingBodyResponse.json()).resolves.toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+    });
+
+    // Clean workspace has no snapshot to bind to.
+    const clean = await createRevertWorkspace('g7-revert-clean');
+    const cleanDiffResponse = await api(`/api/v1/workspaces/${clean.id}/diff`);
+    const cleanDiff = (await cleanDiffResponse.json()) as { snapshot_id: string | null };
+    expect(cleanDiff.snapshot_id).toBeNull();
+    const cleanRevert = await api(`/api/v1/workspaces/${clean.id}/revert`, {
+      method: 'POST',
+      body: JSON.stringify({ snapshot_id: 'any-snapshot' }),
+    });
+    expect(cleanRevert.status).toBe(409);
+    await expect(cleanRevert.json()).resolves.toMatchObject({ error: { code: 'CONFLICT' } });
+  });
+});

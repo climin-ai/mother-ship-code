@@ -23,6 +23,7 @@ import {
   type ReasoningEffort,
   type SessionMode,
   type ToolName,
+  type ToolResult,
 } from '@mothership/shared';
 import { decryptSecret } from '../auth/crypto.js';
 import {
@@ -39,6 +40,7 @@ import {
 import { createApproval, discardRunApprovals } from './approvals.js';
 import { config } from '../config.js';
 import { buildSystemPrompt, runCommandToolDescription, shellAvailability } from './prompts.js';
+import { pruneModelMessages } from './prune.js';
 import { createUsageMeter, type UsageTotals } from './usage.js';
 import { redactForLog } from '../lib/redact.js';
 import {
@@ -46,6 +48,7 @@ import {
   readNormalizedText,
 } from '../services/attachments.service.js';
 import type { AttachmentMetadata } from '@mothership/shared';
+import { readRepoInstructions } from '../services/files.service.js';
 import {
   deploymentBlockedReason,
   requiresApproval,
@@ -117,6 +120,20 @@ function messageText(message: UIMessage): string {
     .join('\n');
 }
 
+const DOOM_LOOP_MESSAGE =
+  'Circuit breaker: repeated identical failing call detected (3 attempts). Adapt your arguments or explain the blocker instead of retrying the same call.';
+
+/** Deterministic signature input: sorted object keys so key order cannot mask a duplicate. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined';
+  if (Array.isArray(value)) return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record)
+    .filter((key) => record[key] !== undefined)
+    .sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
+}
+
 function buildToolSet(params: {
   ctx: SandboxContext;
   runId: string;
@@ -130,84 +147,129 @@ function buildToolSet(params: {
 }) {
   const { ctx, runId, sessionId, writer, timing, runCommandDescription } = params;
 
-  const executeTool = (name: ToolName) => async (rawArgs: unknown) => {
-    const callId = randomUUID();
-    insertToolCall({
-      id: callId,
-      run_id: runId,
-      tool_name: name,
-      args_json: JSON.stringify(rawArgs ?? {}),
-    });
+  /** G7.2: consecutive identical failures for this run. Any success clears it. */
+  let failureTracker: { signature: string; count: number } | null = null;
 
-    const startedAt = Date.now();
-
-    /**
-     * D2.1: a capability withheld by deployment policy is refused here, before
-     * an approval could be requested — so it can never be approved into
-     * existence. The call is still audited as blocked.
-     */
-    const policyBlock = deploymentBlockedReason(name);
-
-    if (policyBlock) {
-      completeToolCall({
+  const executeTool =
+    (name: ToolName) =>
+    async (rawArgs: unknown): Promise<ToolResult> => {
+      const callId = randomUUID();
+      insertToolCall({
         id: callId,
-        status: 'blocked',
-        exit_code: null,
-        output_preview: policyBlock,
-        duration_ms: Date.now() - startedAt,
+        run_id: runId,
+        tool_name: name,
+        args_json: JSON.stringify(rawArgs ?? {}),
       });
 
-      return { ok: false, output: policyBlock, blocked: 'sandbox_violation' };
-    }
+      const startedAt = Date.now();
+      const signature = `${name}:${canonicalJson(rawArgs ?? {})}`;
 
-    // Elevated modes pause for a single-use decision before anything runs.
-    if (requiresApproval(ctx, name)) {
-      const { approval, decision } = createApproval({
-        runId,
-        sessionId,
-        toolName: name,
-        permissionMode: ctx.mode,
-        target: ctx.workspaceRoot,
-        summary: `${name} in ${ctx.mode} mode`,
-      });
+      const recordOutcome = (result: ToolResult): ToolResult => {
+        if (result.ok && !result.blocked) {
+          failureTracker = null;
+        } else if (failureTracker !== null && failureTracker.signature === signature) {
+          failureTracker = { signature, count: failureTracker.count + 1 };
+        } else {
+          failureTracker = { signature, count: 1 };
+        }
+        return result;
+      };
 
-      writer.write({ type: 'data-approval-request', data: approval });
-
-      const outcome = await decision;
-
-      if (outcome !== 'approve') {
+      // G7.2: the 3rd consecutive identical failing call is refused before
+      // approval or execution, and the audit row is finalized as blocked.
+      if (
+        failureTracker !== null &&
+        failureTracker.signature === signature &&
+        failureTracker.count >= 2
+      ) {
         completeToolCall({
           id: callId,
           status: 'blocked',
           exit_code: null,
-          output_preview: 'Rejected by the operator',
+          output_preview: DOOM_LOOP_MESSAGE,
           duration_ms: Date.now() - startedAt,
         });
 
-        return { ok: false, output: 'Rejected by the operator', blocked: 'approval_required' };
+        return { ok: false, output: DOOM_LOOP_MESSAGE, blocked: 'doom_loop' };
       }
-    }
 
-    // A5: the audit row must never stay `running`. Whatever happens — a throw, an
-    // abort, a refusal — the call is finalised exactly once.
-    let result: Awaited<ReturnType<typeof runTool>> | undefined;
+      /**
+       * D2.1: a capability withheld by deployment policy is refused here, before
+       * an approval could be requested — so it can never be approved into
+       * existence. The call is still audited as blocked.
+       */
+      const policyBlock = deploymentBlockedReason(name);
 
-    try {
-      result = await runTool(name, ctx, rawArgs);
-      return result;
-    } finally {
-      const durationMs = Date.now() - startedAt;
-      timing.ms += durationMs;
+      if (policyBlock) {
+        completeToolCall({
+          id: callId,
+          status: 'blocked',
+          exit_code: null,
+          output_preview: policyBlock,
+          duration_ms: Date.now() - startedAt,
+        });
 
-      completeToolCall({
-        id: callId,
-        status: result?.blocked ? 'blocked' : result?.ok ? 'success' : 'error',
-        exit_code: result?.exitCode ?? null,
-        output_preview: (result?.output ?? 'Tool did not complete').slice(0, 4096),
-        duration_ms: durationMs,
-      });
-    }
-  };
+        return recordOutcome({ ok: false, output: policyBlock, blocked: 'sandbox_violation' });
+      }
+
+      // Elevated modes pause for a single-use decision before anything runs.
+      if (requiresApproval(ctx, name)) {
+        const { approval, decision } = createApproval({
+          runId,
+          sessionId,
+          toolName: name,
+          permissionMode: ctx.mode,
+          target: ctx.workspaceRoot,
+          summary: `${name} in ${ctx.mode} mode`,
+        });
+
+        writer.write({ type: 'data-approval-request', data: approval });
+
+        const outcome = await decision;
+
+        if (outcome !== 'approve') {
+          completeToolCall({
+            id: callId,
+            status: 'blocked',
+            exit_code: null,
+            output_preview: 'Rejected by the operator',
+            duration_ms: Date.now() - startedAt,
+          });
+
+          return recordOutcome({
+            ok: false,
+            output: 'Rejected by the operator',
+            blocked: 'approval_required',
+          });
+        }
+      }
+
+      // A5: the audit row must never stay `running`. Whatever happens — a throw, a
+      // abort, a refusal — the call is finalised exactly once.
+      let result: ToolResult | undefined;
+
+      try {
+        result = await runTool(name, ctx, rawArgs);
+        return recordOutcome(result);
+      } catch (error) {
+        recordOutcome({
+          ok: false,
+          output: error instanceof Error ? error.message : 'Tool failed unexpectedly',
+        });
+        throw error;
+      } finally {
+        const durationMs = Date.now() - startedAt;
+        timing.ms += durationMs;
+
+        completeToolCall({
+          id: callId,
+          status: result?.blocked ? 'blocked' : result?.ok ? 'success' : 'error',
+          exit_code: result?.exitCode ?? null,
+          output_preview: (result?.output ?? 'Tool did not complete').slice(0, 4096),
+          duration_ms: durationMs,
+        });
+      }
+    };
 
   return {
     list_files: tool({
@@ -440,7 +502,12 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     visionEnabled,
   });
 
-  const modelMessages = await convertToModelMessages(modelUiMessages);
+  // G7.1: prune only the model copy; persisted messages.parts_json stays intact.
+  const { messages: prunedUiMessages } = pruneModelMessages(modelUiMessages);
+  const modelMessages = await convertToModelMessages(prunedUiMessages);
+
+  // G7.4: bounded root AGENTS.md; invalid/missing files safely return null.
+  const repoInstructions = await readRepoInstructions(input.workspace.local_path);
 
   /**
    * D6: completed-step usage. `streamText` only reports `totalUsage` once the
@@ -510,6 +577,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
       permissionMode: readOnlyMode ? 'read_only' : input.permissionMode,
       planSlice: input.planSlice ?? null,
       mode: input.mode,
+      repoInstructions,
       runCommandEnabled: config.runCommandEnabled,
       commandTimeoutSeconds,
     }),

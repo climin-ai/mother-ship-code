@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { config } from '../../config.js';
 import { runGit } from '../git.service.js';
-import { getDiff } from '../diff.service.js';
+import { getDiff, revertWorkspaceChanges } from '../diff.service.js';
 
 /**
  * The review preview. Shipping is covered by `ship.service.test.ts`, which needs
@@ -169,5 +169,116 @@ describe('D5-R23 baseline retrieval', () => {
 
     expect(statuses['added.txt']).toBe('A');
     expect(statuses['README.md']).toBe('D');
+  });
+});
+
+describe('G7.5 revertWorkspaceChanges', () => {
+  it('reverts tracked edits, staged new files and untracked files back to clean HEAD', async () => {
+    await fs.writeFile(path.join(root, 'tracked.txt'), 'initial tracked\n');
+    await runGit(['add', 'tracked.txt'], { cwd: root });
+    await runGit(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'add tracked'], {
+      cwd: root,
+    });
+    await fs.writeFile(path.join(root, 'README.md'), 'changed staged\n');
+    await runGit(['add', 'README.md'], { cwd: root });
+    await fs.writeFile(path.join(root, 'tracked.txt'), 'changed unstaged\n');
+    await fs.writeFile(path.join(root, 'staged-new.txt'), 'new staged\n');
+    await runGit(['add', 'staged-new.txt'], { cwd: root });
+    await fs.writeFile(path.join(root, 'untracked.txt'), 'untracked\n');
+
+    const diff = await getDiff('ws-revert', root);
+    expect(diff.snapshot_id).not.toBeNull();
+
+    const result = await revertWorkspaceChanges({
+      workspaceId: 'ws-revert',
+      root,
+      snapshotId: diff.snapshot_id!,
+    });
+
+    expect(result.reverted).toBe(true);
+    expect(result.reverted_paths.sort()).toEqual([
+      'README.md',
+      'staged-new.txt',
+      'tracked.txt',
+      'untracked.txt',
+    ]);
+    expect(await fs.readFile(path.join(root, 'README.md'), 'utf8')).toBe('hello\n');
+    expect(await fs.readFile(path.join(root, 'tracked.txt'), 'utf8')).toBe('initial tracked\n');
+    await expect(fs.stat(path.join(root, 'staged-new.txt'))).rejects.toThrow();
+    await expect(fs.stat(path.join(root, 'untracked.txt'))).rejects.toThrow();
+    const status = await runGit(['status', '--porcelain'], { cwd: root });
+    expect(status.stdout.trim()).toBe('');
+  });
+
+  it('supports a reviewed paths subset and rejects stale, unknown and protected paths', async () => {
+    await fs.writeFile(path.join(root, 'README.md'), 'changed one\n');
+    await fs.writeFile(path.join(root, 'other.txt'), 'other change\n');
+    await fs.writeFile(path.join(root, '.env'), 'SECRET=1\n');
+
+    const diff = await getDiff('ws-revert', root);
+    expect(diff.snapshot_id).not.toBeNull();
+
+    const partial = await revertWorkspaceChanges({
+      workspaceId: 'ws-revert',
+      root,
+      snapshotId: diff.snapshot_id!,
+      paths: ['README.md'],
+    });
+    expect(partial.reverted_paths).toEqual(['README.md']);
+    expect(await fs.readFile(path.join(root, 'README.md'), 'utf8')).toBe('hello\n');
+    expect(await fs.readFile(path.join(root, 'other.txt'), 'utf8')).toBe('other change\n');
+
+    const refreshed = await getDiff('ws-revert', root);
+    await expect(
+      revertWorkspaceChanges({
+        workspaceId: 'ws-revert',
+        root,
+        snapshotId: diff.snapshot_id!,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    await expect(
+      revertWorkspaceChanges({
+        workspaceId: 'ws-revert',
+        root,
+        snapshotId: refreshed.snapshot_id!,
+        paths: ['missing.txt'],
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    await expect(
+      revertWorkspaceChanges({
+        workspaceId: 'ws-revert',
+        root,
+        snapshotId: refreshed.snapshot_id!,
+        paths: ['.env'],
+      }),
+    ).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+
+    await expect(
+      revertWorkspaceChanges({
+        workspaceId: 'ws-revert',
+        root,
+        snapshotId: refreshed.snapshot_id!,
+        paths: ['../outside.txt'],
+      }),
+    ).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+  });
+
+  it('refuses to revert a symlink reviewed as an untracked file', async () => {
+    await fs.writeFile(path.join(root, 'target.txt'), 'target\n');
+    await fs.symlink(path.join(root, 'target.txt'), path.join(root, 'link.txt'));
+
+    const diff = await getDiff('ws-revert', root);
+    expect(diff.snapshot_id).not.toBeNull();
+
+    await expect(
+      revertWorkspaceChanges({
+        workspaceId: 'ws-revert',
+        root,
+        snapshotId: diff.snapshot_id!,
+        paths: ['link.txt'],
+      }),
+    ).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
   });
 });

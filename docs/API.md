@@ -373,6 +373,29 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
   ```
 * **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND`, `500 INTERNAL_ERROR`.
 
+#### `POST /api/v1/workspaces/:id/revert` *(Snapshot-bound Git undo)*
+* **Purpose:** Revert the reviewed working-tree changes back to `HEAD` cleanly. Requires the admin session cookie and the same-origin JSON guard.
+* **Auth Required:** Yes (`admin`)
+* **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
+* **Request Body:**
+  ```json
+  {
+    "snapshot_id": "<reviewed-snapshot>",
+    "paths": ["README.md", "src/new-file.ts"]
+  }
+  ```
+  `snapshot_id` is required. `paths` is optional; when omitted, every reviewed file is reverted. Tracked edits/deletions are restored from `HEAD`, staged-only new files are unstaged and removed, and reviewed untracked files are unlinked safely inside the workspace root.
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "reverted": true,
+    "workspace_id": "ws_mothership",
+    "snapshot_id": "<reviewed-snapshot>",
+    "reverted_paths": ["README.md", "src/new-file.ts"]
+  }
+  ```
+* **Error Responses:** `400 VALIDATION_ERROR` (invalid payload or unknown/non-reviewed path), `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION` (absolute/traversal path, protected `.git`/`.env`, symlink escape), `404 NOT_FOUND` (workspace/checkout missing), `409 CONFLICT` (stale or missing snapshot — refresh the diff review and try again).
+
 #### `POST /api/v1/workspaces/:id/pr` *(Maps to `pull_requests` table)*
 * **Purpose:** Require the combined preview’s `snapshot_id`. Before staging, recheck HEAD, the complete file list and all content hashes, including collapsed lockfiles. Reject stale or incomplete reviews, and reject an index that holds staged paths outside the review. For a valid snapshot, create a feature branch, stage and commit only the reviewed changes, push using the encrypted PAT, open the PR and record it in `pull_requests`.
 * **D5 shipping contract:**

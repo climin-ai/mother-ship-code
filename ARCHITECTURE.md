@@ -88,13 +88,14 @@ mother-ship-code/
     │       ├── routes/
     │       │   ├── auth.routes.ts    # POST /api/v1/auth/login, POST /api/v1/auth/logout, GET /api/v1/auth/me
     │       │   ├── system.routes.ts  # Public GET /api/v1/health and admin GET /api/v1/system
-    │       │   ├── workspaces.routes.ts # Clone, list, rotate PAT, delete repos, read PLAN.md/file preview, create PR, GET /api/v1/workspaces/:id/prs
+    │       │   ├── workspaces.routes.ts # Clone, list, rotate PAT, delete repos, read PLAN.md/file preview, POST /revert, create PR, GET /api/v1/workspaces/:id/prs
     │       │   ├── sessions.routes.ts   # CRUD, /compact handoff & JSON export for chat sessions
     │       │   ├── providers.routes.ts  # Manage encrypted API keys, presets and GET /:id/models
     │       │   └── chat.routes.ts       # POST /api/v1/chat and POST /api/v1/runs/:id/approvals
     │       ├── agent/
-    │       │   ├── orchestrator.ts   # UIMessage validation, convertToModelMessages(), streamText() and telemetry
-    │       │   ├── prompts.ts        # System prompt & /next PLAN.md slice injection
+    │       │   ├── orchestrator.ts   # UIMessage validation, convertToModelMessages(), streamText(), telemetry, G7 pruning/doom-loop breaker
+    │       │   ├── prompts.ts        # G7 static/dynamic system prompt split, bounded AGENTS.md & /next PLAN.md slice injection
+    │       │   ├── prune.ts          # G7: model-only pruning of bulky old read-only/diff tool outputs
     │       │   └── tools/
     │       │       ├── sandbox.ts    # Canonical path-jail, permission checks, command denylist
     │       │       ├── list-files.ts # Tool 1: list_files
@@ -105,7 +106,8 @@ mother-ship-code/
     │       │       └── git-diff.ts   # Tool 6: git_diff (read-only, 50 KB cap)
     │       └── services/
     │           ├── git.service.ts    # git clone, branch, commit, push, and GitHub PR API call
-    │           ├── files.service.ts  # VPS file tree + G5 read-only path-jailed file preview
+    │           ├── files.service.ts  # VPS file tree, G5 file preview + G7 bounded root AGENTS.md loader
+    │           ├── diff.service.ts   # Snapshot-bound diff review, PR shipping + G7 snapshot-bound revert
     │           ├── compact.service.ts # G3: bounded transcript + /compact handoff summary
     │           ├── provider-models.service.ts # G4: live /models fetch, parse and safe fallback
     │           └── plan.service.ts   # PLAN.md checkbox parser for /next execution

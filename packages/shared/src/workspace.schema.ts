@@ -83,6 +83,16 @@ export const workspaceUpdateSchema = z
   })
   .strict();
 
+/** Body for POST /api/v1/workspaces/:id/revert (docs/API.md §3.3). */
+export const workspaceRevertSchema = z
+  .object({
+    snapshot_id: z.string().min(1),
+    paths: z.array(z.string().trim().min(1)).min(1).max(500).optional(),
+  })
+  .strict();
+
+export type WorkspaceRevertInput = z.infer<typeof workspaceRevertSchema>;
+
 /** Body for POST /api/v1/workspaces/:id/pr (docs/API.md §3.3). */
 export const pullRequestCreateSchema = z
   .object({

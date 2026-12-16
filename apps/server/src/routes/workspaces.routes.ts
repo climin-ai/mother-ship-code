@@ -7,6 +7,7 @@ import {
   listQuerySchema,
   pullRequestCreateSchema,
   workspaceCreateSchema,
+  workspaceRevertSchema,
   workspaceSlugSchema,
   workspaceUpdateSchema,
 } from '@mothership/shared';
@@ -33,7 +34,7 @@ import {
   purgeWorkspaceFiles,
   workspaceCheckoutExists,
 } from '../services/git.service.js';
-import { getDiff, shipPullRequest } from '../services/diff.service.js';
+import { getDiff, revertWorkspaceChanges, shipPullRequest } from '../services/diff.service.js';
 import { listWorkspaceFiles, readWorkspaceFile } from '../services/files.service.js';
 import { readPlan } from '../services/plan.service.js';
 import { heavyOperationRateLimit } from '../middleware/rate-limit.js';
@@ -234,6 +235,40 @@ export function createWorkspaceRoutes(): Hono {
     }
 
     return c.json(await getDiff(id, existing.local_path));
+  });
+
+  workspaces.post('/:id/revert', heavyOperationRateLimit, async (c) => {
+    const id = c.req.param('id');
+    const existing = findWorkspaceById(id);
+
+    if (!existing) {
+      throw new ApiError('NOT_FOUND', 'Workspace not found');
+    }
+
+    if (!workspaceCheckoutExists(existing.local_path)) {
+      throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
+    }
+
+    const raw = await c.req.json().catch(() => null);
+    const parsed = workspaceRevertSchema.safeParse(raw);
+
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid revert payload', {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    }
+
+    return c.json(
+      await revertWorkspaceChanges({
+        workspaceId: id,
+        root: existing.local_path,
+        snapshotId: parsed.data.snapshot_id,
+        ...(parsed.data.paths ? { paths: parsed.data.paths } : {}),
+      }),
+    );
   });
 
   workspaces.post('/:id/pr', heavyOperationRateLimit, async (c) => {

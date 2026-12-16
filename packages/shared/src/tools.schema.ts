@@ -148,5 +148,6 @@ export interface ToolResult {
   /** Process exit code, for run_command. */
   exitCode?: number;
   /** Machine-readable refusal reason, for blocked calls. */
-  blocked?: 'sandbox_violation' | 'protected_path' | 'read_only' | 'approval_required';
+  blocked?:
+    'sandbox_violation' | 'protected_path' | 'read_only' | 'approval_required' | 'doom_loop';
 }

@@ -187,3 +187,80 @@ export async function readWorkspaceFile(
     truncated,
   };
 }
+
+export const REPO_INSTRUCTIONS_MAX_BYTES = 16 * 1024;
+export const REPO_INSTRUCTIONS_MAX_LINES = 200;
+
+export interface RepoInstructions {
+  path: 'AGENTS.md';
+  content: string;
+  truncated: boolean;
+}
+
+/**
+ * G7.4 — bounded root `AGENTS.md` loader for the dynamic system prompt.
+ *
+ * A repository file is untrusted input, so every invalid shape (missing,
+ * directory, symlink, escaping root, binary/NUL) returns `null` instead of
+ * failing a chat turn. Valid text is capped at 16 KB or 200 lines, whichever
+ * comes first, with clean UTF-8 and line truncation.
+ */
+export async function readRepoInstructions(
+  workspaceRoot: string,
+): Promise<RepoInstructions | null> {
+  try {
+    const rootPath = assertInsideWorkspaces(workspaceRoot);
+    const lexical = path.resolve(rootPath, 'AGENTS.md');
+
+    const linkStats = await fs.lstat(lexical).catch(() => null);
+    if (!linkStats || linkStats.isSymbolicLink() || !linkStats.isFile()) return null;
+
+    const resolved = await resolveSandboxPath(
+      { workspaceRoot: rootPath, mode: 'workspace_jail' },
+      'AGENTS.md',
+    );
+    assertNotProtected(rootPath, resolved);
+
+    const stats = await fs.stat(resolved).catch(() => null);
+    if (!stats || !stats.isFile()) return null;
+
+    const byteCap = REPO_INSTRUCTIONS_MAX_BYTES;
+    const handle = await fs.open(resolved, 'r');
+    let buffer: Buffer;
+    try {
+      const readSize = Math.min(stats.size, byteCap);
+      buffer = Buffer.alloc(readSize);
+      if (readSize > 0) await handle.read(buffer, 0, readSize, 0);
+    } finally {
+      await handle.close();
+    }
+
+    if (buffer.includes(0)) return null;
+
+    let truncated = stats.size > byteCap;
+    let text = buffer.toString('utf8');
+
+    if (truncated) {
+      // Drop a replacement character produced by cutting a multi-byte code point.
+      if (text.endsWith('\uFFFD')) text = text.slice(0, -1);
+      const lastNewline = text.lastIndexOf('\n');
+      if (lastNewline > 0) text = text.slice(0, lastNewline);
+    }
+
+    let lines = text.length === 0 ? [] : text.split(/\r\n|\r|\n/);
+    if (text.endsWith('\n') || text.endsWith('\r')) lines.pop();
+
+    if (lines.length > REPO_INSTRUCTIONS_MAX_LINES) {
+      lines = lines.slice(0, REPO_INSTRUCTIONS_MAX_LINES);
+      truncated = true;
+    }
+
+    return {
+      path: 'AGENTS.md',
+      content: lines.join('\n'),
+      truncated,
+    };
+  } catch {
+    return null;
+  }
+}

@@ -350,6 +350,12 @@
   * Files: `apps/web/src/components/layout/TopWorkspaceBar.tsx`, `apps/web/src/components/layout/StatusBar.tsx`, `apps/web/src/components/layout/LeftSidebar.tsx`, `apps/web/src/lib/feed-parts.ts`, `apps/web/src/components/canvas/AgentFeed.tsx`, `apps/web/src/components/canvas/ToolCallCard.tsx`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/lib/__tests__/feed-parts.test.ts`, `apps/web/src/lib/__tests__/g6-ui.test.ts`, `apps/web/index.html`, `apps/web/public/csp-eval-guard.js`, `PLAN.md`, `DESIGN.md`, `VERIFICATION.md`
   * **Verify:** `pnpm test`
 
+- [x] **G7 Smart Agent Loop, Prompt Caching, Repo `AGENTS.md` Auto-Loading & Snapshot-Bound Git Undo**
+  * Priority: Critical
+  * Build: Prune bulky old read-only/diff tool outputs from the model copy only (never persisted history); add a 3rd-identical-failure doom-loop circuit breaker with `doom_loop`; split the system prompt into a byte-stable static prefix and dynamic workspace/permission/mode/plan suffix with a bounded 16 KB/200-line root `AGENTS.md` loaded as untrusted guidance; add snapshot-bound `POST /api/v1/workspaces/:id/revert` for tracked, staged-new and untracked reviewed files with a quiet Discard changes confirmation in the diff card.
+  * Files: `apps/server/src/agent/prune.ts`, `apps/server/src/agent/orchestrator.ts`, `apps/server/src/agent/prompts.ts`, `apps/server/src/services/files.service.ts`, `apps/server/src/services/diff.service.ts`, `apps/server/src/routes/workspaces.routes.ts`, `packages/shared/src/tools.schema.ts`, `packages/shared/src/workspace.schema.ts`, `apps/web/src/lib/api.ts`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `docs/API.md`, `ARCHITECTURE.md`, `VERIFICATION.md`
+  * **Verify:** `pnpm test`
+
 ## Phase R: Release verification and submission
 
 - [x] **R1 Complete release regression testing**
@@ -551,13 +557,15 @@
 
 Recommended order: **C2 → C1 → C3 → C5 → C4**. C2 is the prerequisite for integrated browser execution.
 
+> **G7 note:** C3 tool-output pruning and C5 bounded `AGENTS.md` auto-loading shipped in G7. C2 isolated command execution remains the next prerequisite slice; summarisation/configurable step caps and the remaining C3/C5 items stay deferred.
+
 | ID | Feature | Acceptance requirement |
 | :--- | :--- | :--- |
 | C1 | Detached, resumable runs | A run survives a closed or backgrounded tab and re-attaches mid-stream; Stop still aborts. Needs a PRD + `docs/API.md` change first, and possibly the `resumable-stream` package. |
 | C2 | Isolated command execution | The agent shell cannot read `/app/data`, another workspace or the application's secrets. ARCHITECTURE change: a separate runner service or `bwrap`/`nsjail`, never the Docker socket. |
-| C3 | Context management | Bounded history: prune old tool results, then summarise; configurable step cap instead of a fixed 25. |
+| C3 | Context management — **G7 delivered old read-only/diff tool-output pruning**; summarisation and configurable step cap remain deferred | Bounded history: prune old tool results, then summarise; configurable step cap instead of a fixed 25. |
 | C4 | Improved editing tools | Exact-string edit (and optionally glob/todo) after a PRD §4 change, with unique-match, no-match, protected-path and read-only tests. |
-| C5 | Repository instructions and context chips | The repository's `AGENTS.md` (capped) reaches the system prompt; `@file` chips resolve through the read caps. |
+| C5 | Repository instructions and context chips — **G7 delivered bounded root `AGENTS.md` auto-loading**; `@file` chips resolve through read caps (G2) | The repository's `AGENTS.md` (capped) reaches the system prompt; `@file` chips resolve through the read caps. |
 
 ### Phase E+ — additional shadcn presets
 

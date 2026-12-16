@@ -290,6 +290,13 @@ export const api = {
     plan: (id: string) => get<PlanSummaryDto>(`/workspaces/${encodeURIComponent(id)}/plan`),
     createPr: (id: string, input: CreatePullRequestInput) =>
       post<ShippedPullRequest>(`/workspaces/${encodeURIComponent(id)}/pr`, input),
+    revert: (id: string, payload: { snapshot_id: string; paths?: string[] }) =>
+      post<{
+        reverted: boolean;
+        workspace_id: string;
+        snapshot_id: string;
+        reverted_paths: string[];
+      }>(`/workspaces/${encodeURIComponent(id)}/revert`, payload),
     prs: (id: string) =>
       get<Paginated<WorkspacePullRequest>>(`/workspaces/${encodeURIComponent(id)}/prs`),
   },

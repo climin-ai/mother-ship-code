@@ -14,6 +14,8 @@ import {
 import { cn, diffCount } from '@/lib/utils';
 import { usePreferences } from '@/lib/preferences';
 import { useInspectorStore } from '@/store/inspector-store';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -50,7 +52,7 @@ const LINE_CLASS: Record<DiffLineKind, string> = {
 export function DiffViewerCard() {
   const { activeWorkspace } = useWorkspaceStore();
   const { activeSession } = useSessionStore();
-  const { diff, diffLoading, refreshDiff } = useInspectorStore();
+  const { diff, diffLoading, refreshDiff, refreshFiles, refreshPlan } = useInspectorStore();
   const preferences = usePreferences();
 
   const [expanded, setExpanded] = useState(() => preferences.expandDiffViewer);
@@ -58,6 +60,9 @@ export function DiffViewerCard() {
   const [commitMessage, setCommitMessage] = useState('');
   const [prTitle, setPrTitle] = useState('');
   const [shipping, setShipping] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [reverting, setReverting] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [shipped, setShipped] = useState<{ number: number; url: string } | null>(null);
   /**
@@ -115,6 +120,12 @@ export function DiffViewerCard() {
   useEffect(() => {
     setExpanded(preferences.expandDiffViewer);
   }, [preferences.expandDiffViewer]);
+
+  useEffect(() => {
+    setDiscardOpen(false);
+    setReverting(false);
+    setDiscardError(null);
+  }, [workspaceId]);
 
   const lines = useMemo(() => (diff?.diff ?? '').split('\n'), [diff?.diff]);
 
@@ -220,6 +231,39 @@ export function DiffViewerCard() {
       }
     } finally {
       setShipping(false);
+    }
+  }
+
+  async function discardChanges(): Promise<void> {
+    if (!activeWorkspace || !diff?.snapshot_id || reverting) return;
+    const startedFor = activeWorkspace.id;
+    const snapshotId = diff.snapshot_id;
+
+    setReverting(true);
+    setDiscardError(null);
+
+    try {
+      await api.workspaces.revert(startedFor, { snapshot_id: snapshotId });
+
+      if (recoveryWorkspaceRef.current !== startedFor) return;
+
+      setDiscardOpen(false);
+      setBranch('');
+      setCommitMessage('');
+      setPrTitle('');
+      setError(null);
+      await Promise.all([refreshDiff(), refreshFiles(), refreshPlan()]);
+    } catch (caught) {
+      if (recoveryWorkspaceRef.current !== startedFor) return;
+
+      const message =
+        caught instanceof ApiClientError
+          ? caught.message
+          : 'Could not discard changes. Refresh the diff and try again.';
+      setDiscardError(message);
+      toast.error(message);
+    } finally {
+      setReverting(false);
     }
   }
 
@@ -406,35 +450,101 @@ export function DiffViewerCard() {
                 {diff?.branch ? `on ${diff.branch}` : ''}
               </span>
 
-              {shipped ? (
-                <a
-                  href={shipped.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
-                >
-                  <Check aria-hidden="true" className="h-3.5 w-3.5" />
-                  PR #{shipped.number} Opened ✓
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void ship()}
-                  disabled={!canShip || shipping}
-                  className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
-                >
-                  {shipping ? (
-                    <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <GitPullRequest aria-hidden="true" className="h-3.5 w-3.5" />
-                  )}
-                  <span>{shipping ? 'Shipping…' : 'Commit & Open PR'}</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {diff?.snapshot_id && !recovery ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={reverting || shipping}
+                    onClick={() => {
+                      setDiscardError(null);
+                      setDiscardOpen(true);
+                    }}
+                  >
+                    Discard changes
+                  </Button>
+                ) : null}
+
+                {shipped ? (
+                  <a
+                    href={shipped.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
+                  >
+                    <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                    PR #{shipped.number} Opened ✓
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void ship()}
+                    disabled={!canShip || shipping}
+                    className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+                  >
+                    {shipping ? (
+                      <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <GitPullRequest aria-hidden="true" className="h-3.5 w-3.5" />
+                    )}
+                    <span>{shipping ? 'Shipping…' : 'Commit & Open PR'}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
       ) : null}
+
+      <Dialog
+        open={discardOpen}
+        onOpenChange={(next) => {
+          if (!reverting) setDiscardOpen(next);
+        }}
+      >
+        <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-4 overflow-y-auto p-4 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-section-title">Discard uncommitted changes?</DialogTitle>
+          </DialogHeader>
+
+          <p className="text-body text-ink-secondary">
+            This reverts{' '}
+            <span className="font-medium text-ink">
+              {filesChanged} {filesChanged === 1 ? 'file' : 'files'}
+            </span>{' '}
+            back to HEAD and removes reviewed untracked files. This cannot be undone.
+          </p>
+
+          {discardError ? (
+            <p role="alert" className="text-[11px] leading-4 text-crimson-text">
+              {discardError}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={reverting}
+              onClick={() => setDiscardOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={reverting}
+              onClick={() => void discardChanges()}
+              className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-border hover:text-crimson-text"
+            >
+              {reverting ? (
+                <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              ) : null}
+              <span>{reverting ? 'Discarding…' : 'Discard Changes'}</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

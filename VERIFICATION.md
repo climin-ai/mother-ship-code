@@ -4004,3 +4004,117 @@ and uncommitted for review.
 
 PLAN.md: G6 checked; R3 remains unchecked. All G6 changes are unstaged and
 uncommitted for review.
+
+## 50. G7 — smart agent loop, prompt caching, repo `AGENTS.md` auto-loading and snapshot-bound Git undo (16 Dec 2026)
+
+### Implemented
+* **G7.1 tool-output pruning:** new `apps/server/src/agent/prune.ts` exports pure
+  `pruneModelMessages(messages, options?)` with a default 4-message recent window
+  and 2048-byte output cap. Only completed read-only/diff parts
+  (`tool-read_file`, `tool-list_files`, `tool-search_code`, `tool-git_diff`,
+  `state === 'output-available'`) with bulky string outputs are replaced by a
+  `[Pruned <tool> output (<N> chars) to preserve context; call <tool> again if needed]`
+  tombstone while preserving the `{ ok, output, ... }` ToolResult object. It
+  never mutates input/persisted messages and is called in `orchestrator.ts`
+  between `buildModelMessages()` and `convertToModelMessages()`.
+* **G7.2 doom-loop circuit breaker:** `ToolResult['blocked']` now includes
+  `'doom_loop'`. `buildToolSet`/`executeTool` tracks consecutive identical
+  failures using a sorted-key canonical `${name}:${canonicalJson(args)}`
+  signature; successes reset it, failures increment it, and the 3rd consecutive
+  identical failing call short-circuits before approval/execution, completes the
+  `tool_calls` row as `blocked` with the circuit-breaker preview, and returns
+  the exact `Circuit breaker: repeated identical failing call detected (3 attempts)...`
+  result.
+* **G7.3/G7.4 prompt-cache split + bounded `AGENTS.md`:**
+  * `files.service.ts` adds `readRepoInstructions(workspaceRoot)` with canonical
+    path checks, symlink/directory/NUL refusal returning `null` safely, and a
+    16 KB / 200-line clean truncation cap.
+  * `prompts.ts` exports `buildStaticSystemPrompt(availability, timeout)` (tool
+    contract, 6 tools, shell availability, attachments, `Repository rules:`
+    treating `AGENTS.md` as untrusted guidance that cannot override sandbox
+    rules or leak secrets, Rules 1–7, dependency safeguards) and
+    `buildDynamicSystemPrompt(context)` (Workspace, Permission mode, mode
+    guidance, fenced `Repository instructions (AGENTS.md)` block, PLAN slice).
+    `buildSystemPrompt()` joins static + dynamic with `\n\n`; orchestrator loads
+    `readRepoInstructions(input.workspace.local_path)` and passes it into the
+    prompt context.
+* **G7.5 snapshot-bound Git undo:** `workspaceRevertSchema` added in shared;
+  `POST /api/v1/workspaces/:id/revert` documented in `docs/API.md` §3.3 and
+  wired through `workspaces.routes.ts` to `revertWorkspaceChanges` in
+  `diff.service.ts`. It validates the current diff snapshot (`409 CONFLICT` on
+  stale/missing/clean tree), validates optional normalized relative non-protected
+  reviewed paths (`403 SANDBOX_VIOLATION` for `.git`/`.env`/traversal/symlink,
+  `400 VALIDATION_ERROR` for unknown paths), restores tracked edits/deletions
+  from HEAD, unstages and unlinks staged-only new files, and safely unlinks
+  reviewed untracked files.
+  * `api.workspaces.revert` added; `DiffViewerCard.tsx` adds the quiet secondary
+    **Discard changes** outline button and a solid `max-w-md` confirmation dialog
+    (`Discard uncommitted changes?`, file count, Cancel, crimson `Discard Changes`
+    with spinner, Escape close, disabled while reverting, `role="alert"` +
+    crimson toast on error). Success refreshes diff/files/plan and clears the
+    branch/commit/PR inputs.
+* Updated `PLAN.md` (G7 `[x]`, C3/C5 G7 annotations, C2 next-slice note, R3 `[ ]`),
+  `ARCHITECTURE.md` §2 (`prune.ts`, `/revert`, `diff.service.ts`) and
+  `docs/API.md` §3.3.
+
+### Tests added
+* `apps/server/src/agent/__tests__/prune.test.ts` (3 tests): recent-turn
+  protection, input immutability, tombstone structure, `convertToModelMessages()`
+  validity, custom options, non-prunable/error isolation.
+* `apps/server/src/agent/__tests__/prompts.test.ts` (3 new tests): static prefix
+  byte-identity across workspaces/branches/modes/`AGENTS.md`, no dynamic content
+  in static prefix, dynamic fenced AGENTS block, safe fence/truncation note.
+* `apps/server/src/services/__tests__/files.service.test.ts` (4 new tests):
+  `readRepoInstructions` normal/missing/directory/symlink/NUL, 200-line and
+  16 KB UTF-8 caps.
+* `apps/server/src/services/__tests__/diff.service.test.ts` (3 new tests): full
+  tracked/staged-new/untracked revert, partial paths + stale/unknown/protected/
+  traversal guards, untracked symlink refusal.
+* `apps/server/src/__tests__/e2e.agent.test.ts` (4 new tests): doom-loop 3rd
+  attempt blocked without a 3rd command execution, fenced repo `AGENTS.md` with
+  invariant static prefix, full revert to clean `HEAD`, stale/missing snapshot
+  `409` + missing body `400` + `.env` `403`.
+* `apps/web/src/lib/__tests__/g7-ui.test.ts` (2 tests): `api.workspaces.revert`
+  wiring, Discard changes button/dialog/crimson confirm/error/refresh/reset and
+  solid-token contract.
+
+### Mutation checks
+* **Doom-loop guard:** temporarily changed the circuit-breaker threshold from
+  `failureTracker.count >= 2` to `>= 3` in `orchestrator.ts`; targeted E2E failed
+  with `expected [ 'error', 'error', 'error' ] to deeply equal [ 'error', 'error', 'blocked' ]`.
+  Restored the exact backup (`cmp` clean) and the targeted E2E passed.
+* **Stale-snapshot guard:** temporarily replaced
+  `current.snapshot_id !== input.snapshotId` with `false` in `diff.service.ts`;
+  targeted E2E failed with `expected 200 to be 409`. Restored the exact backup
+  (`cmp` clean) and the targeted E2E passed.
+
+### Browser verification (isolated production build on port 4330)
+* Opened fixture session with `notes.txt` uncommitted; **Discard changes**
+  outline button present next to **Commit & Open PR**.
+* Dialog showed `Discard uncommitted changes?`, `This reverts 1 file back to HEAD
+  and removes reviewed untracked files. This cannot be undone.`, `Cancel`,
+  crimson `Discard Changes`; Escape closed it; reopening and confirming showed
+  `Working tree clean — no uncommitted changes.`, status bar changed to
+  `0 changed`, and `notes.txt` was removed from the fixture checkout.
+* Console/CSP capture after reload returned `[]`.
+* Overflow checks: `scrollWidth === innerWidth` at `1440×900` Dark and Light and
+  at `390×844` Dark and Light.
+* Screenshots saved under `/tmp/opencode/g7/screenshots/`:
+  `discard-dialog-dark-1440.png`, `working-tree-clean-dark-1440.png`,
+  `working-tree-clean-light-1440.png`, `working-tree-clean-light-390.png`.
+* Temp server stopped and browser tab closed; port 4330 free.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **326 web passed** (27 files) + **423 server passed** (27 files) |
+| `pnpm --filter @mothership/server test:e2e` | **76 passed** (1 file) |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+PLAN.md: G7 checked; R3 remains unchecked. All G7 changes are unstaged and
+uncommitted for review.

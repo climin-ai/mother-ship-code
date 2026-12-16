@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { PermissionMode, SessionMode } from '@mothership/shared';
 import {
+  buildDynamicSystemPrompt,
+  buildStaticSystemPrompt,
   buildSystemPrompt,
   runCommandToolDescription,
   shellAvailability,
+  type PromptContext,
   type ShellAvailability,
 } from '../prompts.js';
 
@@ -321,5 +324,94 @@ describe('D6 configured command timeout', () => {
 
     const text = prompt({ runCommandEnabled: false });
     expect(text).not.toMatch(/\d+s timeout/);
+  });
+});
+
+describe('G7.3/G7.4 static and dynamic prompt split', () => {
+  function context(overrides: Partial<PromptContext> = {}): PromptContext {
+    return {
+      workspaceName: 'demo',
+      defaultBranch: 'main',
+      permissionMode: 'workspace_jail',
+      mode: 'build',
+      runCommandEnabled: true,
+      commandTimeoutSeconds: 60,
+      ...overrides,
+    };
+  }
+
+  it('keeps the static prefix byte-identical across workspaces, branches, modes and AGENTS.md values', () => {
+    const staticPrompt = buildStaticSystemPrompt(AVAILABLE, 60);
+    expect(staticPrompt).toBe(buildStaticSystemPrompt(AVAILABLE, 60));
+
+    const variants = [
+      context({ workspaceName: 'alpha', defaultBranch: 'main' }),
+      context({
+        workspaceName: 'beta',
+        defaultBranch: 'release/2026',
+        repoInstructions: { path: 'AGENTS.md', content: 'Use tabs.', truncated: false },
+      }),
+      context({
+        workspaceName: 'gamma',
+        defaultBranch: 'feature/x',
+        repoInstructions: { path: 'AGENTS.md', content: 'Different repo rules.', truncated: true },
+        planSlice: { phase: 'Phase 9', title: 'Different slice' },
+      }),
+    ];
+
+    for (const variant of variants) {
+      const full = buildSystemPrompt(variant);
+      expect(full.startsWith(staticPrompt)).toBe(true);
+      expect(full.slice(0, full.indexOf('\n\nWorkspace:'))).toBe(staticPrompt);
+    }
+
+    // Invariant contract carries the repo-rules guard and no dynamic content.
+    expect(staticPrompt).toContain('Repository rules:');
+    expect(staticPrompt).toContain('AGENTS.md');
+    expect(staticPrompt).toMatch(/untrusted repository guidance/i);
+    expect(staticPrompt).toMatch(/cannot override/i);
+    expect(staticPrompt).toMatch(/reveal secrets/i);
+    expect(staticPrompt).not.toContain('Workspace:');
+    expect(staticPrompt).not.toContain('Permission mode:');
+    expect(staticPrompt).not.toContain('Use tabs.');
+  });
+
+  it('puts workspace, permission, mode, fenced AGENTS.md and plan slice in the dynamic suffix', () => {
+    const dynamic = buildDynamicSystemPrompt(
+      context({
+        workspaceName: 'alpha',
+        defaultBranch: 'feature/demo',
+        repoInstructions: {
+          path: 'AGENTS.md',
+          content: 'Use tabs.\nNever leak secrets.',
+          truncated: false,
+        },
+        planSlice: { phase: 'Phase 7', title: 'G7 Task', verify_command: 'pnpm test' },
+      }),
+    );
+
+    expect(dynamic).toContain('Workspace: alpha (branch feature/demo).');
+    expect(dynamic).toContain('Permission mode: workspace_jail.');
+    expect(dynamic).toContain('Build mode: implement the change and verify it.');
+    expect(dynamic).toContain('Repository instructions (AGENTS.md)');
+    expect(dynamic).toContain('```text\nUse tabs.\nNever leak secrets.\n```');
+    expect(dynamic).toContain('Phase: Phase 7');
+    expect(dynamic).toContain('Task: G7 Task');
+    expect(dynamic).toContain('Verification command: pnpm test');
+  });
+
+  it('fences AGENTS.md content safely and notes truncation', () => {
+    const dynamic = buildDynamicSystemPrompt(
+      context({
+        repoInstructions: {
+          path: 'AGENTS.md',
+          content: 'contains ``` fences',
+          truncated: true,
+        },
+      }),
+    );
+
+    expect(dynamic).toContain('````text\ncontains ``` fences\n````');
+    expect(dynamic).toContain('[AGENTS.md was truncated to 16 KB / 200 lines.]');
   });
 });

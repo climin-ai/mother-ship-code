@@ -4,7 +4,12 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../../config.js';
 import { assertInsideWorkspaces } from '../git.service.js';
-import { readWorkspaceFile } from '../files.service.js';
+import {
+  readRepoInstructions,
+  readWorkspaceFile,
+  REPO_INSTRUCTIONS_MAX_BYTES,
+  REPO_INSTRUCTIONS_MAX_LINES,
+} from '../files.service.js';
 
 /**
  * F3: the path-jail compared strings only, so a symlink created inside a
@@ -160,5 +165,78 @@ describe('G5 readWorkspaceFile', () => {
     await expect(readWorkspaceFile('ws_preview', previewRoot, 'nope.txt')).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+  });
+});
+
+describe('G7.4 readRepoInstructions', () => {
+  let instructionsRoot: string;
+  let outsideRoot: string;
+
+  beforeAll(async () => {
+    instructionsRoot = path.join(config.workspacesDir, 'g7-instructions-workspace');
+    outsideRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'g7-instructions-outside-'));
+    await fs.mkdir(instructionsRoot, { recursive: true });
+    await fs.writeFile(path.join(outsideRoot, 'AGENTS.md'), 'outside secret');
+  });
+
+  afterAll(async () => {
+    await fs.rm(instructionsRoot, { recursive: true, force: true });
+    await fs.rm(outsideRoot, { recursive: true, force: true });
+  });
+
+  async function resetAgents(): Promise<void> {
+    await fs.rm(path.join(instructionsRoot, 'AGENTS.md'), { recursive: true, force: true });
+  }
+
+  it('reads root AGENTS.md with normalized line content', async () => {
+    await fs.writeFile(path.join(instructionsRoot, 'AGENTS.md'), '# Rules\nUse tabs.\n');
+    const result = await readRepoInstructions(instructionsRoot);
+
+    expect(result).toEqual({
+      path: 'AGENTS.md',
+      content: '# Rules\nUse tabs.',
+      truncated: false,
+    });
+  });
+
+  it('returns null safely when AGENTS.md is missing, a directory, a symlink or binary', async () => {
+    await resetAgents();
+    expect(await readRepoInstructions(instructionsRoot)).toBeNull();
+
+    await fs.mkdir(path.join(instructionsRoot, 'AGENTS.md'));
+    expect(await readRepoInstructions(instructionsRoot)).toBeNull();
+    await resetAgents();
+
+    await fs.symlink(path.join(outsideRoot, 'AGENTS.md'), path.join(instructionsRoot, 'AGENTS.md'));
+    expect(await readRepoInstructions(instructionsRoot)).toBeNull();
+    await resetAgents();
+
+    await fs.writeFile(path.join(instructionsRoot, 'AGENTS.md'), Buffer.from([0x41, 0x00, 0x42]));
+    expect(await readRepoInstructions(instructionsRoot)).toBeNull();
+    await resetAgents();
+  });
+
+  it('caps at 200 lines', async () => {
+    await fs.writeFile(
+      path.join(instructionsRoot, 'AGENTS.md'),
+      Array.from({ length: REPO_INSTRUCTIONS_MAX_LINES + 1 }, (_, i) => `line ${i + 1}`).join('\n'),
+    );
+
+    const result = await readRepoInstructions(instructionsRoot);
+    expect(result?.truncated).toBe(true);
+    expect(result?.content.split('\n')).toHaveLength(REPO_INSTRUCTIONS_MAX_LINES);
+    expect(result?.content).not.toContain(`line ${REPO_INSTRUCTIONS_MAX_LINES + 1}`);
+  });
+
+  it('caps at 16 KB with clean UTF-8 truncation', async () => {
+    // Euro signs are 3 UTF-8 bytes; the byte cap lands mid-code-point.
+    await fs.writeFile(path.join(instructionsRoot, 'AGENTS.md'), '€'.repeat(7000));
+
+    const result = await readRepoInstructions(instructionsRoot);
+    expect(result?.truncated).toBe(true);
+    expect(Buffer.byteLength(result?.content ?? '', 'utf8')).toBeLessThanOrEqual(
+      REPO_INSTRUCTIONS_MAX_BYTES,
+    );
+    expect(result?.content ?? '').not.toContain('\uFFFD');
   });
 });
