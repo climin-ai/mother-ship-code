@@ -89,9 +89,9 @@ export function WorkspaceSubHeader() {
   }
 
   return (
-    <div className="flex h-subheader shrink-0 items-center justify-between gap-2 border-b border-line bg-canvas px-3">
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span className="truncate text-ui text-ink-secondary">
+    <div className="flex h-subheader shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-line bg-canvas px-3">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className="min-w-0 truncate text-ui text-ink-secondary">
           {activeWorkspace ? activeWorkspace.name : 'No workspace'}
         </span>
 
@@ -173,7 +173,7 @@ export function WorkspaceSubHeader() {
         ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex min-w-0 shrink items-center gap-1.5">
         <ContextRing
           percent={contextPercent(telemetry)}
           onClick={() => setDrawer(drawer === 'context' ? null : 'context')}
@@ -193,13 +193,23 @@ export function WorkspaceSubHeader() {
           <TreeStructure aria-hidden="true" />
         </Button>
 
-        <Button variant="ghost" onClick={(event) => openProviderModal(event.currentTarget)}>
-          <Cpu aria-hidden="true" />
-          <span className="max-w-[140px] truncate">{selectedProvider?.name ?? 'No provider'}</span>
-          <span className="max-w-[120px] truncate font-mono text-code text-ink">
+        {/* E3: on a phone the model control keeps the model name and drops the
+            provider and effort labels, so it never pushes past the viewport. */}
+        <Button
+          variant="ghost"
+          onClick={(event) => openProviderModal(event.currentTarget)}
+          title="Choose provider, model and reasoning effort"
+          aria-label="Choose provider, model and reasoning effort"
+          className="shrink-0"
+        >
+          <Cpu aria-hidden="true" className="shrink-0" />
+          <span className="hidden max-w-[140px] truncate sm:inline">
+            {selectedProvider?.name ?? 'No provider'}
+          </span>
+          <span className="hidden max-w-[120px] truncate font-mono text-code text-ink sm:inline">
             {selectedModelId?.split('/').pop() ?? '—'}
           </span>
-          <span className="font-mono text-code text-ink-secondary">
+          <span className="hidden font-mono text-code text-ink-secondary sm:inline">
             {REASONING_EFFORT_LABELS[reasoningEffort]}
           </span>
         </Button>
@@ -225,7 +235,7 @@ export function WorkspaceSubHeader() {
               variant="outline"
               disabled={deleting}
               onClick={() => void confirmDelete()}
-              className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-bg hover:text-crimson-text"
+              className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-border hover:text-crimson-text"
             >
               {deleting ? (
                 <CircleNotch aria-hidden="true" className="animate-spin" />

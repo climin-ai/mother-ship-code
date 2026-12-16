@@ -197,13 +197,16 @@ Resolved at E1, all against the approved brand palette:
 | Dark primary hover / white text | `3.76:1` | `7.37:1` |
 | Light primary hover / foreground | `4.10:1` | `7.37:1` |
 
-Still open, and **component-level** (E3), not token-level:
+Resolved at E3, in the component layer:
 
-| Finding | Measurement | Why it is E3 |
-| :--- | :--- | :--- |
-| Generated primitives paint the focus indicator as `focus-visible:ring-3 ring-ring/30` alongside `outline-none`, so the global `2px` `--ring` outline never renders on them | `--ring` at 30% alpha over its surface = `1.59:1` light / `1.63:1` dark | The fix is in `components/ui/*`, which E3 owns |
-| Generated inputs rest at `border-transparent bg-input/50`, so their resting affordance is the fill tint | fill vs card `1.17:1` light / `1.30:1` dark | Same: the primitives must adopt `border-input-border` |
-| The 390 px viewport gives the fixed 240 px sidebar 61% of the screen, clips the top bar and leaves the Send control outside the viewport | sidebar `240px`, canvas `150px`, Send unreachable | Responsive layout work, owned by E3 |
+| Finding | Was | Now |
+| :--- | ---: | ---: |
+| Focus indicator painted at 30% alpha | `1.59:1` light / `1.63:1` dark | full `--ring`, 2px with a 2px offset (`7.38:1` / `6.34:1`) |
+| Inputs rested at `border-transparent bg-input/50` | boundary `1.17:1` light / `1.30:1` dark | solid `border-input-border` (`4.83:1` / `3.85:1`) on a solid `--background` fill |
+| Popover and dropdown surfaces were `bg-popover/70` behind `backdrop-blur-2xl` | translucent + blurred | solid `--popover` with a `--border` hairline |
+| The fixed 240 px sidebar consumed 61% of a 390 px viewport | canvas `150px`, Send unreachable | off-canvas below `lg`, full-width canvas, every composer control reachable |
+
+The only remaining component-level caveat is recorded in `VERIFICATION.md` §29.
 
 The token set itself passes every required pair in both themes, including body
 and secondary text on background, card, muted and sidebar, popover text, primary

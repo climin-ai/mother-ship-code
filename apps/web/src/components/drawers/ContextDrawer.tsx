@@ -106,7 +106,9 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
                     <td
                       className={cn(
                         'whitespace-nowrap px-2 py-1 font-mono text-micro',
-                        message.role === 'assistant' ? 'text-cherry-text' : 'text-royal-text',
+                        message.role === 'assistant'
+                          ? 'font-medium text-ink'
+                          : 'text-ink-secondary',
                       )}
                     >
                       {message.role}

@@ -22,7 +22,10 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
     activeWorkspace,
     system,
     sidebarCollapsed,
+    mobileSidebarOpen,
     toggleSidebar,
+    openMobileSidebar,
+    closeMobileSidebar,
     selectWorkspace,
     closeWorkspace,
     openCloneModal,
@@ -31,13 +34,30 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
   const throughputActive = tokensPerSecond > 0;
 
   return (
-    <header className="flex h-[44px] shrink-0 items-center gap-2 border-b border-line bg-sidebar px-2.5">
+    <header className="flex h-[44px] shrink-0 items-center gap-2 overflow-hidden border-b border-line bg-sidebar px-2.5 ps-[max(0.625rem,env(safe-area-inset-left))] pe-[max(0.625rem,env(safe-area-inset-right))]">
+      {/* E3: below `lg` the same control opens the off-canvas sidebar; above it,
+          the original column collapse. Two buttons, so neither behaviour needs a
+          viewport check at render time. */}
+      <Button
+        id="mobile-sidebar-trigger"
+        variant="ghost"
+        size="icon-sm"
+        onClick={() => (mobileSidebarOpen ? closeMobileSidebar() : openMobileSidebar())}
+        aria-label={mobileSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+        aria-expanded={mobileSidebarOpen}
+        aria-controls="mobile-sidebar"
+        className="lg:hidden"
+      >
+        <SidebarSimple aria-hidden="true" />
+      </Button>
+
       <Button
         variant="ghost"
         size="icon-sm"
         onClick={toggleSidebar}
         aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         aria-expanded={!sidebarCollapsed}
+        className="hidden lg:inline-flex"
       >
         <SidebarSimple aria-hidden="true" />
       </Button>
@@ -115,17 +135,19 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
             </div>
           );
         })}
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={(event) => openCloneModal(event.currentTarget)}
-          className="ms-1 self-center"
-        >
-          <Plus aria-hidden="true" data-icon="inline-start" />
-          <span>Clone Repo</span>
-        </Button>
       </nav>
+
+      {/* E3-R3: pinned outside the tab strip, so open tabs cannot scroll it away. */}
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={(event) => openCloneModal(event.currentTarget)}
+        aria-label="Clone Repo"
+        className="shrink-0"
+      >
+        <Plus aria-hidden="true" data-icon="inline-start" />
+        <span className="max-sm:sr-only">Clone Repo</span>
+      </Button>
 
       {/* Only shown while a run is live: an idle "-- tok/s" reads as broken. */}
       {throughputActive ? (

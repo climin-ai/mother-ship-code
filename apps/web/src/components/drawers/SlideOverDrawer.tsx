@@ -62,7 +62,10 @@ export function SlideOverDrawer({
       aria-label={title}
       className={cn(
         'absolute bottom-0 end-0 top-[44px] z-30 flex flex-col border-s border-line bg-sidebar shadow-drawer',
-        width === 'files' ? 'w-[340px]' : 'w-[360px]',
+        'max-lg:pb-[env(safe-area-inset-bottom)] max-lg:ps-[env(safe-area-inset-left)]',
+        // E3: below `lg` the drawer takes the viewport width instead of overflowing it.
+        'max-lg:w-[calc(100vw-1rem)] max-lg:max-w-[420px]',
+        width === 'files' ? 'lg:w-[340px]' : 'lg:w-[360px]',
       )}
     >
       <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">

@@ -32,7 +32,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
   const { activeSession, tokensPerSecond, setQueuedPrompt } = useSessionStore();
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-canvas">
+    <div className="flex h-full max-h-full w-full flex-col overflow-hidden bg-canvas h-dvh pb-[env(safe-area-inset-bottom)]">
       <TopWorkspaceBar tokensPerSecond={tokensPerSecond} />
 
       <div className="relative flex min-h-0 flex-1">

@@ -213,7 +213,7 @@
   * Files: `apps/web/index.html`, `apps/web/src/lib/theme.ts`, `apps/web/src/main.tsx`
   * **Verify:** `pnpm --filter @mothership/web test`
 
-- [ ] **E3 Apply appearance tokens across every interface**
+- [x] **E3 Apply appearance tokens across every interface**
   * Priority: High
   * Build: Cover authentication, sidebar, composer, chat messages, markdown, code blocks, diff viewer, tool cards, drawers, dialogs, notifications and mobile layouts. Remove dark-only hardcoding that conflicts with the approved tokens.
   * Component accessibility:

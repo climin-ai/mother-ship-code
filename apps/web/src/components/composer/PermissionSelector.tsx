@@ -73,7 +73,7 @@ export function PermissionSelector({
                 disabled={!available}
                 className={cn(
                   'items-start gap-2',
-                  available ? 'text-ink-secondary' : 'cursor-not-allowed text-ink-muted',
+                  available ? 'text-ink-secondary' : 'cursor-not-allowed text-ink-secondary',
                 )}
               >
                 <span className="mt-0.5 w-3.5 shrink-0">
@@ -82,7 +82,7 @@ export function PermissionSelector({
                 <span className="min-w-0">
                   <span className="block">{PERMISSION_MODE_LABELS[mode]}</span>
                   {!available ? (
-                    <span className="block text-[11px] leading-4 text-ink-muted">
+                    <span className="block text-[11px] leading-4 text-ink-secondary">
                       Not provisioned on this deployment
                     </span>
                   ) : null}

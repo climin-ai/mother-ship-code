@@ -1,0 +1,331 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * E3 — appearance tokens across every interface.
+ *
+ * The component layer is the one place the theme contract can quietly rot: a
+ * generated primitive carries a translucent fill or a 30%-alpha focus ring, and
+ * nothing fails until someone looks at a screenshot. These tests read the real
+ * component sources and pin the rules, so the defect cannot come back.
+ */
+
+const srcRoot = path.resolve(import.meta.dirname, '../..');
+
+function readAll(dir: string): Array<{ file: string; code: string }> {
+  const entries = fs.readdirSync(path.join(srcRoot, dir), { withFileTypes: true });
+  const files: Array<{ file: string; code: string }> = [];
+
+  for (const entry of entries) {
+    const relative = path.posix.join(dir, entry.name);
+
+    if (entry.isDirectory()) {
+      files.push(...readAll(relative));
+      continue;
+    }
+
+    if (entry.name.endsWith('.tsx') || entry.name.endsWith('.ts')) {
+      files.push({ file: relative, code: fs.readFileSync(path.join(srcRoot, relative), 'utf8') });
+    }
+  }
+
+  return files;
+}
+
+const uiFiles = readAll('components/ui');
+const componentFiles = [...readAll('components'), ...readAll('pages')];
+
+/** Every file that renders application chrome. */
+const allFiles = componentFiles;
+
+/** Class strings that must never come back. */
+const FORBIDDEN: Array<{ pattern: RegExp; why: string }> = [
+  { pattern: /backdrop-blur/, why: 'glassmorphism is forbidden (DESIGN.md §1)' },
+  { pattern: /backdrop-saturate/, why: 'glassmorphism is forbidden (DESIGN.md §1)' },
+  { pattern: /bg-popover\/\d/, why: 'popover surfaces must be opaque' },
+  { pattern: /ring-ring\/\d/, why: 'focus rings must be full-opacity --ring' },
+  { pattern: /ring-foreground\/\d/, why: 'hairlines must use --border, not a tint' },
+  { pattern: /bg-primary\/\d/, why: 'primary fills must be solid' },
+  { pattern: /bg-destructive\/\d/, why: 'destructive fills must be the error tokens' },
+  { pattern: /bg-input\/\d/, why: 'inputs must use the solid boundary and a solid surface' },
+  { pattern: /\btext-white\b/, why: 'use the primary-foreground token' },
+  // E3-R4: no opacity modifier on a semantic class, and no colour mixing.
+  { pattern: /bg-secondary\/\d/, why: 'secondary fills must be solid' },
+  { pattern: /bg-error-border\/\d/, why: 'error fills must be solid' },
+  { pattern: /text-destructive\/\d/, why: 'destructive text must be a solid token' },
+  { pattern: /color-mix\(/, why: 'colour mixing is not an approved token' },
+];
+
+describe('E3 component token migration', () => {
+  it('has no translucent surfaces, blur or tinted focus rings', () => {
+    for (const { file, code } of allFiles) {
+      for (const { pattern, why } of FORBIDDEN) {
+        expect(pattern.test(code), `${file}: ${why} (${pattern})`).toBe(false);
+      }
+    }
+  });
+
+  it('gives focus a visible 2px outline instead of suppressing it', () => {
+    const interactive = ['button.tsx', 'badge.tsx', 'input.tsx', 'textarea.tsx', 'toast.tsx'];
+
+    for (const name of interactive) {
+      const file = uiFiles.find((entry) => entry.file.endsWith(`/${name}`));
+      expect(file, name).toBeDefined();
+
+      const code = file!.code;
+      // DESIGN.md §7: 2px ring, 2px offset, --ring.
+      expect(code, name).toContain('focus-visible:outline-2');
+      expect(code, name).toContain('focus-visible:outline-offset-2');
+      expect(code, name).toContain('focus-visible:outline-ring');
+      // `outline-none` would cancel the global focus rule.
+      expect(/\boutline-none\b/.test(code.replace(/aria-invalid[^']*/g, '')), name).toBe(false);
+    }
+  });
+
+  it('gives inputs and textareas a solid boundary and a solid surface', () => {
+    for (const name of ['input.tsx', 'textarea.tsx']) {
+      const file = uiFiles.find((entry) => entry.file.endsWith(`/${name}`));
+      expect(file, name).toBeDefined();
+
+      expect(file!.code, name).toContain('border-input-border');
+      expect(file!.code, name).toContain('bg-background');
+      expect(file!.code, name).not.toContain('border-transparent');
+    }
+  });
+
+  it('keeps the destructive and error families on their semantic tokens', () => {
+    const button = uiFiles.find((entry) => entry.file.endsWith('/button.tsx'))!.code;
+    const badge = uiFiles.find((entry) => entry.file.endsWith('/badge.tsx'))!.code;
+
+    expect(button).toContain('bg-error-bg');
+    expect(button).toContain('text-error-text');
+    expect(badge).toContain('bg-error-bg');
+    expect(badge).toContain('text-error-text');
+  });
+
+  it('keeps primary fills solid and hover on the brand hover token', () => {
+    const button = uiFiles.find((entry) => entry.file.endsWith('/button.tsx'))!.code;
+
+    expect(button).toContain('bg-primary text-primary-foreground hover:bg-sidebar-primary');
+  });
+
+  it('uses the primary foreground token on the cherry send and PR buttons', () => {
+    for (const relative of [
+      'components/composer/FloatingComposer.tsx',
+      'components/canvas/DiffViewerCard.tsx',
+      'components/modals/ModelProviderModal.tsx',
+    ]) {
+      const code = allFiles.find((entry) => entry.file === relative)!.code;
+      expect(code, relative).toContain('text-primary-foreground');
+    }
+  });
+
+  it('never uses the decorative text token for meaningful labels', () => {
+    // `--text-muted` is decorative only (DESIGN.md §2.7). A disabled control, a
+    // field hint and a permission description all carry information.
+    const checks: Array<[string, RegExp]> = [
+      ['components/layout/LeftSidebar.tsx', /disabled:text-ink-secondary/],
+      ['components/modals/ModelProviderModal.tsx', /disabled:text-ink-secondary/],
+      [
+        'components/modals/CloneRepoModal.tsx'.replace('modals', 'modals'),
+        /text-ink-secondary">\(optional\)/,
+      ],
+      ['components/composer/PermissionSelector.tsx', /leading-4 text-ink-secondary/],
+    ];
+
+    for (const [relative, pattern] of checks) {
+      const code = allFiles.find((entry) => entry.file === relative)?.code;
+      expect(code, relative).toBeDefined();
+      expect(pattern.test(code!), relative).toBe(true);
+    }
+  });
+
+  it('keeps drawers and dialogs inside the viewport', () => {
+    const drawer = allFiles.find((entry) => entry.file.endsWith('SlideOverDrawer.tsx'))!.code;
+    expect(drawer).toContain('max-lg:w-[calc(100vw-1rem)]');
+
+    const provider = allFiles.find((entry) => entry.file.endsWith('ModelProviderModal.tsx'))!.code;
+    expect(provider).toContain('w-[calc(100%-2rem)]');
+  });
+
+  it('scrolls wide content inside its own container', () => {
+    const diff = allFiles.find((entry) => entry.file.endsWith('DiffViewerCard.tsx'))!.code;
+    const tool = allFiles.find((entry) => entry.file.endsWith('ToolCallCard.tsx'))!.code;
+
+    // Diff and shell output scroll horizontally without widening the page.
+    expect(diff).toContain('overflow-auto');
+    expect(tool).toContain('overflow-auto');
+  });
+});
+
+describe('E3 focus indicator contract', () => {
+  const css = fs.readFileSync(path.join(srcRoot, 'index.css'), 'utf8');
+
+  it('declares the focus ring as longhands in the utilities layer', () => {
+    // The shorthand with a `var()` colour was dropped by the minifier, leaving
+    // the browser's default ring in `currentColor`.
+    const utilities = css.slice(css.indexOf('@layer utilities'));
+
+    expect(utilities).toContain(':focus-visible {');
+    expect(utilities).toContain('outline-width: 2px;');
+    expect(utilities).toContain('outline-style: solid;');
+    expect(utilities).toContain('outline-color: var(--ring);');
+    expect(utilities).toContain('outline-offset: 2px;');
+    expect(utilities).not.toContain('outline: 2px solid var(--ring)');
+  });
+
+  it('pins the outline colour on every element', () => {
+    // A component that sets only width/style must not fall back to currentColor.
+    expect(css).toMatch(/\*\s*\{[^}]*outline-color:\s*var\(--ring\)/s);
+  });
+});
+
+describe('E3 responsive layout contract', () => {
+  it('turns the sidebar into an off-canvas drawer below lg', () => {
+    const sidebar = allFiles.find((entry) => entry.file.endsWith('LeftSidebar.tsx'))!.code;
+
+    expect(sidebar).toContain('max-lg:fixed');
+    expect(sidebar).toContain('max-lg:start-0');
+    expect(sidebar).toContain('max-lg:max-w-[85vw]');
+    // Off-canvas until opened, and the desktop collapse is preserved.
+    expect(sidebar).toContain('max-lg:-translate-x-full');
+    expect(sidebar).toContain('max-lg:translate-x-0');
+    expect(sidebar).toContain("sidebarCollapsed ? 'lg:hidden' : ''");
+    // A dismissible backdrop covers the canvas while it is open.
+    expect(sidebar).toContain('aria-label="Close sidebar"');
+  });
+
+  it('exposes a mobile sidebar control and keeps the desktop collapse', () => {
+    const bar = allFiles.find((entry) => entry.file.endsWith('TopWorkspaceBar.tsx'))!.code;
+
+    expect(bar).toContain("'Open sidebar'");
+    expect(bar).toContain('className="lg:hidden"');
+    expect(bar).toContain('className="hidden lg:inline-flex"');
+    // The bar clips its own overflow so the tab strip cannot widen the page.
+    expect(bar).toContain('overflow-hidden');
+  });
+
+  it('wraps the composer toolbar instead of clipping it', () => {
+    const composer = allFiles.find((entry) => entry.file.endsWith('FloatingComposer.tsx'))!.code;
+
+    expect(composer).toContain('flex-wrap items-center');
+  });
+});
+
+describe('E3 review corrections', () => {
+  const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
+
+  it('R1 — closes the drawer on selection, creation and Escape', () => {
+    const sidebar = file('components/layout/LeftSidebar.tsx');
+
+    // Every action that changes the operator's context dismisses the drawer.
+    expect(sidebar.match(/closeDrawerAnd\(/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    // The drawer carries its own close control, reachable when it covers the bar.
+    expect(sidebar).toContain('aria-label="Close sidebar"');
+    expect(sidebar).toContain('lg:hidden');
+    // Escape restores focus to the trigger, which the bar carries.
+    expect(sidebar).toContain("getElementById('mobile-sidebar-trigger')");
+    expect(sidebar).toContain('closeMobileSidebar();\n      document.getElementById');
+  });
+
+  it('R1 — keeps the off-screen drawer out of the tab order and the tree', () => {
+    const sidebar = file('components/layout/LeftSidebar.tsx');
+    // `visibility: hidden` removes it from both the tab order and the a11y tree.
+    expect(sidebar).toContain('max-lg:invisible');
+    expect(sidebar).toContain('max-lg:visible');
+    // Desktop still shows the column, and the modal semantics are only for the overlay.
+    expect(sidebar).toContain("sidebarCollapsed ? 'lg:hidden' : ''");
+    expect(sidebar).toContain("mobileSidebarOpen ? 'dialog' : undefined");
+    expect(sidebar).toContain('aria-modal={mobileSidebarOpen ? true : undefined}');
+  });
+
+  it('R1 — names the trigger so focus has a target', () => {
+    const bar = file('components/layout/TopWorkspaceBar.tsx');
+    expect(bar).toContain('id="mobile-sidebar-trigger"');
+    expect(bar).toContain('aria-controls="mobile-sidebar"');
+  });
+
+  it('R2 — stacks the provider modal and bounds its height', () => {
+    const modal = file('components/modals/ModelProviderModal.tsx');
+
+    expect(modal).toContain('max-h-[90dvh]');
+    expect(modal).toContain('flex-col sm:flex-row');
+    expect(modal).toContain(
+      'w-full border-t border-line px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s',
+    );
+    // The raw inputs adopt the boundary token and a solid surface.
+    expect(modal).not.toContain('border-ink-secondary bg-canvas');
+    expect(modal.match(/border-input-border bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(
+      2,
+    );
+  });
+
+  it('R2 — keeps the clone modal scrollable and dismissible', () => {
+    const modal = file('components/modals/CloneRepoModal.tsx');
+    expect(modal).toContain('max-h-[90dvh]');
+    expect(modal).toContain('overflow-y-auto');
+  });
+
+  it('R3 — pins Clone Repo outside the scrolling tab strip', () => {
+    const bar = file('components/layout/TopWorkspaceBar.tsx');
+    const jsx = bar.slice(bar.indexOf('return ('));
+    const navEnd = jsx.indexOf('</nav>');
+    const nav = jsx.slice(0, navEnd);
+
+    // The clone control is no longer inside the scrolling nav.
+    expect(nav).not.toContain('openCloneModal');
+    expect(jsx.slice(navEnd)).toContain('openCloneModal');
+    expect(bar).toContain('className="shrink-0"');
+    expect(bar).toContain('max-sm:sr-only');
+  });
+
+  it('R3 — uses dynamic viewport height and safe areas', () => {
+    expect(file('pages/WorkspacePage.tsx')).toContain('h-dvh');
+    expect(file('pages/WorkspacePage.tsx')).toContain('pb-[env(safe-area-inset-bottom)]');
+    expect(file('components/composer/FloatingComposer.tsx')).toContain(
+      'pb-[max(1rem,env(safe-area-inset-bottom))]',
+    );
+    expect(file('components/drawers/SlideOverDrawer.tsx')).toContain(
+      'max-lg:pb-[env(safe-area-inset-bottom)]',
+    );
+    expect(file('components/layout/LeftSidebar.tsx')).toContain(
+      'max-lg:ps-[env(safe-area-inset-left)]',
+    );
+  });
+
+  it('R4 — keeps the raw message log roles neutral', () => {
+    const drawer = file('components/drawers/ContextDrawer.tsx');
+    expect(drawer).toContain("message.role === 'assistant'");
+    expect(drawer).toContain('font-medium text-ink');
+    expect(drawer).toContain('text-ink-secondary');
+    expect(drawer).not.toContain('text-cherry-text');
+    expect(drawer).not.toContain('text-royal-text');
+  });
+
+  it('R4 — gives the destructive confirm a distinct hover', () => {
+    expect(file('components/layout/WorkspaceSubHeader.tsx')).toContain('hover:bg-crimson-border');
+  });
+
+  it('R4 — uses the boundary token on the raw inputs in the diff card', () => {
+    const diff = file('components/canvas/DiffViewerCard.tsx');
+    expect(diff.match(/border-input-border bg-background/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
+    expect(diff).not.toContain('border-ink-secondary bg-canvas');
+  });
+});
+
+describe('E3 RTL and layout hygiene', () => {
+  it('uses logical properties instead of physical ones', () => {
+    // DESIGN.md §8. `left-1/2`-style centring pairs are direction-neutral.
+    const physical = /\b(?:ml|mr|pl|pr|text-left|text-right)-[a-z0-9[]/;
+
+    for (const { file, code } of allFiles) {
+      const offending = code
+        .split('\n')
+        .filter((line) => physical.test(line))
+        .filter((line) => !line.includes('left-1/2') && !line.includes('right-1/2'));
+
+      expect(offending, `${file}: ${offending.join(' | ')}`).toEqual([]);
+    }
+  });
+});

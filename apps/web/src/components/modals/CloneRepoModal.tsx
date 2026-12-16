@@ -90,7 +90,7 @@ export function CloneRepoModal() {
 
   return (
     <Dialog open={cloneModalOpen} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-w-md flex-col gap-0 p-0 sm:max-w-md">
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-0 overflow-y-auto p-0 sm:max-w-md">
         <DialogHeader className="border-b border-border px-4 py-3">
           <DialogTitle className="text-section-title">Clone GitHub Repo</DialogTitle>
         </DialogHeader>
@@ -119,7 +119,7 @@ export function CloneRepoModal() {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor={patId} className="text-ui text-ink-secondary">
-                GitHub PAT <span className="text-ink-muted">(optional)</span>
+                GitHub PAT <span className="text-ink-secondary">(optional)</span>
               </label>
               <Input
                 id={patId}

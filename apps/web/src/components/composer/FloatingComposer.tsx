@@ -95,7 +95,7 @@ export function FloatingComposer({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[896px] px-4 pb-4">
+    <div className="mx-auto w-full max-w-[896px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <form
         onSubmit={handleSubmit}
         className={cn(
@@ -134,11 +134,11 @@ export function FloatingComposer({
           </p>
         ) : null}
 
-        <div className="flex items-center gap-1.5 px-2.5 pb-2.5 pt-1">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 pb-2.5 pt-1">
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
-              className="flex items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
+              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
             >
               <span>{SESSION_MODE_LABELS[mode]}</span>
               <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
@@ -167,20 +167,24 @@ export function FloatingComposer({
           <button
             type="button"
             onClick={(event) => onOpenProviderModal(event.currentTarget)}
-            className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink"
+            className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink"
             title="Choose provider, model and reasoning effort"
           >
             <Cpu aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span className="max-w-[120px] truncate">{providerLabel}</span>
-            <span className="max-w-[110px] truncate font-mono text-code text-ink">
+            {/* E3: the labels truncate instead of pushing the control past the
+                viewport edge on a phone. */}
+            <span className="min-w-0 max-w-[120px] truncate max-sm:max-w-[72px]">
+              {providerLabel}
+            </span>
+            <span className="min-w-0 max-w-[110px] truncate font-mono text-code text-ink max-sm:max-w-[72px]">
               {modelLabel}
             </span>
-            <span className="font-mono text-code text-ink-secondary">
+            <span className="hidden shrink-0 font-mono text-code text-ink-secondary sm:inline">
               {REASONING_EFFORT_LABELS[reasoningEffort]}
             </span>
           </button>
 
-          <span className="flex-1" />
+          <span className="min-w-2 flex-1" />
 
           {streaming ? (
             <Button
@@ -188,7 +192,7 @@ export function FloatingComposer({
               onClick={onStop}
               aria-label="Stop the run"
               size="icon-sm"
-              className="bg-cherry text-white hover:bg-cherry-hover"
+              className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
             >
               <Square aria-hidden="true" className="fill-current" />
             </Button>
@@ -198,7 +202,7 @@ export function FloatingComposer({
               disabled={!canSubmit}
               aria-label="Send prompt"
               size="icon-sm"
-              className="bg-cherry text-white hover:bg-cherry-hover"
+              className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
             >
               <ArrowUp aria-hidden="true" />
             </Button>

@@ -278,6 +278,10 @@
 @layer base {
   * {
     @apply border-line;
+    /* E3: the focus outline always paints in `--ring`. Declaring the colour on
+       every element means a component that sets only width/style can never leave
+       it at `currentColor`. */
+    outline-color: var(--ring);
   }
 
   html,
@@ -289,12 +293,6 @@
   body {
     @apply bg-canvas font-sans text-body text-ink antialiased;
     text-rendering: optimizeLegibility;
-  }
-
-  /* DESIGN.md §7 — always-visible focus ring, never removed. */
-  :focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
 
   ::selection {
@@ -330,6 +328,20 @@
 }
 
 @layer utilities {
+  /**
+   * DESIGN.md §7 — always-visible focus ring, never removed.
+   *
+   * E3: declared in the utilities layer, as longhands, so it is not dropped by
+   * the minifier and no component utility can leave `outline-color` at its
+   * `currentColor` initial value. 2px ring, 2px offset, `--ring`.
+   */
+  :focus-visible {
+    outline-width: 2px;
+    outline-style: solid;
+    outline-color: var(--ring);
+    outline-offset: 2px;
+  }
+
   .label-micro {
     @apply font-sans text-micro text-ink-secondary;
   }

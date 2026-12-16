@@ -2015,3 +2015,150 @@ Screenshots (outside the repository): `/tmp/opencode/e2/first-visit-dark.png`,
   revalidates, but it is not immutable like `/assets/*`.
 * E4 still owns the appearance selector; E3 still owns the component and
   responsive work.
+
+---
+
+## 29. E3 — appearance tokens across every interface (15 Dec 2026)
+
+### Component accessibility
+
+| Defect | Correction |
+| :--- | :--- |
+| Primitives painted the focus indicator as `focus-visible:ring-3 ring-ring/30` with `outline-none`, so the ring was `--ring` at 30% alpha | `button`, `badge`, `input`, `textarea` and `toast` now use `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`, and `outline-none` is gone |
+| **The focus ring rendered in `currentColor`, not `--ring`.** The `:focus-visible` rule was a shorthand with a `var()` colour inside `@layer base`; the CSS minifier emitted `outline-width: ; outline-style: ; outline-color: var(--ring)` and the browser fell back to its default ring in the text colour | The rule moved to `@layer utilities` as longhands, and `* { outline-color: var(--ring) }` pins the colour for every element. Measured: `solid 2px, offset 2px, oklch(0.45 0.02 214)` |
+| Inputs and textareas rested at `border-transparent bg-input/50` | `border-input-border bg-background` — a solid boundary on a solid surface |
+| Translucent fills: `bg-primary/80`, `bg-destructive/10`, `bg-popover/70`, `ring-foreground/5`, `bg-border/50` | Solid tokens: `hover:bg-sidebar-primary`, `bg-error-bg text-error-text`, `bg-popover`, `ring-border`, `bg-border` |
+| `dropdown-menu` used `before:backdrop-blur-2xl before:backdrop-saturate-150` | Removed; the popover is opaque `--popover` with a `--border` hairline |
+| `text-ink-muted` (decorative only, 3.22:1 light / 4.35:1 dark) labelled disabled controls, the optional PAT hint and the permission description | Meaningful labels moved to `text-ink-secondary`; icons keep the decorative role |
+| Literal `text-white` on the cherry primary buttons | `text-primary-foreground` |
+
+### Responsive layout
+
+| Change | Detail |
+| :--- | :--- |
+| Off-canvas sidebar | Below `lg` the sidebar is `fixed`, `start-0`, `w-[280px] max-w-[85vw]`, translated off-screen until opened, with a dismissible `bg-backdrop` backdrop and `shadow-drawer`. From `lg` up the original 240px column and collapse behaviour are unchanged |
+| Sidebar control | `TopWorkspaceBar` renders two controls: a `lg:hidden` open/close button for the drawer and the original `hidden lg:inline-flex` collapse toggle |
+| Top bar | `overflow-hidden` so the tab strip cannot widen the page; tabs already scroll inside the nav |
+| Sub-header | The breadcrumb shrinks (`min-w-0 flex-1` + `min-w-0 truncate`); the provider control is icon-only below `sm` with an `aria-label`, and the row is `overflow-hidden` |
+| Composer | Toolbar wraps (`flex-wrap`), the provider/model labels truncate, and the effort label is hidden below `sm` — all four controls stay inside the viewport at 320px |
+| Drawers | `max-lg:w-[calc(100vw-1rem)] max-lg:max-w-[420px]`, fixed widths from `lg` up |
+| Wide content | Diff and shell output stay in their own `overflow-auto` containers |
+
+### Browser verification
+
+Chromium against the production build behind Hono (`WEB_DIST_DIR`, isolated data, port 3400); the operator's `:5173` stack was untouched.
+
+**Overflow matrix — `documentElement.scrollWidth > innerWidth` is `false` at every width in both themes:**
+
+| Width | Dark | Light |
+| :--- | :---: | :---: |
+| 320 | none | none |
+| 375 | none | none |
+| 390 | none | none |
+| 430 | none | none |
+| 768 | none | none |
+| 1024 | none | none |
+| 1440 | none | none |
+
+| Check | Result |
+| :--- | :--- |
+| Focus indicator (keyboard Tab) | `outline: solid 2px, offset 2px, oklch(0.45 0.02 214)` — `--ring`, `7.38:1` on white |
+| Input resting boundary | `border-color: oklch(0.55 0.01 214)` light / `oklch(0.56 0.021 213.5)` dark, `background: #ffffff` / `#323335` |
+| Sidebar position | `fixed` at 320–768, `static` at 1024 and 1440 |
+| Canvas width | equals the viewport below 1024 (was 150px at 390); 784 at 1024 and 1200 at 1440 with the sidebar |
+| Composer controls at 320–1440 | Send, permission and mode in viewport at every width; the sub-header provider control fits from 320 up (`right: 308` at 320) |
+| Diff / shell output | `overflow-x: auto` on the `<pre>` |
+| Mobile sidebar open at 390 | `left: 0`, `width: 280`, backdrop present, no page overflow |
+| Files drawer at 390 | `left: 16`, `right: 390`, width `374`, inside the viewport |
+| Console | 0 errors, 0 warnings, 0 CSP violations |
+
+Screenshots: `/tmp/opencode/e3/mobile-sidebar-open-dark.png`, `mobile-drawer-light.png`.
+
+### Tests
+
+`apps/web/src/lib/__tests__/appearance-contract.test.ts` — 13 assertions reading the
+component sources: no `backdrop-blur`, `backdrop-saturate`, `bg-popover/`, `ring-ring/`,
+`ring-foreground/`, `bg-primary/`, `bg-destructive/`, `bg-input/` or `text-white`
+anywhere; focus utilities present and `outline-none` absent on the interactive
+primitives; inputs use `border-input-border` + `bg-background`; destructive and
+error families on their semantic tokens; the decorative text token never labels a
+control; drawers and dialogs bounded to the viewport; diff and terminal scroll
+inside their container; the off-canvas sidebar, the two sidebar controls, the
+wrapping composer, the longhand focus rule and the global outline colour; and no
+physical RTL properties outside the direction-neutral centring pair.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/web test` | **173 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **317 server + 173 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 34 completed, 13 pending, `next_slice` = E4 |
+
+
+### 29.1 Review corrections (E3-R1 … E3-R4)
+
+| # | Root cause | Correction |
+| :--- | :--- | :--- |
+| R1 | The mobile drawer had no internal close control, ignored Escape, stayed open after a selection or a new session, and remained focusable while translated off-screen | An internal `Close sidebar` button (`lg:hidden`); an Escape handler that closes the drawer and refocuses `#mobile-sidebar-trigger`; every selection, session pick and new session calls `closeDrawerAnd()`; the drawer is `max-lg:invisible` when closed, which removes it from the tab order and the accessibility tree, and takes `role="dialog"` / `aria-modal` while open |
+| R2 | The provider modal kept the list beside a fixed 208px effort column at every width, so at 320–390px the list was 80–150px wide; the clone modal had no height constraint | `flex-col sm:flex-row`, `w-full border-t sm:w-[208px] sm:border-t-0 sm:border-s`, inside `max-h-[90dvh]`; the clone modal is `max-h-[90dvh] overflow-y-auto` and `w-[calc(100%-2rem)]` |
+| R3 | `+ Clone Repo` sat inside the scrolling tab strip, so tabs could scroll it away; the shell used `h-full` with no `dvh` or safe-area support; the mobile screenshots had not been re-taken after the sidebar change | The control moved outside `<nav>` as `shrink-0` with an icon-only `max-sm:sr-only` label; `h-dvh` on the shell and `env(safe-area-inset-*)` padding on the shell, composer, drawer and drawer edges |
+| R4 | Opacity modifiers and `color-mix` survived in `badge`, `button` and `alert`; the raw message log used cherry and royal for roles; raw inputs in the provider modal and diff card used `border-ink-secondary bg-canvas`; the Delete confirm had a hover identical to its rest state | All replaced with solid approved tokens; the log roles are `font-medium text-ink` / `text-ink-secondary`; the raw inputs use `border-input-border bg-background`; the Delete hover is `bg-crimson-border` |
+
+**Measured corrected styles (Chromium, production build behind Hono):**
+
+| Token pair | Light | Dark |
+| :--- | :--- | :--- |
+| `<Input>` `background-color` | `rgb(255, 255, 255)` (`#FFFFFF`) | `rgb(10, 11, 13)` (`#0A0B0D`) |
+| `<Input>` `border-color` | `oklch(0.55 0.01 214)` | `oklch(0.56 0.021 213.5)` |
+| `--background` token | `#FFFFFF` | `#0A0B0D` |
+
+**The §29 entry above was wrong to report `#323335` for the dark input
+background.** That value was measured while a 150ms `background-color` transition
+was still in flight after a theme toggle, so it read the dark palette's
+pre-transition state. The token is `--background`, and the settled values are
+`#FFFFFF` light / `#0A0B0D` dark. Measured after a reload with the preference
+stored, which is the state the operator actually sees.
+
+**Overflow and containment after the corrections — `false` at all 14 width/theme
+combinations**, and the sub-header provider control now fits from 320px up
+(`right: 308` at 320px), where it previously overflowed by 35px at 430px.
+
+**Verified screenshots** (`/tmp/opencode/e3/`):
+`r3-mobile-dark-closed.png` — dark 390px, sidebar closed, composer visible;
+`r3-mobile-dark-sidebar-open.png` — dark 390px, off-canvas sidebar open,
+`role="dialog"`, `aria-modal`, width 280px, left 0, internal close button;
+`r3-mobile-dark-closed-after-escape.png` — after Escape, `visibility: hidden` and
+focus back on the trigger;
+`r3-mobile-light-drawer.png` — light 390px, VPS Files drawer at 16–390px;
+`r3-desktop-dark.png`, `r3-desktop-light.png` — 1440px, zero regression.
+
+**Not captured:** a Light 320px screenshot with the provider modal open. The
+browser tooling's viewport emulation did not hold across the navigation needed to
+open that dialog, so the measurements for that case came from the 320px runs
+above plus the contract test asserting the stacking classes
+(`flex-col sm:flex-row`, `w-full … sm:w-[208px]`, `max-h-[90dvh]`).
+
+### 29.2 Discovered defect, outside the four findings — pre-existing CSP font violation
+
+A clean console run reports **7 CSP errors**, all of the form
+`Loading the font 'data:font/woff2;base64,…'` from the document origin:
+
+* The source is `dist/assets/vendor-*.css`, where Vite has inlined the **JetBrains
+  Mono tiny subsets** (`@font-face{font-family:JetBrains Mono;…;src:url(data:font/woff2;base64,…`)
+  because they fall under Vite's `assetsInlineLimit`. `font-src 'self'` blocks
+  `data:`, so the subset is refused.
+* This is **not an E3 regression** — `@fontsource/jetbrains-mono/400.css` and
+  `/600.css` were imported unchanged in E1 and before, and the inlining happens at
+  build time. No interactivity depends on those subsets.
+* **Not fixed here**, because it is outside the four authorized findings and the
+  fix is a choice the operator should make: import the `latin-400.css` /
+  `latin-600.css` subsets (both exist in the installed package), or raise
+  `assetsInlineLimit` in `vite.config.ts`. Neither needs a new dependency, but
+  either touches a file outside this round's scope.

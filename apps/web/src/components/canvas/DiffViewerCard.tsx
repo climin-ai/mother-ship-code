@@ -294,21 +294,21 @@ export function DiffViewerCard() {
                 onChange={(event) => setBranch(event.target.value)}
                 placeholder="feat/branch-name"
                 aria-label="Branch name"
-                className="rounded-md border border-ink-secondary bg-canvas px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
               />
               <input
                 value={commitMessage}
                 onChange={(event) => setCommitMessage(event.target.value)}
                 placeholder="Commit message"
                 aria-label="Commit message"
-                className="rounded-md border border-ink-secondary bg-canvas px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
               />
               <input
                 value={prTitle}
                 onChange={(event) => setPrTitle(event.target.value)}
                 placeholder="Pull request title"
                 aria-label="Pull request title"
-                className="rounded-md border border-ink-secondary bg-canvas px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
               />
             </div>
 
@@ -379,7 +379,7 @@ export function DiffViewerCard() {
                   type="button"
                   onClick={() => void ship()}
                   disabled={!canShip || shipping}
-                  className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-white transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+                  className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
                 >
                   {shipping ? (
                     <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />

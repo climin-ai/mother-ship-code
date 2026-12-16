@@ -129,7 +129,7 @@ export function ModelProviderModal() {
   return (
     <Dialog open={providerModalOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="flex max-h-[85vh] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+        className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
         showCloseButton
       >
         <DialogHeader className="border-b border-border px-4 py-3">
@@ -152,12 +152,12 @@ export function ModelProviderModal() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search providers or models…"
-              className="w-full rounded-md border border-ink-secondary bg-canvas py-2 ps-8 pe-3 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
+              className="w-full rounded-md border border-input-border bg-background py-2 ps-8 pe-3 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
             />
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <div
             role="group"
             aria-label="Providers and models"
@@ -215,7 +215,7 @@ export function ModelProviderModal() {
             )}
           </div>
 
-          <div className="w-[208px] shrink-0 border-s border-line px-3 py-3">
+          <div className="w-full border-t border-line px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s">
             <p className="label-micro">Reasoning Effort</p>
             <div className="mt-1.5 flex flex-col gap-1">
               {REASONING_EFFORTS.map((effort) => {
@@ -277,13 +277,13 @@ export function ModelProviderModal() {
                 disabled={savingKey}
                 onChange={(event) => setApiKey(event.target.value)}
                 placeholder="Paste a key to store it encrypted"
-                className="min-w-0 flex-1 rounded-md border border-ink-secondary bg-canvas px-3 py-1.5 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:bg-sidebar"
+                className="min-w-0 flex-1 rounded-md border border-input-border bg-background px-3 py-1.5 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:bg-sidebar"
               />
               <button
                 type="button"
                 onClick={() => void handleSaveKey()}
                 disabled={savingKey || apiKey.trim().length === 0}
-                className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-3 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-muted"
+                className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-3 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
               >
                 {savingKey ? (
                   <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -318,7 +318,7 @@ export function ModelProviderModal() {
             type="button"
             onClick={handleApply}
             disabled={!draftProviderId || !draftModelId}
-            className="rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-white transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+            className="rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
           >
             Use selection
           </button>

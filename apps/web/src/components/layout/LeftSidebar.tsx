@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CaretDown, FileCode, House, MagnifyingGlass, Plus, SignOut } from '@phosphor-icons/react';
+import {
+  CaretDown,
+  FileCode,
+  House,
+  MagnifyingGlass,
+  Plus,
+  SignOut,
+  X,
+} from '@phosphor-icons/react';
 import type { SessionDto, WorkspaceDto } from '@mothership/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -16,8 +24,15 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * rows; an empty project says so rather than rendering a blank panel.
  */
 export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
-  const { workspaces, activeWorkspace, selectWorkspace, healthy, sidebarCollapsed } =
-    useWorkspaceStore();
+  const {
+    workspaces,
+    activeWorkspace,
+    selectWorkspace,
+    healthy,
+    sidebarCollapsed,
+    mobileSidebarOpen,
+    closeMobileSidebar,
+  } = useWorkspaceStore();
 
   const {
     sessions,
@@ -32,6 +47,27 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
 
   const [creating, setCreating] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  /** E3-R1: Escape closes the mobile drawer and puts focus back on its trigger. */
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeMobileSidebar();
+      document.getElementById('mobile-sidebar-trigger')?.focus();
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileSidebarOpen, closeMobileSidebar]);
+
+  /** E3-R1: a selection or a new session closes the drawer on a phone. */
+  const closeDrawerAnd = (action: () => void): void => {
+    action();
+    closeMobileSidebar();
+  };
 
   // DESIGN.md §7 — Ctrl/Cmd+K focuses session search.
   useEffect(() => {
@@ -77,204 +113,245 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     setCreating(true);
     await createSession();
     setCreating(false);
+    closeDrawerAnd(() => undefined);
   }
-
-  if (sidebarCollapsed) return null;
 
   const mountPath = activeWorkspace?.local_path.replace(/\/[^/]+$/, '') ?? '/workspaces';
   const canCreateSession = Boolean(activeWorkspace && selectedProvider);
 
+  /**
+   * E3 — the sidebar is a column on desktop and an off-canvas drawer below `lg`.
+   *
+   * A fixed 240px column on a 320-390px phone consumed most of the viewport and
+   * pushed the canvas off-screen. Below `lg` it slides in over the canvas instead,
+   * with a dismissible backdrop; from `lg` up the original collapse behaviour is
+   * unchanged.
+   */
   return (
-    <aside
-      aria-label="Projects and sessions"
-      className="flex w-[240px] shrink-0 flex-col border-e border-line bg-sidebar"
-    >
-      <div className="flex flex-col gap-1 p-2">
+    <>
+      {mobileSidebarOpen ? (
         <button
           type="button"
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
-        >
-          <House aria-hidden="true" className="h-3.5 w-3.5" />
-          <span>Home</span>
-        </button>
+          aria-label="Close sidebar"
+          onClick={closeMobileSidebar}
+          className="fixed inset-0 z-30 bg-backdrop lg:hidden"
+        />
+      ) : null}
 
-        <div className="relative">
-          <MagnifyingGlass
-            aria-hidden="true"
-            className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-          />
-          <Input
-            ref={searchRef}
-            type="search"
-            value={sessionQuery}
-            onChange={(event) => setSessionQuery(event.target.value)}
-            placeholder="Search sessions…"
-            aria-label="Search sessions"
-            className="ps-7"
-          />
-        </div>
-
-        <button
-          type="button"
-          className="flex items-center justify-between rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
-        >
-          <span className="flex items-center gap-2">
-            <FileCode aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>Automations</span>
-          </span>
-          <span dir="ltr" className="font-mono text-code text-ink-secondary">
-            /next
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void handleNewSession()}
-          disabled={!canCreateSession || creating}
-          className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-ink-secondary bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-muted"
-        >
-          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          <span>{creating ? 'Creating…' : 'New session'}</span>
-        </button>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        <p className="label-micro px-1 py-2">VPS Projects</p>
-
-        {sessionsLoading && workspaces.length === 0 ? (
-          <div className="flex flex-col gap-1.5 px-1" aria-hidden="true">
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-4 w-2/3" />
-          </div>
-        ) : visibleWorkspaces.length === 0 ? (
-          <p className="px-1 py-3 text-ui text-ink-secondary">
-            {workspaces.length === 0
-              ? 'No repositories cloned yet.'
-              : 'No sessions match that search.'}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-0.5">
-            {visibleWorkspaces.map((workspace) => {
-              const isActive = workspace.id === activeWorkspace?.id;
-              const workspaceSessions = sessionsByWorkspace.get(workspace.id) ?? [];
-
-              return (
-                <li key={workspace.id}>
-                  <details
-                    className="group"
-                    open={isActive || (needle.length > 0 && workspaceSessions.length > 0)}
-                  >
-                    <summary
-                      className={cn(
-                        'flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-ui transition-colors duration-150 hover:bg-surface',
-                        isActive ? 'text-cherry-text' : 'text-ink-secondary hover:text-ink',
-                      )}
-                    >
-                      <CaretDown
-                        aria-hidden="true"
-                        className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => selectWorkspace(workspace.id)}
-                        className="min-w-0 flex-1 truncate text-start"
-                        title={workspace.repo_url}
-                      >
-                        {workspace.name}
-                      </button>
-                      {workspace.has_plan_md ? (
-                        <Badge variant="outline" className="font-mono text-code">
-                          plan
-                        </Badge>
-                      ) : null}
-                    </summary>
-
-                    {sessionsLoading && workspaceSessions.length === 0 ? (
-                      <div className="ms-6 flex flex-col gap-1 py-1" aria-hidden="true">
-                        <Skeleton className="h-3 w-2/3" />
-                        <Skeleton className="h-3 w-1/2" />
-                      </div>
-                    ) : workspaceSessions.length === 0 ? (
-                      <p className="px-6 py-1.5 text-code font-mono text-ink-secondary">
-                        No sessions yet
-                      </p>
-                    ) : (
-                      <ul className="ms-3 flex flex-col gap-0.5 border-s border-line ps-2">
-                        {workspaceSessions.map((session) => {
-                          const isCurrent = session.id === activeSession?.id;
-
-                          return (
-                            <li key={session.id}>
-                              <button
-                                type="button"
-                                aria-current={isCurrent ? 'true' : undefined}
-                                onClick={() => {
-                                  selectWorkspace(session.workspace_id);
-                                  selectSession(session.id);
-                                }}
-                                className={cn(
-                                  'flex w-full flex-col rounded-md px-1.5 py-1 text-start transition-colors duration-150',
-                                  isCurrent
-                                    ? 'bg-cherry-surface text-cherry-text'
-                                    : 'text-ink-secondary hover:bg-surface hover:text-ink',
-                                )}
-                                title={session.title}
-                              >
-                                <span dir="auto" className="truncate text-ui">
-                                  {session.title}
-                                </span>
-                                <span
-                                  dir="ltr"
-                                  className="truncate font-mono text-code text-ink-secondary"
-                                >
-                                  {formatRelativeTime(session.last_activity_at)}
-                                </span>
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </details>
-                </li>
-              );
-            })}
-          </ul>
+      <aside
+        aria-label="Projects and sessions"
+        role={mobileSidebarOpen ? 'dialog' : undefined}
+        aria-modal={mobileSidebarOpen ? true : undefined}
+        data-mobile-open={mobileSidebarOpen ? 'true' : 'false'}
+        className={cn(
+          'flex w-[240px] shrink-0 flex-col border-e border-line bg-sidebar',
+          'max-lg:fixed max-lg:inset-y-0 max-lg:start-0 max-lg:z-40 max-lg:w-[280px] max-lg:max-w-[85vw] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:ps-[env(safe-area-inset-left)]',
+          'max-lg:shadow-drawer max-lg:transition-transform max-lg:duration-150',
+          mobileSidebarOpen
+            ? 'max-lg:visible max-lg:translate-x-0'
+            : 'max-lg:invisible max-lg:-translate-x-full rtl:max-lg:translate-x-full',
+          sidebarCollapsed ? 'lg:hidden' : '',
         )}
-      </div>
-
-      <div className="flex items-center justify-between gap-1 border-t border-line px-2 py-1.5">
-        <span
-          dir="ltr"
-          className="truncate font-mono text-code text-ink-secondary"
-          title={mountPath}
+      >
+        {/* E3-R1: the drawer covers the top bar, so it carries its own close
+            control and never traps the operator inside it. */}
+        <button
+          type="button"
+          aria-label="Close sidebar"
+          onClick={closeMobileSidebar}
+          className="max-lg:sticky max-lg:top-0 max-lg:z-10 self-end rounded p-2 text-ink-secondary hover:bg-surface hover:text-ink lg:hidden"
         >
-          {mountPath}
-        </span>
+          <X aria-hidden="true" className="h-4 w-4" />
+        </button>
+        <div className="flex flex-col gap-1 p-2">
+          <button
+            type="button"
+            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
+          >
+            <House aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>Home</span>
+          </button>
 
-        <div className="flex shrink-0 items-center gap-1">
-          <span className="flex items-center gap-1.5 font-mono text-code text-ink-secondary">
-            <span
+          <div className="relative">
+            <MagnifyingGlass
               aria-hidden="true"
-              className={cn(
-                'h-1.5 w-1.5 rounded-full',
-                healthy ? 'bg-emerald-text' : 'bg-crimson-text',
-              )}
+              className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
             />
-            {healthy ? 'Docker OK' : 'Docker DOWN'}
-          </span>
+            <Input
+              ref={searchRef}
+              type="search"
+              value={sessionQuery}
+              onChange={(event) => setSessionQuery(event.target.value)}
+              placeholder="Search sessions…"
+              aria-label="Search sessions"
+              className="ps-7"
+            />
+          </div>
 
           <button
             type="button"
-            onClick={onSignOut}
-            aria-label="Sign out"
-            title="Sign out"
-            className="rounded p-1 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
+            className="flex items-center justify-between rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
           >
-            <SignOut aria-hidden="true" className="h-3.5 w-3.5" />
+            <span className="flex items-center gap-2">
+              <FileCode aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Automations</span>
+            </span>
+            <span dir="ltr" className="font-mono text-code text-ink-secondary">
+              /next
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleNewSession()}
+            disabled={!canCreateSession || creating}
+            className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-ink-secondary bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+          >
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>{creating ? 'Creating…' : 'New session'}</span>
           </button>
         </div>
-      </div>
-    </aside>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <p className="label-micro px-1 py-2">VPS Projects</p>
+
+          {sessionsLoading && workspaces.length === 0 ? (
+            <div className="flex flex-col gap-1.5 px-1" aria-hidden="true">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-4 w-2/3" />
+            </div>
+          ) : visibleWorkspaces.length === 0 ? (
+            <p className="px-1 py-3 text-ui text-ink-secondary">
+              {workspaces.length === 0
+                ? 'No repositories cloned yet.'
+                : 'No sessions match that search.'}
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-0.5">
+              {visibleWorkspaces.map((workspace) => {
+                const isActive = workspace.id === activeWorkspace?.id;
+                const workspaceSessions = sessionsByWorkspace.get(workspace.id) ?? [];
+
+                return (
+                  <li key={workspace.id}>
+                    <details
+                      className="group"
+                      open={isActive || (needle.length > 0 && workspaceSessions.length > 0)}
+                    >
+                      <summary
+                        className={cn(
+                          'flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-ui transition-colors duration-150 hover:bg-surface',
+                          isActive ? 'text-cherry-text' : 'text-ink-secondary hover:text-ink',
+                        )}
+                      >
+                        <CaretDown
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => closeDrawerAnd(() => selectWorkspace(workspace.id))}
+                          className="min-w-0 flex-1 truncate text-start"
+                          title={workspace.repo_url}
+                        >
+                          {workspace.name}
+                        </button>
+                        {workspace.has_plan_md ? (
+                          <Badge variant="outline" className="font-mono text-code">
+                            plan
+                          </Badge>
+                        ) : null}
+                      </summary>
+
+                      {sessionsLoading && workspaceSessions.length === 0 ? (
+                        <div className="ms-6 flex flex-col gap-1 py-1" aria-hidden="true">
+                          <Skeleton className="h-3 w-2/3" />
+                          <Skeleton className="h-3 w-1/2" />
+                        </div>
+                      ) : workspaceSessions.length === 0 ? (
+                        <p className="px-6 py-1.5 text-code font-mono text-ink-secondary">
+                          No sessions yet
+                        </p>
+                      ) : (
+                        <ul className="ms-3 flex flex-col gap-0.5 border-s border-line ps-2">
+                          {workspaceSessions.map((session) => {
+                            const isCurrent = session.id === activeSession?.id;
+
+                            return (
+                              <li key={session.id}>
+                                <button
+                                  type="button"
+                                  aria-current={isCurrent ? 'true' : undefined}
+                                  onClick={() =>
+                                    closeDrawerAnd(() => {
+                                      selectWorkspace(session.workspace_id);
+                                      selectSession(session.id);
+                                    })
+                                  }
+                                  className={cn(
+                                    'flex w-full flex-col rounded-md px-1.5 py-1 text-start transition-colors duration-150',
+                                    isCurrent
+                                      ? 'bg-cherry-surface text-cherry-text'
+                                      : 'text-ink-secondary hover:bg-surface hover:text-ink',
+                                  )}
+                                  title={session.title}
+                                >
+                                  <span dir="auto" className="truncate text-ui">
+                                    {session.title}
+                                  </span>
+                                  <span
+                                    dir="ltr"
+                                    className="truncate font-mono text-code text-ink-secondary"
+                                  >
+                                    {formatRelativeTime(session.last_activity_at)}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </details>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-1 border-t border-line px-2 py-1.5">
+          <span
+            dir="ltr"
+            className="truncate font-mono text-code text-ink-secondary"
+            title={mountPath}
+          >
+            {mountPath}
+          </span>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="flex items-center gap-1.5 font-mono text-code text-ink-secondary">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  healthy ? 'bg-emerald-text' : 'bg-crimson-text',
+                )}
+              />
+              {healthy ? 'Docker OK' : 'Docker DOWN'}
+            </span>
+
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label="Sign out"
+              title="Sign out"
+              className="rounded p-1 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
+            >
+              <SignOut aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </aside>
+    </>
   );
 }

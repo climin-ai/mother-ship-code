@@ -27,6 +27,8 @@ interface WorkspaceStoreValue {
   loading: boolean;
   error: string | null;
   sidebarCollapsed: boolean;
+  /** E3: the off-canvas sidebar state, used below the `lg` breakpoint. */
+  mobileSidebarOpen: boolean;
   drawer: DrawerKind;
   cloneModalOpen: boolean;
   /** Element that opened the clone modal, so focus can return to it on close. */
@@ -36,6 +38,8 @@ interface WorkspaceStoreValue {
   closeWorkspace: (id: string) => void;
   addWorkspace: (workspace: WorkspaceDto) => void;
   toggleSidebar: () => void;
+  openMobileSidebar: () => void;
+  closeMobileSidebar: () => void;
   setDrawer: (drawer: DrawerKind) => void;
   openCloneModal: (trigger?: HTMLElement | null) => void;
   setCloneModalOpen: (open: boolean) => void;
@@ -57,6 +61,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [cloneModalOpen, setCloneModalOpen] = useState(false);
   const [cloneModalTrigger, setCloneModalTrigger] = useState<HTMLElement | null>(null);
@@ -123,6 +128,13 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
     setSidebarCollapsed((current) => !current);
   }, []);
 
+  /**
+   * E3: below `lg` the sidebar is off-canvas, so the same control opens and
+   * closes a drawer instead of collapsing a column. Desktop keeps the collapse.
+   */
+  const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
+  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+
   const activeWorkspace = useMemo(
     () => workspaces.find((workspace) => workspace.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId],
@@ -137,6 +149,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       loading,
       error,
       sidebarCollapsed,
+      mobileSidebarOpen,
       drawer,
       cloneModalOpen,
       cloneModalTrigger,
@@ -145,6 +158,8 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       closeWorkspace,
       addWorkspace,
       toggleSidebar,
+      openMobileSidebar,
+      closeMobileSidebar,
       setDrawer,
       openCloneModal,
       setCloneModalOpen,
@@ -157,6 +172,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       loading,
       error,
       sidebarCollapsed,
+      mobileSidebarOpen,
       drawer,
       cloneModalOpen,
       cloneModalTrigger,
@@ -165,6 +181,8 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       closeWorkspace,
       addWorkspace,
       toggleSidebar,
+      openMobileSidebar,
+      closeMobileSidebar,
       openCloneModal,
     ],
   );
