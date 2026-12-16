@@ -246,7 +246,7 @@
   * Files: `apps/web/src/components/`, `apps/web/src/pages/`
   * **Verify:** `pnpm -r typecheck` plus browser-based responsive and accessibility acceptance checks at the viewport widths above.
 
-- [ ] **E4 Add appearance controls to Settings**
+- [x] **E4 Add appearance controls to Settings**
   * Priority: High
   * Build: A Settings → Appearance group with Dark, Light and System. Changes apply immediately, survive reload, and are keyboard operable with AA contrast.
   * Files: `apps/web/src/components/settings/`, `apps/web/src/components/layout/LeftSidebar.tsx`

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CaretDown,
   FileCode,
+  GearSix,
   House,
   MagnifyingGlass,
   Plus,
@@ -32,6 +33,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     sidebarCollapsed,
     mobileSidebarOpen,
     closeMobileSidebar,
+    openSettings,
   } = useWorkspaceStore();
 
   const {
@@ -317,6 +319,25 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               })}
             </ul>
           )}
+        </div>
+
+        {/* E4: Settings lives in the sidebar footer, reachable on desktop and in
+            the off-canvas drawer. On a phone the drawer closes so the dialog is
+            not buried behind it. */}
+        <div className="border-t border-line px-2 py-1.5">
+          <button
+            type="button"
+            onClick={(event) => {
+              const trigger = event.currentTarget;
+              closeMobileSidebar();
+              openSettings(trigger);
+            }}
+            aria-label="Settings"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
+          >
+            <GearSix aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>Settings</span>
+          </button>
         </div>
 
         <div className="flex items-center justify-between gap-1 border-t border-line px-2 py-1.5">

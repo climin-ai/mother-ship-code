@@ -49,6 +49,16 @@ export default defineConfig(() => {
     build: {
       outDir: 'dist',
       sourcemap: true,
+      /**
+       * PRE-CSP-FONT: never inline an asset as a `data:` URI.
+       *
+       * Vite inlines anything under 4 kB by default, which turned the tiny
+       * JetBrains Mono subsets into `data:font/woff2;base64,…` inside the CSS.
+       * `font-src 'self'` refuses `data:`, so every page load logged CSP
+       * violations for fonts that were never going to render. Emitting every
+       * font as a same-origin file under `/assets/` keeps the strict CSP intact.
+       */
+      assetsInlineLimit: 0,
       rollupOptions: {
         output: {
           /**

@@ -2162,3 +2162,101 @@ A clean console run reports **7 CSP errors**, all of the form
   `latin-600.css` subsets (both exist in the installed package), or raise
   `assetsInlineLimit` in `vite.config.ts`. Neither needs a new dependency, but
   either touches a file outside this round's scope.
+
+---
+
+## 30. PRE-CSP-FONT and E4 — Settings → Appearance (16 Dec 2026)
+
+### PRE-CSP-FONT
+
+**Root cause:** Vite inlines assets under 4 kB by default. The tiny JetBrains Mono
+subsets became `data:font/woff2;base64,…` inside `dist/assets/vendor-*.css`, and
+`font-src 'self'` refuses `data:` — seven CSP violations per page load, for fonts
+that were never going to render.
+
+**Fix:** `build.assetsInlineLimit: 0` in `apps/web/vite.config.ts`.
+
+**Measured after rebuild:** `grep -c "data:font" dist/assets/*.css` → zero;
+33 `.woff2` files emitted under `/assets/`. In the browser the seven
+`Loading the font 'data:font/…'` entries are **gone** (0 font CSP errors).
+
+### E4 — Settings → Appearance
+
+| Piece | File |
+| :--- | :--- |
+| Dialog | `apps/web/src/components/settings/SettingsDialog.tsx` |
+| Trigger | `apps/web/src/components/layout/LeftSidebar.tsx` (sidebar footer) |
+| Store state | `apps/web/src/store/workspace-store.tsx` (`settingsOpen`, `settingsTrigger`, `openSettings`) |
+| Mount | `apps/web/src/pages/WorkspacePage.tsx` |
+| Tests | `apps/web/src/lib/__tests__/settings-appearance.test.ts` |
+
+**Behaviour**
+
+* `Settings` sits in the sidebar footer, reachable on desktop and inside the
+  off-canvas drawer. On a phone it closes the drawer and opens the dialog with the
+  trigger stored, so focus returns to it on close.
+* The dialog is `max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto`, solid
+  `bg-popover`, `--border` hairline, opaque `--backdrop`, Escape closes.
+* **Appearance** is a `radiogroup` of three `radio` buttons — Dark / Light / System
+  with the descriptions `Default dark workspace`, `Light workspace`, `Follow
+  operating system`. Roving tab stop (`tabIndex` 0 on the selection, −1 on the
+  rest), Arrow keys / Home / End move and select, `aria-checked` mirrors state.
+* Choosing an option calls `setThemePreference(...)` from `theme.ts`; the component
+  re-reads `getThemePreference()` and re-reads again on open, so it never owns a
+  stale copy. Persistence and pre-paint application stay with `theme.ts` and
+  `/theme.js`.
+* Neutral chrome only: no royal accent, no `text-ink-muted` on labels or
+  descriptions, logical properties (`text-start`).
+
+**Browser verification** (production build behind Hono, isolated data, port 3500;
+the operator's `:5173` stack untouched):
+
+| Check | Result |
+| :--- | :--- |
+| Trigger and dialog | `Settings` opens the dialog, title `Settings`, three radios with `aria-checked` and roving `tabIndex` `[0,-1,-1]` |
+| Pointer Dark → Light → System → Dark | storage and document theme update on every click (`light` → `system` → `dark`) |
+| Keyboard ArrowDown from Dark | selection moves to Light, focus follows, storage `light`, theme light |
+| Escape | dialog closes, focus returns to the `Settings` trigger |
+| Reload with `light` | stays light, `color-scheme: light` |
+| `system` + OS dark | dark; OS change to light → light |
+| Mobile 390px | dialog 16–374px inside the viewport, drawer closed first, no page overflow |
+| Font CSP violations | **0** (was 7) |
+
+Screenshots: `/tmp/opencode/e4/settings-dark-desktop.png`,
+`settings-light-desktop.png`, `settings-mobile-dark.png`.
+
+### Tests
+
+`settings-appearance.test.ts` — 11 assertions: the option set is exactly
+Dark/Light/System; the ARIA radio-group pattern and keyboard handlers; immediate
+switch through `setThemePreference` plus re-read; viewport bounding and focus
+return; sidebar reachability; neutral tokens and logical properties;
+`assetsInlineLimit: 0`; and zero `data:font/` in the built CSS when `dist` exists.
+
+### Verification
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm --filter @mothership/web test` | **193 passed** |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm format:check` | clean |
+| `pnpm test` | **317 server + 193 web** |
+| `pnpm --filter @mothership/server test:e2e` | **50 passed** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+| Parser | 47 total, 35 completed, 12 pending, `next_slice` = F0 |
+
+### Remaining limitations
+
+* **One CSP console entry remains**, unrelated to fonts and pre-existing: a
+  `security` entry attributed to `assets/ai-*.js` saying
+  `Note that 'script-src' was not explicitly set, so 'default-src' is used as a
+  fallback`. It is not the `data:font` class of error — those are at zero — but it
+  is not zero either, so the run is reported as "0 font CSP errors, 1 unrelated
+  script-src note" rather than a clean sweep. It needs its own investigation.
+* The 390px Settings screenshot is dark; the light 1440px capture came out at the
+  real window size (1912×941) because the tooling's viewport emulation reset, so it
+  is a desktop capture rather than a 1440px one.
+* Settings exposes only appearance; no other settings exist yet.
+* E4 does not add the deferred presets; strictly Dark, Light and System.

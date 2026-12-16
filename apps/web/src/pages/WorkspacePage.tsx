@@ -15,6 +15,7 @@ import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
 import { ContextDrawer } from '@/components/drawers/ContextDrawer';
 import { VpsFilesDrawer } from '@/components/drawers/VpsFilesDrawer';
+import { SettingsDialog } from '@/components/settings/SettingsDialog';
 
 interface WorkspacePageProps {
   domain: string;
@@ -87,6 +88,7 @@ function WorkspaceShell({ onSignedOut }: { onSignedOut: () => void }) {
       />
 
       <CloneRepoModal />
+      <SettingsDialog />
       <ModelProviderModal />
     </div>
   );

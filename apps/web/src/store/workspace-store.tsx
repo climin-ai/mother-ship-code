@@ -33,6 +33,9 @@ interface WorkspaceStoreValue {
   cloneModalOpen: boolean;
   /** Element that opened the clone modal, so focus can return to it on close. */
   cloneModalTrigger: HTMLElement | null;
+  /** E4: Settings → Appearance. */
+  settingsOpen: boolean;
+  settingsTrigger: HTMLElement | null;
   refresh: () => Promise<void>;
   selectWorkspace: (id: string) => void;
   closeWorkspace: (id: string) => void;
@@ -43,6 +46,8 @@ interface WorkspaceStoreValue {
   setDrawer: (drawer: DrawerKind) => void;
   openCloneModal: (trigger?: HTMLElement | null) => void;
   setCloneModalOpen: (open: boolean) => void;
+  openSettings: (trigger?: HTMLElement | null) => void;
+  setSettingsOpen: (open: boolean) => void;
 }
 
 const WorkspaceStoreContext = createContext<WorkspaceStoreValue | null>(null);
@@ -65,10 +70,17 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [cloneModalOpen, setCloneModalOpen] = useState(false);
   const [cloneModalTrigger, setCloneModalTrigger] = useState<HTMLElement | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTrigger, setSettingsTrigger] = useState<HTMLElement | null>(null);
 
   const openCloneModal = useCallback((trigger?: HTMLElement | null) => {
     setCloneModalTrigger(trigger ?? null);
     setCloneModalOpen(true);
+  }, []);
+
+  const openSettings = useCallback((trigger?: HTMLElement | null) => {
+    setSettingsTrigger(trigger ?? null);
+    setSettingsOpen(true);
   }, []);
 
   const handleFailure = useCallback(
@@ -153,6 +165,8 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       drawer,
       cloneModalOpen,
       cloneModalTrigger,
+      settingsOpen,
+      settingsTrigger,
       refresh,
       selectWorkspace,
       closeWorkspace,
@@ -163,6 +177,8 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       setDrawer,
       openCloneModal,
       setCloneModalOpen,
+      openSettings,
+      setSettingsOpen,
     }),
     [
       workspaces,
@@ -176,6 +192,8 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       drawer,
       cloneModalOpen,
       cloneModalTrigger,
+      settingsOpen,
+      settingsTrigger,
       refresh,
       selectWorkspace,
       closeWorkspace,
@@ -184,6 +202,7 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       openMobileSidebar,
       closeMobileSidebar,
       openCloneModal,
+      openSettings,
     ],
   );
 
