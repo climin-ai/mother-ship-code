@@ -9,8 +9,9 @@ import type { ProviderRow } from '../db/queries.js';
  * 2. An unrelated edit (rename, permission change) keeps the current model.
  * 3. An explicit blank or null `model_id` is rejected by the Zod schema before
  *    reaching here, so it can never silently fall back.
- * 4. Built-in presets must match their static catalog; custom and BYOK
- *    endpoints accept any trimmed, non-empty ID.
+ * 4. Any provider (built-in or custom) accepts any trimmed, non-empty model
+ *    ID, including live-fetched IDs; MODEL_CATALOGS only supplies verified
+ *    defaults and explicit vision opt-ins.
  */
 export interface ResolveModelInput {
   provider: ProviderRow;

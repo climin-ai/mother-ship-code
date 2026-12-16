@@ -5,6 +5,7 @@ import type {
   Paginated,
   PermissionMode,
   ProviderDto,
+  ProviderModelOption,
   SessionDto,
   WorkspaceDto,
 } from '@mothership/shared';
@@ -111,6 +112,12 @@ export interface SystemInfo {
   /** D2.1: false when the deployment has disabled agent shell execution. */
   run_command_enabled: boolean;
   ssd: { used_bytes: number; total_bytes: number };
+}
+
+export interface ProviderModelsResponse {
+  data: ProviderModelOption[];
+  source: 'live' | 'catalog' | 'fallback';
+  warning?: string;
 }
 
 export interface CreateProviderInput {
@@ -277,6 +284,8 @@ export const api = {
 
   providers: {
     list: () => get<Paginated<ProviderDto>>('/providers?limit=100'),
+    models: (id: string) =>
+      get<ProviderModelsResponse>(`/providers/${encodeURIComponent(id)}/models`),
     create: (input: CreateProviderInput) => post<ProviderDto>('/providers', input),
     update: (id: string, input: UpdateProviderInput) =>
       patch<ProviderDto>(`/providers/${encodeURIComponent(id)}`, input),

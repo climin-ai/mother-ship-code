@@ -66,7 +66,7 @@ mother-ship-code/
 │       └── src/
 │           ├── index.ts              # Barrel exports
 │           ├── tools.schema.ts       # Zod schemas for the 6 agent tools
-│           ├── provider.schema.ts    # Static model catalogs for built-in presets, custom provider rules and effort levels
+│           ├── provider.schema.ts    # Verified model defaults, vision opt-ins, pricing/model option schemas and effort levels
 │           ├── workspace.schema.ts   # Workspace, session, PLAN.md slice, and permission enums
 │           ├── attachment.schema.ts  # F0: attachment references, kinds, limits and upload rules
 │           └── errors.schema.ts      # Standardized API error codes and response shapes
@@ -90,7 +90,7 @@ mother-ship-code/
     │       │   ├── system.routes.ts  # Public GET /api/v1/health and admin GET /api/v1/system
     │       │   ├── workspaces.routes.ts # Clone, list, rotate PAT, delete repos, read PLAN.md, create PR, GET /api/v1/workspaces/:id/prs
     │       │   ├── sessions.routes.ts   # CRUD, /compact handoff & JSON export for chat sessions
-    │       │   ├── providers.routes.ts  # Manage encrypted API keys & model presets
+    │       │   ├── providers.routes.ts  # Manage encrypted API keys, presets and GET /:id/models
     │       │   └── chat.routes.ts       # POST /api/v1/chat and POST /api/v1/runs/:id/approvals
     │       ├── agent/
     │       │   ├── orchestrator.ts   # UIMessage validation, convertToModelMessages(), streamText() and telemetry
@@ -106,6 +106,7 @@ mother-ship-code/
     │       └── services/
     │           ├── git.service.ts    # git clone, branch, commit, push, and GitHub PR API call
     │           ├── compact.service.ts # G3: bounded transcript + /compact handoff summary
+    │           ├── provider-models.service.ts # G4: live /models fetch, parse and safe fallback
     │           └── plan.service.ts   # PLAN.md checkbox parser for /next execution
     │
     └── web/                          # React + Vite + Tailwind + shadcn/ui SPA
@@ -123,6 +124,7 @@ mother-ship-code/
             │   ├── welcome-tour.ts   # First-login tour dismissal persistence (localStorage)
             │   ├── composer-menus.ts # G2: @file mention and / slash-command helpers
             │   ├── provider-form.ts  # G2: + Add Provider validation and slug derivation
+            │   ├── model-filters.ts  # G4: All/Free/Paid model filtering and counts
             │   └── utils.ts          # cn() class merger and formatters (tokens, cost, tok/s)
             ├── store/
             │   └── workspace-store.tsx # Lightweight React Context for active tabs, drawers, modals
@@ -152,6 +154,8 @@ mother-ship-code/
                     ├── ModelProviderModal.tsx# Searchable providers/models + Reasoning Effort
                     └── CloneRepoModal.tsx    # GitHub URL + optional encrypted PAT clone modal
 ```
+
+Provider model IDs fetched from `GET /api/v1/providers/:id/models` or configured for any provider (built-in or custom) are accepted as trimmed non-empty strings; `MODEL_CATALOGS` supplies verified defaults and explicit `supportsVision` opt-ins only.
 
 Bundle `@fontsource/inter` and `@fontsource/jetbrains-mono` in `apps/web` through imports in `apps/web/src/main.tsx`. Serve the compiled fonts from the application origin under `default-src 'self'`.
 

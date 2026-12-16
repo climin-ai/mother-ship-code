@@ -53,7 +53,7 @@ describe('key-gated model selection', () => {
     expect(canUseModelSelection(provider({ has_api_key: true }), 'auto')).toBe(true);
   });
 
-  it('keeps a valid model when switching, otherwise starts at the provider default', () => {
+  it('keeps a valid fetched model when switching, otherwise starts at the provider default', () => {
     const fireworks = provider();
     const climin = provider({
       id: 'prov_climin',
@@ -62,9 +62,17 @@ describe('key-gated model selection', () => {
       default_model: 'climin/auto-fast',
     });
 
+    // The catalog now only has verified `auto`; a fetched model is valid only
+    // when present in the live list passed by the modal.
+    expect(defaultDraftModelForProvider(fireworks, 'accounts/fireworks/models/live-model')).toBe(
+      'auto',
+    );
     expect(
-      defaultDraftModelForProvider(fireworks, 'accounts/fireworks/models/kimi-k2-instruct'),
-    ).toBe('accounts/fireworks/models/kimi-k2-instruct');
+      defaultDraftModelForProvider(fireworks, 'accounts/fireworks/models/live-model', [
+        'auto',
+        'accounts/fireworks/models/live-model',
+      ]),
+    ).toBe('accounts/fireworks/models/live-model');
     expect(defaultDraftModelForProvider(climin, 'auto')).toBe('climin/auto-fast');
     expect(defaultDraftModelForProvider(climin, 'climin/auto-smart')).toBe('climin/auto-smart');
     expect(

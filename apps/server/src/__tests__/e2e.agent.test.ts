@@ -223,6 +223,7 @@ let workspaceId = '';
 let providerId = '';
 let mockBaseUrl = '';
 let compactCalls: Array<{ prompt: string; transcript: string; diffSummary: string }> = [];
+let providerModelsCalls: Array<{ url: string; authorization: string | null }> = [];
 /** The cloned fixture repository, used to write PLAN.md for the D1 tests. */
 let workspacePath = '';
 
@@ -383,7 +384,47 @@ beforeAll(async () => {
   const { port } = provider.address() as AddressInfo;
   mockBaseUrl = `http://127.0.0.1:${port}/v1`;
 
+  const openRouterModels = Array.from({ length: 305 }, (_, index) => {
+    if (index === 0) {
+      return {
+        id: 'vendor/free-model:free',
+        name: 'Free Model',
+        context_length: 8192,
+        pricing: { prompt: '0', completion: '0' },
+      };
+    }
+    if (index === 1) {
+      return {
+        id: 'vendor/paid-model',
+        name: 'Paid Model',
+        context_length: 128000,
+        pricing: { prompt: '0.000001', completion: 0.000002 },
+      };
+    }
+    return { id: `vendor/model-${index}`, name: `Model ${index}` };
+  });
+
   app = createApp({
+    providerModelsFetcher: async (url, init) => {
+      const headers = new Headers(init.headers);
+      providerModelsCalls.push({ url, authorization: headers.get('authorization') });
+      if (url.includes('fail.example')) {
+        return new Response('upstream failed', { status: 500 });
+      }
+      if (url.includes('fireworks.example')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'accounts/fireworks/models/live-model', name: 'Live' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url === `${mockBaseUrl}/models`) {
+        return new Response(JSON.stringify({ data: openRouterModels }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    },
     compactSummarizer: async (input) => {
       compactCalls.push({
         prompt: input.prompt,
@@ -2254,5 +2295,180 @@ describe('G3 /compact session handoff', () => {
     expect(compactCalls).toHaveLength(1);
     expect(compactCalls[0]?.prompt).toContain('Please summarize this session');
     expect(compactCalls[0]?.transcript).not.toContain(process.env.DATA_DIR as string);
+  });
+});
+
+describe('G4 provider model discovery', () => {
+  it('requires auth (401) and returns 404 for a missing provider', async () => {
+    const anonymous = await app.request(
+      'http://mothership.test/api/v1/providers/prov_fireworks/models',
+      { headers: { host: 'mothership.test' } },
+    );
+    expect(anonymous.status).toBe(401);
+
+    const missing = await api('/api/v1/providers/does-not-exist/models');
+    expect(missing.status).toBe(404);
+  });
+
+  it('returns catalog models for an unconfigured provider without a network call', async () => {
+    providerModelsCalls = [];
+    const response = await api('/api/v1/providers/prov_custom/models');
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      source: string;
+      data: Array<{ id: string; supports_vision: boolean; pricing_tier: string }>;
+    };
+    expect(body.source).toBe('catalog');
+    expect(body.data.some((model) => model.id === 'gpt-4o')).toBe(true);
+    expect(providerModelsCalls).toHaveLength(0);
+  });
+
+  it('fetches 300+ OpenRouter-style models and accepts a fetched model on sessions and chat', async () => {
+    providerModelsCalls = [];
+    const created = await api('/api/v1/providers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Fetched Models Mock',
+        slug: 'fetched-mock',
+        base_url: mockBaseUrl,
+        api_key: 'fetched-test-key',
+        default_model: 'vendor/free-model:free',
+      }),
+    });
+    expect(created.status).toBe(201);
+    const provider = (await created.json()) as { id: string };
+
+    const modelsResponse = await api(`/api/v1/providers/${provider.id}/models`);
+    expect(modelsResponse.status).toBe(200);
+    const modelsBody = (await modelsResponse.json()) as {
+      source: string;
+      data: Array<{
+        id: string;
+        label: string;
+        context_limit?: number;
+        pricing_tier: string;
+        supports_vision: boolean;
+      }>;
+    };
+    expect(modelsBody.source).toBe('live');
+    expect(modelsBody.data.length).toBeGreaterThanOrEqual(305);
+    expect(modelsBody.data.find((model) => model.id === 'vendor/free-model:free')).toMatchObject({
+      label: 'Free Model',
+      context_limit: 8192,
+      pricing_tier: 'free',
+      supports_vision: false,
+    });
+    expect(modelsBody.data.find((model) => model.id === 'vendor/paid-model')).toMatchObject({
+      pricing_tier: 'paid',
+      context_limit: 128000,
+    });
+    expect(providerModelsCalls.at(-1)?.authorization).toMatch(/^Bearer /);
+
+    const sessionResponse = await api('/api/v1/sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        workspace_id: workspaceId,
+        provider_id: provider.id,
+        model_id: 'vendor/free-model:free',
+      }),
+    });
+    expect(sessionResponse.status).toBe(201);
+    const session = (await sessionResponse.json()) as { id: string; model_id: string };
+    expect(session.model_id).toBe('vendor/free-model:free');
+
+    script = [{ kind: 'text', text: 'Fetched model replied.', prompt: 10, completion: 2 }];
+    callCount = 0;
+    const chat = await api('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        session_id: session.id,
+        workspace_id: workspaceId,
+        provider_id: provider.id,
+        model_id: 'vendor/free-model:free',
+        messages: [
+          {
+            id: randomUUID(),
+            role: 'user',
+            parts: [{ type: 'text', text: 'Use the fetched model' }],
+          },
+        ],
+      }),
+      headers: { 'x-forwarded-for': '10.11.0.1' },
+    });
+    expect(chat.status).toBe(200);
+    await readStream(chat);
+    expect(requestBodies.at(-1)?.model).toBe('vendor/free-model:free');
+  });
+
+  it('merges verified Fireworks auto into a live /models response', async () => {
+    const patched = await api('/api/v1/providers/prov_fireworks', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        base_url: 'https://fireworks.example/v1',
+        api_key: 'fw-test-key',
+        default_model: 'auto',
+      }),
+    });
+    expect(patched.status).toBe(200);
+
+    try {
+      const response = await api('/api/v1/providers/prov_fireworks/models');
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        source: string;
+        data: Array<{ id: string; label: string; supports_vision: boolean }>;
+      };
+      expect(body.source).toBe('live');
+      expect(body.data.find((model) => model.id === 'auto')).toMatchObject({
+        label: 'Nexus Auto',
+        supports_vision: true,
+      });
+      expect(body.data.some((model) => model.id === 'accounts/fireworks/models/live-model')).toBe(
+        true,
+      );
+    } finally {
+      await api('/api/v1/providers/prov_fireworks', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          base_url: 'http://127.0.0.1:1/v1',
+          api_key: null,
+          default_model: 'auto',
+        }),
+      });
+    }
+  });
+
+  it('returns a safe fallback warning on upstream 500', async () => {
+    const created = await api('/api/v1/providers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Failing Models Mock',
+        slug: 'failing-mock',
+        base_url: 'https://fail.example/v1',
+        api_key: 'secret-test-key',
+        default_model: 'fallback-model',
+      }),
+    });
+    expect(created.status).toBe(201);
+    const provider = (await created.json()) as { id: string };
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const response = await api(`/api/v1/providers/${provider.id}/models`);
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        source: string;
+        warning: string;
+        data: Array<{ id: string }>;
+      };
+      expect(body.source).toBe('fallback');
+      expect(body.warning).toBe(
+        'Could not load live models from provider; showing saved defaults.',
+      );
+      expect(body.data.some((model) => model.id === 'fallback-model')).toBe(true);
+      const logged = log.mock.calls.flat().map(String).join(' ');
+      expect(logged).not.toContain('secret-test-key');
+    } finally {
+      log.mockRestore();
+    }
   });
 });

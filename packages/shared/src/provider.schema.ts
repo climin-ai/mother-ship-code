@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 /**
- * Static preset catalogs for the built-in providers. These are snapshots used to
- * validate model IDs for presets only — custom / BYOK endpoints accept any
- * trimmed, non-empty model ID (docs/API.md §3.4, docs/DATABASE.md §2.1).
+ * Verified preset defaults and explicit vision opt-ins for built-in providers.
+ * Live model IDs fetched from any provider (built-in or custom) are accepted as
+ * trimmed non-empty strings; the catalog is not an allowlist
+ * (docs/API.md §3.4, docs/DATABASE.md §2.1).
  */
 export interface ModelCatalogEntry {
   id: string;
@@ -35,26 +36,6 @@ export const MODEL_CATALOGS: Record<ProviderSlug, ModelCatalogEntry[]> = {
       label: 'Nexus Auto',
       supportsVision: true,
     },
-    {
-      id: 'accounts/fireworks/models/deepseek-v3p1',
-      label: 'DeepSeek V3.1',
-      contextLimit: 163_840,
-    },
-    {
-      id: 'accounts/fireworks/models/kimi-k2-instruct',
-      label: 'Kimi K2 Instruct',
-      contextLimit: 131_072,
-    },
-    {
-      id: 'accounts/fireworks/models/qwen3-coder-480b-a35b-instruct',
-      label: 'Qwen3 Coder 480B A35B',
-      contextLimit: 262_144,
-    },
-    {
-      id: 'accounts/fireworks/models/llama-v3p3-70b-instruct',
-      label: 'Llama 3.3 70B Instruct',
-      contextLimit: 131_072,
-    },
   ],
   climin: [
     { id: 'climin/auto-fast', label: 'Climin Auto Fast', contextLimit: 131_072 },
@@ -79,16 +60,30 @@ export const REASONING_EFFORT_LABELS: Record<ReasoningEffort, string> = {
 };
 
 /**
- * Whether a model ID is allowed for a provider. Presets must match their static
- * catalog; custom and unknown slugs accept any trimmed, non-empty ID.
+ * Any provider (built-in or custom) accepts a trimmed non-empty model ID,
+ * including live-fetched IDs. The catalog is verified defaults, not an allowlist.
  */
-export function isModelAllowedForProvider(slug: string, modelId: string): boolean {
-  const trimmed = modelId.trim();
-  if (trimmed.length === 0) return false;
-  const catalog = MODEL_CATALOGS[slug as ProviderSlug];
-  if (!catalog || catalog.length === 0) return true;
-  return catalog.some((entry) => entry.id === trimmed);
+export function isModelAllowedForProvider(_slug: string, modelId: string): boolean {
+  return modelId.trim().length > 0;
 }
+
+/** G4: pricing tier reported by a provider's live `/models` endpoint. */
+export const PROVIDER_MODEL_PRICING_TIERS = ['free', 'paid', 'unknown'] as const;
+export const providerModelPricingTierSchema = z.enum(PROVIDER_MODEL_PRICING_TIERS);
+export type ProviderModelPricingTier = z.infer<typeof providerModelPricingTierSchema>;
+
+/** G4: normalized model option returned by `GET /api/v1/providers/:id/models`. */
+export const providerModelOptionSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().min(1),
+    context_limit: z.number().int().positive().optional(),
+    pricing_tier: providerModelPricingTierSchema,
+    supports_vision: z.boolean(),
+  })
+  .strict();
+
+export type ProviderModelOption = z.infer<typeof providerModelOptionSchema>;
 
 /** Context capacity for a provider/model pair, when the catalog knows it. */
 export function getContextLimit(slug: string, modelId: string): number | undefined {

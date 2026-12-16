@@ -332,6 +332,12 @@
   * Files: `apps/server/src/routes/sessions.routes.ts`, `apps/web/src/components/composer/FloatingComposer.tsx`
   * **Verify:** `pnpm test`
 
+- [x] **G4 Remove unverified static models, fetch live provider /models, and add All/Free/Paid filters**
+  * Priority: Critical
+  * Build: Keep only verified `fireworks/auto` in the static catalog, accept fetched model IDs for any provider, add `GET /api/v1/providers/:id/models` with bounded live fetch and safe fallback, and update the provider modal with live model lists, Refresh, and All/Free/Paid filters.
+  * Files: `packages/shared/src/provider.schema.ts`, `apps/server/src/services/provider-models.service.ts`, `apps/server/src/routes/providers.routes.ts`, `apps/web/src/lib/model-filters.ts`, `apps/web/src/components/modals/ModelProviderModal.tsx`, `docs/API.md`, `ARCHITECTURE.md`, `DESIGN.md`, `VERIFICATION.md`
+  * **Verify:** `pnpm test`
+
 ## Phase R: Release verification and submission
 
 - [x] **R1 Complete release regression testing**

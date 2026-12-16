@@ -26,10 +26,8 @@ describe('F4 isVisionSupported', () => {
   });
 
   it('returns false for every other catalog model, unknown model/slug and custom endpoint', () => {
-    expect(isVisionSupported('fireworks', 'accounts/fireworks/models/deepseek-v3p1')).toBe(false);
-    expect(isVisionSupported('fireworks', 'accounts/fireworks/models/kimi-k2-instruct')).toBe(
-      false,
-    );
+    expect(isVisionSupported('fireworks', 'accounts/fireworks/models/live-fetched')).toBe(false);
+    expect(isVisionSupported('fireworks', 'auto-other')).toBe(false);
     expect(isVisionSupported('fireworks', 'does-not-exist')).toBe(false);
     expect(isVisionSupported('climin', 'climin/auto-fast')).toBe(false);
     expect(isVisionSupported('custom', 'any-model')).toBe(false);

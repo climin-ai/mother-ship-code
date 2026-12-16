@@ -10,6 +10,10 @@ import {
 import { encryptSecret } from '../auth/crypto.js';
 import { requireAdmin } from '../auth/middleware.js';
 import {
+  getProviderModels,
+  type ProviderModelsFetcher,
+} from '../services/provider-models.service.js';
+import {
   clearDefaultProviders,
   countProviders,
   findProviderByNameIncludingDeleted,
@@ -40,7 +44,12 @@ function validationDetails(error: {
   };
 }
 
-export function createProviderRoutes(): Hono {
+export interface ProviderRouteOptions {
+  /** G4: injectable fetcher for deterministic /models tests. */
+  providerModelsFetcher?: ProviderModelsFetcher;
+}
+
+export function createProviderRoutes(options: ProviderRouteOptions = {}): Hono {
   const providers = new Hono();
 
   providers.use('*', requireAdmin);
@@ -60,6 +69,20 @@ export function createProviderRoutes(): Hono {
       data: rows.map(toProviderDto),
       pagination: { total, limit, offset, has_more: offset + rows.length < total },
     });
+  });
+
+  providers.get('/:id/models', async (c) => {
+    const id = c.req.param('id');
+    const provider = findProviderById(id);
+
+    if (!provider) {
+      throw new ApiError('NOT_FOUND', 'Provider not found');
+    }
+
+    const result = await getProviderModels(provider, {
+      ...(options.providerModelsFetcher ? { fetcher: options.providerModelsFetcher } : {}),
+    });
+    return c.json(result);
   });
 
   providers.post('/', async (c) => {

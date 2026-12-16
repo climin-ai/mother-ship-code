@@ -28,6 +28,9 @@ export function redactForLog(value: unknown): string {
     .replace(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, 'data:image/…[redacted]')
     // Long base64-ish runs (a raw image or file body that slipped into a message).
     .replace(/[A-Za-z0-9+/]{200,}={0,2}/g, '[redacted]')
+    // Credentials/tokens that an upstream error might echo.
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+    .replace(/\b(?:fw_|sk-|ghp_|github_pat_)[A-Za-z0-9_-]+/gi, '[redacted]')
     // Absolute server paths.
     .replaceAll(config.dataDir, '[data]')
     .replaceAll(config.workspacesDir, '[workspaces]');

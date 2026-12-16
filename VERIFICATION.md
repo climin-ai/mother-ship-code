@@ -3717,3 +3717,105 @@ All G2/G3 changes remain unstaged and uncommitted for review.
 
 PLAN.md: G1, G2, G3 complete; R3 remains unchecked. Part 2 changes are unstaged
 and uncommitted for review.
+
+---
+
+## 47. G4 — live provider `/models` discovery, verified catalog and pricing filters (16 Dec 2026)
+
+### Spec & catalog
+
+* `docs/API.md` §3.2 documents `GET /api/v1/providers/:id/models`
+  (admin auth, `200 { data, source, warning? }`, bounded fetch rules and
+  fallback behavior); `docs/API.md` §3.4 and `ARCHITECTURE.md` §2 now state
+  that any trimmed non-empty model ID is accepted for any provider while
+  `MODEL_CATALOGS` supplies verified defaults and explicit `supportsVision`
+  opt-ins.
+* `packages/shared/src/provider.schema.ts` removed the four unverified
+  `accounts/fireworks/models/*` entries; `MODEL_CATALOGS.fireworks` now contains
+  only `{ id: 'auto', label: 'Nexus Auto', supportsVision: true }`.
+  `isModelAllowedForProvider` accepts any trimmed non-empty ID; exported
+  `ProviderModelPricingTier`/`providerModelPricingTierSchema` and
+  `ProviderModelOption`/`providerModelOptionSchema`. Vision remains strict:
+  only catalog entries with `supportsVision: true` (`fireworks/auto`).
+* `DESIGN.md` §6.3 documents the `All`/`Free`/`Paid` filter controls, `Refresh`
+  action, pricing/Vision badges and unconfigured-provider collapse.
+
+### Server
+
+* Added `provider-models.service.ts` with `fallbackModels`, `mergeProviderModels`
+  and `getProviderModels`:
+  * No API key → `source: 'catalog'` with no outbound request.
+  * With a key → validates `http(s)` base URL, sends `GET ${base}/models` with
+    `Authorization: Bearer`, `Accept: application/json`, `10_000 ms` AbortSignal
+    timeout and `redirect: 'error'`; reads the body incrementally capped at
+    `2 * 1024 * 1024` bytes and cancels on overflow.
+  * Parses OpenAI `{ data }` and top-level arrays; dedupes IDs; derives label,
+    positive integer `context_limit`, `pricing_tier` (`free`/`paid`/`unknown`
+    from numeric/numeric-string prompt+completion, `:free` suffix fallback) and
+    `supports_vision`; merges verified catalog entries and configured
+    `default_model`.
+  * Timeout, non-200, redirect, oversized payload and invalid JSON log sanitized
+    errors via `redactForLog` and return `200 { data: fallbackModels, source:
+    'fallback', warning: 'Could not load live models from provider; showing
+    saved defaults.' }`.
+* `GET /api/v1/providers/:id/models` added to `providers.routes.ts` with optional
+  injectable fetcher through `createProviderRoutes`/`createApp`; `redactForLog`
+  also redacts Bearer tokens and common API key prefixes.
+
+### Frontend
+
+* Added `api.providers.models(id)` and `ProviderModelsResponse` in `api.ts`.
+* Added pure `model-filters.ts` (`filterModels`, `countModelsByPricing`,
+  `emptyModelsMessage`, `fallbackModelOptions`).
+* `ModelProviderModal`:
+  * Unconfigured providers render only the clickable header + `Add an API key
+    below to load models` (no placeholder models).
+  * Fetches live models on modal open for configured providers, immediately
+    after saving a key and after `+ Add Provider`, caches per provider, ignores
+    stale responses, shows warnings via `role="status"`, and adds a `Refresh`
+    button with spinner.
+  * Adds `All (N)` / `Free (N)` / `Paid (N)` segmented buttons under search,
+    combined query + pricing filtering, helpful empty-filter messages, `Free` /
+    `Paid` badges, `Vision` badge, and context capacity from fetched
+    `context_limit`.
+  * Keeps solid tokens, 2px focus ring, logical CSS and `max-h-[90dvh]`.
+
+### Tests
+
+* Server: new `provider-models.service.test.ts` (unconfigured catalog/no network,
+  305+ OpenRouter-style parse with tiers/context/dedupe, Fireworks `auto` merge,
+  500/redirect/invalid JSON/>2 MB/timeout fallbacks with redacted logs, catalog
+  cleanup); updated `vision.test.ts`; E2E `G4 provider model discovery`
+  (unauthenticated `401`, missing `404`, unconfigured catalog without network,
+  300+ live parse, fetched model accepted by `POST /sessions` and `POST /chat`,
+  Fireworks merge, upstream 500 fallback without key leakage).
+* Web: new `model-filters.test.ts`; updated `model-selection.test.ts`;
+  `appearance-contract.test.ts` G4 checks for filters, Refresh, badges,
+  warning and unconfigured collapse.
+
+### Browser verification (isolated production build + mock `/models` server)
+
+| Check | Result |
+| :--- | :--- |
+| Unconfigured providers | 0 model buttons across Fireworks/Climin/Custom; 3 `Add an API key below to load models` notes; filters `All (0)`, `Free (0)`, `Paid (0)` |
+| Fireworks after key save | Live fetch returned only `Nexus Auto \| Vision \| auto`; filters `All (1)`, `Free (0)`, `Paid (0)`; Refresh present |
+| `+ Add Provider` OpenRouter-style | Created `OpenRouter Demo`; fetched `All (306)`, `Free (49)`, `Paid (151)` |
+| Filters + search | `Free` showed 49 models all with Free badge; `Paid` showed 151 all Paid; `All` + search `free-model` narrowed to 1 (`Free Model \| Free \| vendor/free-model:free`) |
+| Persistence | Selected `vendor/free-model:free` via **Use selection**; header before and after reload: `OpenRouter Demo \| free-model:free \| Max` |
+| Themes / overflow | `scrollWidth === innerWidth` at 1440 and 390 in both Dark and Light |
+| Console | Only the known benign Zod v4 CSP probe entry; zero app errors |
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm test` | **297 web passed** (22 files) + **405 server passed** (26 files) |
+| `pnpm --filter @mothership/server test:e2e` | **71 passed** (1 file) |
+| `pnpm -r build` | clean — server `Done in 101ms`, web `✓ built in 4.47s` |
+| `git diff --check` | clean |
+
+PLAN.md: G4 checked; R3 remains unchecked. All G4 changes are unstaged and
+uncommitted for review.

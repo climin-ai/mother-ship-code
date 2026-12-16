@@ -1,14 +1,12 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Check, CircleNotch, Key, MagnifyingGlass } from '@phosphor-icons/react';
+import { ArrowsClockwise, Check, CircleNotch, Key, MagnifyingGlass } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import {
-  MODEL_CATALOGS,
   REASONING_EFFORTS,
   REASONING_EFFORT_LABELS,
-  type ModelCatalogEntry,
   type ProviderDto,
-  type ProviderSlug,
+  type ProviderModelOption,
   type ReasoningEffort,
 } from '@mothership/shared';
 import { ApiClientError, api } from '@/lib/api';
@@ -17,6 +15,13 @@ import {
   defaultDraftModelForProvider,
   PROVIDER_KEY_LOCK_NOTE,
 } from '@/lib/model-selection';
+import {
+  countModelsByPricing,
+  emptyModelsMessage,
+  fallbackModelOptions,
+  filterModels,
+  type PricingFilter,
+} from '@/lib/model-filters';
 import { buildProviderCreateInput } from '@/lib/provider-form';
 import { cn } from '@/lib/utils';
 import { useSessionStore } from '@/store/session-store';
@@ -25,8 +30,8 @@ import { useSessionStore } from '@/store/session-store';
  * Provider & Model selector (DESIGN.md §6.4).
  *
  * `max-w-2xl`, a searchable grouped provider/model list on the left and a fixed
- * `208px` Reasoning Effort column on the right, plus inline API-key management
- * so a preset can be configured without leaving the picker.
+ * `208px` Reasoning Effort column on the right, plus inline API-key management,
+ * live model discovery with Refresh, All/Free/Paid filters and + Add Provider.
  */
 export function ModelProviderModal() {
   const {
@@ -44,6 +49,7 @@ export function ModelProviderModal() {
   } = useSessionStore();
 
   const [query, setQuery] = useState('');
+  const [pricingFilter, setPricingFilter] = useState<PricingFilter>('all');
   const [draftProviderId, setDraftProviderId] = useState<string | null>(null);
   const [draftModelId, setDraftModelId] = useState<string | null>(null);
   const [draftEffort, setDraftEffort] = useState<ReasoningEffort>(reasoningEffort);
@@ -59,10 +65,64 @@ export function ModelProviderModal() {
   const [addIsDefault, setAddIsDefault] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
+  const [providerModels, setProviderModels] = useState<Record<string, ProviderModelOption[]>>({});
+  const [modelMeta, setModelMeta] = useState<Record<string, { source: string; warning?: string }>>(
+    {},
+  );
+  const [loadingModels, setLoadingModels] = useState<Record<string, boolean>>({});
 
   const searchId = useId();
   const keyId = useId();
   const errorId = useId();
+  const loadedModelsRef = useRef<Set<string>>(new Set());
+  const requestSeqRef = useRef<Map<string, number>>(new Map());
+  const providersRef = useRef(providers);
+  providersRef.current = providers;
+
+  const fetchModels = useCallback(async (providerId: string, force = false): Promise<void> => {
+    if (!force && loadedModelsRef.current.has(providerId)) return;
+
+    const sequence = (requestSeqRef.current.get(providerId) ?? 0) + 1;
+    requestSeqRef.current.set(providerId, sequence);
+    setLoadingModels((current) => ({ ...current, [providerId]: true }));
+
+    try {
+      const response = await api.providers.models(providerId);
+      if (requestSeqRef.current.get(providerId) !== sequence) return;
+      loadedModelsRef.current.add(providerId);
+      setProviderModels((current) => ({ ...current, [providerId]: response.data }));
+      setModelMeta((current) => ({
+        ...current,
+        [providerId]: {
+          source: response.source,
+          ...(response.warning ? { warning: response.warning } : {}),
+        },
+      }));
+    } catch (caught) {
+      if (requestSeqRef.current.get(providerId) !== sequence) return;
+      const provider = providersRef.current.find((entry) => entry.id === providerId);
+      if (provider) {
+        setProviderModels((current) => ({
+          ...current,
+          [providerId]: fallbackModelOptions(provider),
+        }));
+      }
+      setModelMeta((current) => ({
+        ...current,
+        [providerId]: {
+          source: 'fallback',
+          warning:
+            caught instanceof ApiClientError
+              ? caught.message
+              : 'Could not load live models from provider; showing saved defaults.',
+        },
+      }));
+    } finally {
+      if (requestSeqRef.current.get(providerId) === sequence) {
+        setLoadingModels((current) => ({ ...current, [providerId]: false }));
+      }
+    }
+  }, []);
 
   // Re-seed the draft every time the modal opens.
   useEffect(() => {
@@ -71,6 +131,7 @@ export function ModelProviderModal() {
     setDraftModelId(selectedModelId);
     setDraftEffort(reasoningEffort);
     setQuery('');
+    setPricingFilter('all');
     setApiKey('');
     setError(null);
     setSavingKey(false);
@@ -85,38 +146,75 @@ export function ModelProviderModal() {
     setAddingProvider(false);
   }, [providerModalOpen, selectedProvider, selectedModelId, reasoningEffort]);
 
+  // G4: fetch live models for configured providers on modal open.
+  useEffect(() => {
+    if (!providerModalOpen) return;
+
+    loadedModelsRef.current.clear();
+    requestSeqRef.current.clear();
+    setProviderModels({});
+    setModelMeta({});
+    setLoadingModels({});
+
+    const initial: Record<string, ProviderModelOption[]> = {};
+    for (const provider of providersRef.current) {
+      if (!provider.has_api_key) continue;
+      initial[provider.id] = fallbackModelOptions(provider);
+    }
+    setProviderModels(initial);
+
+    for (const provider of providersRef.current) {
+      if (provider.has_api_key) void fetchModels(provider.id, true);
+    }
+  }, [providerModalOpen, fetchModels]);
+
   const draftProvider = useMemo(
     () => providers.find((provider) => provider.id === draftProviderId) ?? null,
     [providers, draftProviderId],
   );
+
+  const modelsForProvider = (provider: ProviderDto): ProviderModelOption[] => {
+    if (!provider.has_api_key) return [];
+    return providerModels[provider.id] ?? fallbackModelOptions(provider);
+  };
 
   const grouped = useMemo(() => {
     const needle = query.trim().toLowerCase();
 
     return providers
       .map((provider) => {
-        const catalog: ModelCatalogEntry[] =
-          MODEL_CATALOGS[provider.slug as ProviderSlug]?.length > 0
-            ? MODEL_CATALOGS[provider.slug as ProviderSlug]
-            : [{ id: provider.default_model, label: provider.default_model }];
-
-        const models = needle
-          ? catalog.filter(
-              (model) =>
-                model.label.toLowerCase().includes(needle) ||
-                model.id.toLowerCase().includes(needle),
-            )
-          : catalog;
-
-        return { provider, models };
+        const allModels = provider.has_api_key
+          ? (providerModels[provider.id] ?? fallbackModelOptions(provider))
+          : [];
+        const models = filterModels(allModels, { query, pricingFilter });
+        const providerNameMatch =
+          needle.length === 0 || provider.name.toLowerCase().includes(needle);
+        const visible = provider.has_api_key
+          ? models.length > 0 || (needle.length > 0 && providerNameMatch)
+          : providerNameMatch;
+        return { provider, models, visible };
       })
-      .filter((group) => {
-        if (!needle) return true;
-        return group.provider.name.toLowerCase().includes(needle) || group.models.length > 0;
-      });
-  }, [providers, query]);
+      .filter((group) => group.visible);
+  }, [providers, providerModels, query, pricingFilter]);
 
-  const hasResults = grouped.some((group) => group.models.length > 0);
+  const queryFilteredModels = useMemo(
+    () =>
+      providers
+        .filter((provider) => provider.has_api_key)
+        .flatMap((provider) =>
+          filterModels(providerModels[provider.id] ?? fallbackModelOptions(provider), {
+            query,
+            pricingFilter: 'all',
+          }),
+        ),
+    [providers, providerModels, query],
+  );
+  const counts = useMemo(() => countModelsByPricing(queryFilteredModels), [queryFilteredModels]);
+  const filteredModelCount = grouped.reduce((total, group) => total + group.models.length, 0);
+  const showEmpty =
+    (pricingFilter !== 'all' || query.trim().length > 0) && filteredModelCount === 0;
+  const emptyText =
+    providers.length === 0 ? 'No providers configured.' : emptyModelsMessage(pricingFilter, query);
 
   function resetAddForm(): void {
     setAddName('');
@@ -155,6 +253,12 @@ export function ModelProviderModal() {
       setDraftProviderId(created.id);
       setDraftModelId(created.default_model);
       selectModel(created.id, created.default_model);
+      setProviderModels((current) => ({
+        ...current,
+        [created.id]: fallbackModelOptions(created),
+      }));
+      loadedModelsRef.current.delete(created.id);
+      await fetchModels(created.id, true);
     } catch (caught) {
       setAddError(
         caught instanceof ApiClientError
@@ -176,6 +280,12 @@ export function ModelProviderModal() {
       await api.providers.update(draftProvider.id, { api_key: apiKey.trim() });
       setApiKey('');
       await refreshProviders();
+      setProviderModels((current) => ({
+        ...current,
+        [draftProvider.id]: fallbackModelOptions(draftProvider),
+      }));
+      loadedModelsRef.current.delete(draftProvider.id);
+      await fetchModels(draftProvider.id, true);
     } catch (caught) {
       setError(
         caught instanceof ApiClientError
@@ -221,6 +331,8 @@ export function ModelProviderModal() {
     setProviderModalOpen(open);
   }
 
+  const draftModels = draftProvider ? modelsForProvider(draftProvider) : [];
+
   return (
     <Dialog open={providerModalOpen} onOpenChange={handleOpenChange}>
       <DialogContent
@@ -247,8 +359,34 @@ export function ModelProviderModal() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search providers or models…"
-              className="w-full rounded-md border border-input-border bg-background py-2 ps-8 pe-3 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus:border-focusring"
+              className="w-full rounded-md border border-input-border bg-background py-2 ps-8 pe-3 text-ui text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             />
+          </div>
+
+          <div
+            role="group"
+            aria-label="Filter models by pricing"
+            className="mt-2 flex flex-wrap items-center gap-1.5"
+          >
+            {(['all', 'free', 'paid'] as const).map((filter) => {
+              const label = filter === 'all' ? 'All' : filter === 'free' ? 'Free' : 'Paid';
+              return (
+                <button
+                  key={filter}
+                  type="button"
+                  aria-pressed={pricingFilter === filter}
+                  onClick={() => setPricingFilter(filter)}
+                  className={cn(
+                    'rounded-md border px-2 py-1 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    pricingFilter === filter
+                      ? 'border-border bg-elevated text-ink'
+                      : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                  )}
+                >
+                  {label} ({counts[filter]})
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -366,37 +504,65 @@ export function ModelProviderModal() {
             aria-label="Providers and models"
             className="min-h-0 flex-1 overflow-y-auto px-2 py-2"
           >
-            {!hasResults ? (
-              <p className="px-2 py-6 text-center text-ui text-ink-secondary">
-                No providers or models match that search.
-              </p>
-            ) : (
-              grouped.map(({ provider, models }) => (
+            {grouped.map(({ provider, models }) => {
+              const meta = modelMeta[provider.id];
+              return (
                 <section key={provider.id} className="mb-2">
-                  <button
-                    type="button"
-                    aria-pressed={draftProviderId === provider.id}
-                    onClick={() => {
-                      setDraftProviderId(provider.id);
-                      setDraftModelId((current) =>
-                        draftProviderId === provider.id && current
-                          ? current
-                          : defaultDraftModelForProvider(provider, current),
-                      );
-                    }}
-                    className="flex w-full items-center rounded-md px-2 py-1.5 text-start label-micro transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    <span className="min-w-0 truncate">{provider.name}</span>
-                    {provider.is_default ? (
-                      <span className="ms-1.5 rounded border border-cherry bg-cherry-surface px-1 py-0.5 text-cherry-text">
-                        default
-                      </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-pressed={draftProviderId === provider.id}
+                      onClick={() => {
+                        setDraftProviderId(provider.id);
+                        setDraftModelId((current) =>
+                          draftProviderId === provider.id && current
+                            ? current
+                            : defaultDraftModelForProvider(
+                                provider,
+                                current,
+                                modelsForProvider(provider).map((model) => model.id),
+                              ),
+                        );
+                      }}
+                      className="flex min-w-0 flex-1 items-center rounded-md px-2 py-1.5 text-start label-micro transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <span className="min-w-0 truncate">{provider.name}</span>
+                      {provider.is_default ? (
+                        <span className="ms-1.5 rounded border border-cherry bg-cherry-surface px-1 py-0.5 text-cherry-text">
+                          default
+                        </span>
+                      ) : null}
+                    </button>
+
+                    {provider.has_api_key ? (
+                      <button
+                        type="button"
+                        aria-label={`Refresh ${provider.name} models`}
+                        disabled={Boolean(loadingModels[provider.id])}
+                        onClick={() => {
+                          loadedModelsRef.current.delete(provider.id);
+                          void fetchModels(provider.id, true);
+                        }}
+                        className="flex shrink-0 items-center gap-1 rounded-md border border-line bg-card px-1.5 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                      >
+                        <ArrowsClockwise
+                          aria-hidden="true"
+                          className={cn('h-3 w-3', loadingModels[provider.id] && 'animate-spin')}
+                        />
+                        <span>Refresh</span>
+                      </button>
                     ) : null}
-                  </button>
+                  </div>
 
                   {!provider.has_api_key ? (
                     <p className="px-2 pb-1 text-micro text-ink-secondary">
                       {PROVIDER_KEY_LOCK_NOTE}
+                    </p>
+                  ) : null}
+
+                  {meta?.warning ? (
+                    <p role="status" className="px-2 pb-1 text-micro text-amber-text">
+                      {meta.warning}
                     </p>
                   ) : null}
 
@@ -427,9 +593,19 @@ export function ModelProviderModal() {
                         <span className="min-w-0">
                           <span className="flex items-center gap-1.5">
                             <span className="truncate">{model.label}</span>
-                            {model.supportsVision === true ? (
+                            {model.supports_vision === true ? (
                               <span className="shrink-0 rounded border border-line bg-elevated px-1 py-0.5 font-mono text-micro text-ink-secondary">
                                 Vision
+                              </span>
+                            ) : null}
+                            {model.pricing_tier === 'free' ? (
+                              <span className="shrink-0 rounded border border-emerald-border bg-emerald-bg px-1 py-0.5 font-mono text-micro text-emerald-text">
+                                Free
+                              </span>
+                            ) : null}
+                            {model.pricing_tier === 'paid' ? (
+                              <span className="shrink-0 rounded border border-amber-border bg-amber-bg px-1 py-0.5 font-mono text-micro text-amber-text">
+                                Paid
                               </span>
                             ) : null}
                           </span>
@@ -444,8 +620,12 @@ export function ModelProviderModal() {
                     );
                   })}
                 </section>
-              ))
-            )}
+              );
+            })}
+
+            {showEmpty || grouped.length === 0 ? (
+              <p className="px-2 py-6 text-center text-ui text-ink-secondary">{emptyText}</p>
+            ) : null}
           </div>
 
           <div className="w-full border-t border-line px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s">
@@ -478,7 +658,7 @@ export function ModelProviderModal() {
               <div className="mt-4 border-t border-line pt-3">
                 <p className="label-micro">Model Capacity</p>
                 <p className="mt-1 font-mono text-code text-ink">
-                  {formatCapacity(draftProvider, draftModelId)}
+                  {formatCapacity(draftModelId, draftModels)}
                 </p>
               </div>
             ) : null}
@@ -510,13 +690,13 @@ export function ModelProviderModal() {
                 disabled={savingKey}
                 onChange={(event) => setApiKey(event.target.value)}
                 placeholder="Paste a key to store it encrypted"
-                className="min-w-0 flex-1 rounded-md border border-input-border bg-background px-3 py-1.5 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:bg-sidebar"
+                className="min-w-0 flex-1 rounded-md border border-input-border bg-background px-3 py-1.5 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
               />
               <button
                 type="button"
                 onClick={() => void handleSaveKey()}
                 disabled={savingKey || apiKey.trim().length === 0}
-                className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-3 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+                className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-elevated px-3 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
               >
                 {savingKey ? (
                   <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -555,7 +735,7 @@ export function ModelProviderModal() {
               !draftProvider ||
               !canUseModelSelection(draftProvider, draftModelId)
             }
-            className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+            className="flex items-center gap-1.5 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
           >
             {savingSelection ? (
               <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -568,13 +748,10 @@ export function ModelProviderModal() {
   );
 }
 
-/** Context capacity for the draft model, or an explicit unavailable state. */
-function formatCapacity(provider: ProviderDto, modelId: string | null): string {
+/** Context capacity from the live/catalog model option, or unavailable. */
+function formatCapacity(modelId: string | null, models: ProviderModelOption[]): string {
   if (!modelId) return '—';
-
-  const catalog = MODEL_CATALOGS[provider.slug as ProviderSlug] ?? [];
-  const entry = catalog.find((model) => model.id === modelId);
-
-  if (!entry?.contextLimit) return 'unavailable';
-  return `${Math.round(entry.contextLimit / 1000).toLocaleString('en-US')}k tokens`;
+  const model = models.find((entry) => entry.id === modelId);
+  if (!model?.context_limit) return 'unavailable';
+  return `${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k tokens`;
 }

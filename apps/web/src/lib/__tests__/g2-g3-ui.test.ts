@@ -8,7 +8,7 @@ const source = (relative: string) => fs.readFileSync(path.join(srcRoot, relative
 describe('G2 provider modal contracts', () => {
   it('shows a Vision badge only for vision-enabled catalog models', () => {
     const modal = source('components/modals/ModelProviderModal.tsx');
-    expect(modal).toContain('model.supportsVision === true');
+    expect(modal).toContain('model.supports_vision === true');
     expect(modal).toMatch(/>\s*Vision\s*</);
   });
 

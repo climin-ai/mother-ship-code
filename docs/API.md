@@ -151,6 +151,32 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
   ```
 * **Error Responses:** `401 UNAUTHORIZED`, `500 INTERNAL_ERROR`.
 
+#### `GET /api/v1/providers/:id/models`
+* **Purpose:** Discover models for a provider. Returns verified fallback defaults when no key is saved; otherwise requests `${base_url}/models` with the decrypted key and normalizes the live list.
+* **Auth Required:** Yes (`admin`).
+* **Request Headers:** `Cookie: mothership_session=<jwt>`.
+* **Outbound rules:** Only an `http(s)` base URL is requested. The server sends `GET ${base_url}/models` with `Authorization: Bearer <apiKey>`, `Accept: application/json`, a `10_000 ms` `AbortSignal` timeout and `redirect: 'error'` (no redirect hopping). The response body is read incrementally and capped at `2 * 1024 * 1024` bytes; the reader is cancelled if exceeded.
+* **Payload normalization:** Accepts an OpenAI `{ data: [...] }` object or a top-level array. Each entry yields `{ id, label, context_limit?, pricing_tier, supports_vision }`:
+  * `id` is a trimmed non-empty string; duplicate IDs are deduped.
+  * `label` is `name` when non-empty, otherwise `id`.
+  * `context_limit` is a positive integer from `context_length ?? contextLength` when finite `> 0`.
+  * `pricing_tier` is `free` when numeric/numeric-string `pricing.prompt` and `pricing.completion` are both `0`, `paid` when either is `> 0`, else `free` when `id` ends with `:free`, otherwise `unknown`.
+  * `supports_vision` is `true` only for verified catalog opt-ins (`fireworks/auto`); fetched/custom/unknown models stay vision-disabled.
+* **Merging:** Verified catalog entries (`MODEL_CATALOGS`) and `provider.default_model` remain included and deduped even when upstream `/models` omits them.
+* **Success Response (`200 OK`):**
+  ```json
+  {
+    "data": [
+      { "id": "auto", "label": "Nexus Auto", "pricing_tier": "unknown", "supports_vision": true },
+      { "id": "openai/gpt-4o-mini", "label": "GPT-4o mini", "context_limit": 128000, "pricing_tier": "paid", "supports_vision": false },
+      { "id": "meta-llama/llama-3:free", "label": "meta-llama/llama-3:free", "context_limit": 8192, "pricing_tier": "free", "supports_vision": false }
+    ],
+    "source": "live"
+  }
+  ```
+  `source` is `catalog` when no API key is stored (no outbound request), `live` on a successful fetch, or `fallback` with `warning: "Could not load live models from provider; showing saved defaults."` on timeout, non-200, redirect, oversized payload, or invalid JSON. Errors are logged sanitized (no keys or full bodies).
+* **Error Responses:** `401 UNAUTHORIZED`, `404 NOT_FOUND` (missing or soft-deleted provider).
+
 #### `POST /api/v1/providers`
 * **Purpose:** Add a new custom OpenAI-compatible provider with AES-256-GCM encrypted API key.
 * **Auth Required:** Yes (`admin`)
@@ -417,7 +443,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 1. On creation or a model or provider change, resolve the active provider. A missing or deleted provider returns `404 NOT_FOUND`.
 2. When creating a session or changing `provider_id` without an explicit `model_id`, use `provider.default_model`. For a PATCH that leaves the provider unchanged and omits the model, retain the existing model. Unrelated edits such as renaming a session do not require choosing a provider again.
 3. Trim the selected ID and require a non-empty string. An explicit blank, null or non-string value returns `400 VALIDATION_ERROR` and never triggers fallback.
-4. Validate built-in models against the applicable static preset catalog in `packages/shared/src/provider.schema.ts`. Reject incompatible IDs with `400 VALIDATION_ERROR`. Custom and BYOK endpoints accept any trimmed, non-empty ID. SQLite stores only the provider default. Save the resolved provider and model together.
+4. Accept any trimmed, non-empty model ID for any provider (built-in or custom), including IDs discovered from `GET /api/v1/providers/:id/models` or configured in the UI. `MODEL_CATALOGS` in `packages/shared/src/provider.schema.ts` supplies verified defaults and explicit `supportsVision` opt-ins, not an allowlist. SQLite stores only the provider default. Save the resolved provider and model together.
 
 #### `GET /api/v1/sessions`
 * **Purpose:** List active chat sessions, filterable by `workspace_id` and search query `q` (Left Sidebar).

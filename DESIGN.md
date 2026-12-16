@@ -398,7 +398,7 @@ Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 
 ### 6.3 Modals
 * **Welcome & Feature Tour (`max-w-lg`):** five-card first-login tour with Previous/Next, `1 / 5` step indicator, Skip, and Get Started / Clone Your First Repo; reopenable from Settings → Product Tour and WorkspaceDetails.
-* **Provider & Model Selector (`max-w-2xl`):** search bar filtering grouped providers, with a `208px` right column for Reasoning Effort and model capabilities, a subtle `Vision` badge on vision-enabled catalog models, and a collapsible **+ Add Provider** form (name, base URL, default model, optional encrypted API key, default toggle).
+* **Provider & Model Selector (`max-w-2xl`):** search bar filtering grouped providers, with a `208px` right column for Reasoning Effort and model capabilities, an `All` / `Free` / `Paid` segmented filter with counts under search, a **Refresh** action with spinner on configured providers, a subtle `Vision` badge plus `Free`/`Paid` pricing badges on models, and a collapsible **+ Add Provider** form (name, base URL, default model, optional encrypted API key, default toggle). Unconfigured providers collapse to their clickable header and `Add an API key below to load models` note — no placeholder models are shown before a key is saved.
 * **Clone GitHub Repo Modal (`max-w-md`):** repository URL, optional encrypted PAT, `Cancel` and `Clone to /workspaces`.
 
 ---

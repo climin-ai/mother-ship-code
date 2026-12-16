@@ -471,7 +471,7 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
     expect(modal).toContain('defaultDraftModelForProvider');
 
     const selection = source('lib/model-selection.ts');
-    expect(selection).toContain('Add an API key below to enable models');
+    expect(selection).toContain('Add an API key below to load models');
     expect(selection).toContain('default_model: input.modelId');
     expect(selection).toContain('is_default: true');
     expect(selection).toContain('provider_id: input.providerId');
@@ -609,5 +609,37 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
     expect(drawer).toContain('border-ink-secondary bg-elevated');
     expect(drawer).toContain('focus-visible:outline-2');
     expect(drawer).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);
+  });
+});
+
+describe('G4 live model discovery and filter appearance contract', () => {
+  const file = (relative: string) => allFiles.find((entry) => entry.file === relative)?.code ?? '';
+  const source = (relative: string) => fs.readFileSync(path.join(srcRoot, relative), 'utf8');
+
+  it('adds All/Free/Paid filters, Refresh and unconfigured-provider collapse on solid tokens', () => {
+    const modal = file('components/modals/ModelProviderModal.tsx');
+    expect(modal).toContain('role="group"');
+    expect(modal).toContain('aria-label="Filter models by pricing"');
+    expect(modal).toContain('aria-pressed={pricingFilter === filter}');
+    expect(modal).toContain("filter === 'all' ? 'All' : filter === 'free' ? 'Free' : 'Paid'");
+    expect(modal).toContain('counts[filter]');
+    expect(modal).toContain('Refresh');
+    expect(modal).toContain('ArrowsClockwise');
+    expect(modal).toContain('api.providers.models(providerId)');
+    expect(modal).toContain('PROVIDER_KEY_LOCK_NOTE');
+    expect(modal).toContain('meta?.warning');
+    expect(modal).toContain('context_limit');
+    expect(modal).toContain('Free');
+    expect(modal).toContain('Paid');
+    expect(modal).toContain('border-input-border bg-background');
+    expect(modal).toContain(
+      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    );
+    expect(modal).toContain('max-h-[90dvh]');
+    expect(modal).not.toMatch(/backdrop-blur|opacity-|outline-none/);
+
+    expect(source('lib/model-selection.ts')).toContain('Add an API key below to load models');
+    expect(source('lib/model-filters.ts')).toContain("PricingFilter = 'all' | 'free' | 'paid'");
+    expect(source('lib/model-filters.ts')).toContain('countModelsByPricing');
   });
 });

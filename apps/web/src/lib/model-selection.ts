@@ -7,7 +7,7 @@ import {
 } from '@mothership/shared';
 
 /** Shared copy for a provider whose models are locked until a key is stored. */
-export const PROVIDER_KEY_LOCK_NOTE = 'Add an API key below to enable models';
+export const PROVIDER_KEY_LOCK_NOTE = 'Add an API key below to load models';
 
 export interface ModelSelectionApi {
   providers: {
@@ -51,23 +51,28 @@ export function canUseModelSelection(
   return Boolean(provider?.has_api_key && modelId);
 }
 
-/** The models a provider offers in the picker (custom endpoints use their default). */
+/** Verified catalog/default IDs for a provider (live lists are passed separately). */
 export function providerModelIds(provider: Pick<ProviderDto, 'slug' | 'default_model'>): string[] {
-  const catalog = MODEL_CATALOGS[provider.slug as ProviderSlug];
-  return catalog && catalog.length > 0
-    ? catalog.map((entry) => entry.id)
-    : [provider.default_model];
+  const catalog = MODEL_CATALOGS[provider.slug as ProviderSlug] ?? [];
+  const ids = catalog.map((entry) => entry.id);
+  if (provider.default_model && !ids.includes(provider.default_model)) {
+    ids.push(provider.default_model);
+  }
+  return ids;
 }
 
 /**
  * Keep a valid in-provider model when switching providers; otherwise start at
  * the provider's default so the draft never points at another provider's model.
+ * `availableModelIds` lets the modal check the live-fetched list when present.
  */
 export function defaultDraftModelForProvider(
   provider: Pick<ProviderDto, 'slug' | 'default_model'>,
   currentModelId: string | null,
+  availableModelIds?: string[],
 ): string {
-  return currentModelId && providerModelIds(provider).includes(currentModelId)
+  const validIds = availableModelIds ?? providerModelIds(provider);
+  return currentModelId && validIds.includes(currentModelId)
     ? currentModelId
     : provider.default_model;
 }
