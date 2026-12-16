@@ -3277,3 +3277,84 @@ release SHA. Live VPS deployment checks — including live `github.com` cloning
 over HTTPS, real Caddy/Let's Encrypt TLS, and production volume persistence —
 belong to **R2** and were not started. R1 is checked in `PLAN.md`; R1 changes
 are uncommitted for review.
+
+---
+
+## 42. R2 — live VPS deployment & judge demo prep (16 Dec 2026)
+
+**Status: R2 live deployment is PENDING and remains `[ ]` unchecked in
+`PLAN.md`.** The deployment and troubleshooting documentation was authored and
+the AWS/Cloudflare infrastructure is verified live, but `docker compose up -d`
+and the §7 acceptance checklist on the EC2 host are not finished. No live HTTPS
+check, provider configuration, demo repository preload, or live
+`Commit & Open PR` has been performed yet.
+
+### Provisioned infrastructure (verified)
+
+| Component | State |
+| :--- | :--- |
+| AWS EC2 (`us-east-1`) | `i-0752206615c101755` — `m7i-flex.large`, `running`, Ubuntu 24.04 `ami-0a084a1652a5603a3`, IMDSv2 `required`, `30 GiB gp3` encrypted `vol-06324185839e5ff5b` |
+| Security group | `sg-0f34a02d47f7ab19c` — `22` restricted to operator IPv4 `152.59.55.28/32`; `80`/`443` TCP + `443` UDP open |
+| Elastic IP | `98.88.99.125` (`eipalloc-04ac656a332ec3aaa`) |
+| Cloudflare DNS (`zvirox.in`) | `A` record `mothership.zvirox.in` → `98.88.99.125`, `proxied: false`, record ID `f0d334121f0e97caddd9cac6e754a01e` |
+| DNS verification | `getent hosts mothership.zvirox.in` resolves to `98.88.99.125` |
+
+Earlier in the session there was no VPS DNS record or operator provider/PAT
+credential access; the infrastructure above is now provisioned. The remaining
+gate is SSH access to `ubuntu@mothership.zvirox.in` for Docker install, clone,
+and `docker compose build`, followed by the owner filling `.env` secrets and
+running `docker compose up -d` + the acceptance checklist.
+
+### Documentation authored
+
+| File | Purpose |
+| :--- | :--- |
+| `docs/SETUP.md` | Deployment and judge-demo setup guide: VPS prerequisites, production `.env` (never committed), Compose build/start/verification, Fireworks Nexus + Climin AI Gateway setup with spending limits/rotation, two clean demo repositories with `PLAN.md` and scoped short-lived PATs, attachment + D2.1 boundaries, and the exact R2 live acceptance checklist |
+| `docs/DEBUGGING.md` | Production troubleshooting: startup and D2.1 refusal, Caddy/Let's Encrypt + 11 MB `413`, auth/CSRF/cookie issues and rotations, provider/streaming/vision, attachment normalization/`sharp`/`DATA_DIR` and sweeps, git clone / `Commit & Open PR` / D5 recovery states, and CSP notes including the benign caught Zod v4 probe |
+
+No source code, `Dockerfile`, `docker-compose.yml`, `Caddyfile`, package files,
+lockfiles, `.env*`, or `docs/FIX_AND_FEATURES.md` were modified.
+
+### Operator runbook (execute on/with the VPS)
+
+1. Point the DNS `A` record for `mothership.zvirox.in` at the VPS IPv4 (DNS-only
+   if Cloudflare proxying would block ACME), and open TCP `80`/`443` (and UDP
+   `443` if using HTTP/3) in the cloud firewall and host firewall.
+2. On the VPS: `git clone https://github.com/climin-ai/mother-ship-code.git` (or
+   `git pull --ff-only`), then `cd mother-ship-code`.
+3. Create the untracked `.env` (`cp .env.example .env; chmod 600 .env`) with
+   `MOTHERSHIP_DOMAIN=mothership.zvirox.in`, a strong
+   `MOTHERSHIP_ADMIN_PASSWORD`, two separate `openssl rand -hex 32` values for
+   `MOTHERSHIP_ENCRYPTION_KEY` and `MOTHERSHIP_JWT_SECRET`, and
+   `RUN_COMMAND_ENABLED=false`. Never commit or print it.
+4. Run `docker compose build && docker compose up -d`; confirm `app` healthy and
+   only `caddy` publishes `80`/`443` (`docker compose ps`). Verify
+   `https://mothership.zvirox.in/healthz` → `ok`, `/api/v1/health` →
+   `{"status":"ok"}`, valid TLS/HSTS/strict CSP, and authenticated
+   `/api/v1/system` → `"run_command_enabled": false`.
+5. Configure Fireworks Nexus and Climin AI Gateway in the Provider & Model modal
+   (keys encrypted at rest), with provider spending limits and a rotation plan;
+   verify `has_api_key: true` and never log keys.
+6. Preload two clean trusted public demo repos containing a valid `PLAN.md`
+   (`## Phase` + `- [ ] **Title**` + optional `**Verify:**`), using repository-
+   scoped short-lived fine-grained PATs (`Contents: R/W`, `Pull requests: R/W`)
+   only for PR shipping; revoke PATs after the demo.
+7. Run the R2 acceptance checklist in `docs/SETUP.md` §7: incognito sign-in,
+   `/next` on a preloaded repo, streaming speed, HTTPS stability, live diff
+   review, a real `Commit & Open PR` whose pushed commit matches the preview and
+   whose `pull_requests` row is recorded, attachment upload/chat + 11 MB limit,
+   and D2.1 disabled-shell checks (refusal without spawning a process, app data
+   out of reach, file tools/`/next` still work, elevated modes unavailable,
+   residual limitations read).
+8. Record URLs/PR IDs/commit SHAs/screenshots (never secrets/cookies) in
+   `VERIFICATION.md` and check R2 in `PLAN.md` only after every item passes.
+
+### Verification (docs only)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | clean (after formatting) |
+| `git diff --check` | clean |
+| Parser | 47 total, 45 completed, 2 pending, `next_slice` = R2 |
+
+R2 remains unchecked; R3 is not started.
