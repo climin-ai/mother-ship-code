@@ -381,7 +381,7 @@
 
 - [ ] **R3 Record the demo and submit on HackerSquad (was 6.2)**
   * Priority: Critical
-  * Build: Record the 90-second demo on the live VPS — clone, attach a plan and a screenshot (once Phase F lands), `/next`, the supported file tools, diff review, a real pull request and an appearance switch (once Phase E lands) — then submit on the HackerSquad Startup Track. The demo must be truthful: the deployed instance does not execute shell commands, so never imply that it ran tests or arbitrary commands. If a development-only shell run is shown, label the environment.
+  * Build: Record the 90-second demo on the live VPS at commit `c080af0` (Phase G G1–G7 + C2) — Welcome Tour, clone, attach notes + screenshot with live-verified Nexus Auto vision, `/next` with grouped read-only tool batches and isolated C2 runner shell execution, `/compact`, snapshot-bound diff review with **Discard changes** and **Commit & Open PR** + Shipped PR history, `+ Add Provider` / live `/models` with `All / Free / Paid` filters, full-pane Settings & About, and Dark/Light themes — then submit on the HackerSquad Startup Track. The demo must be truthful about the hardened three-service stack: shell commands run only inside the isolated C2 runner sidecar (no `/app/data` or `MOTHERSHIP_*` secrets; sibling-workspace read scope documented in `docs/SECURITY.md`), never claim host-level access, and never show `.env`, API keys, cookies, PATs or `RUNNER_SHARED_SECRET`.
   * Files: `docs/MARKETING.md`
   * **Verify:** `pnpm test`
   * Manual acceptance: video, live URL and submission confirmed before Mon, Dec 21, 2026 at 07:59 UTC (1:29 PM IST).
