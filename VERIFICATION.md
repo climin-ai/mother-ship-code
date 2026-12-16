@@ -3477,3 +3477,63 @@ Screenshots: `/tmp/opencode/r2/desktop-dark-markdown.png`,
 | `git diff --check` | clean |
 
 All changes are unstaged and uncommitted for review; R2 remains unchecked.
+
+---
+
+## 44. R2 — live-VPS acceptance completed (16 Dec 2026)
+
+The deployed instance at `https://mothership.zvirox.in` was verified by the
+operator against commit `5ef3bb1`. No `.env` values, API keys, PATs or cookies
+are recorded here.
+
+### Live HTTPS and access gates
+
+| Check | Observed |
+| :--- | :--- |
+| `GET https://mothership.zvirox.in/healthz` | `200 ok` |
+| `GET https://mothership.zvirox.in/api/v1/health` | `200 {"status":"ok"}` |
+| Transport / app headers | HSTS and strict CSP present |
+| `GET /api/v1/workspaces` unauthenticated | `401` |
+| `GET /api/v1/system` unauthenticated | `401` |
+
+### Auth and appearance
+
+* Incognito sign-in succeeded; session persisted across page reloads.
+* Dark/Light appearance selection persisted across reloads.
+
+### Providers, streaming and Markdown
+
+* Fireworks Nexus API key stored encrypted; `Nexus Auto` (`auto`) persisted
+  across reloads.
+* Live tool streaming observed at up to **1,036 tok/s**; Markdown rendered on the
+  canvas.
+
+### `/next`, live diff and `Commit & Open PR`
+
+* `/next` executed on `screen-studio-pro`: `10.1 Direct PipeWire DMA-BUF
+  Ingestion`, 2 files changed, `+357 -107`.
+* Live diff review followed by a real `Commit & Open PR`:
+  * PR: `https://github.com/zvirox/net-watch-pro/pull/3`
+  * Branch: `feat/mothershiptest`
+  * Commit: `6b9f806`
+  * 7 files changed, `+602 -107` matching the reviewed diff preview
+  * PR closed after verification.
+
+### Attachments
+
+* Uploaded `ATP_thumbnail.png` (`66.3 KB`); persistent feed card showed the
+  authorized preview and `Download`.
+* The vision-disabled fallback response was returned honestly (image skipped
+  with an explanation; no image bytes sent).
+
+### D2.1 enforcement
+
+* Deployed UI showed the `Shell disabled` badge.
+* `"run ls"` was refused as a `run_command` request cleanly without spawning a
+  process; workspace file tools and `/next` continued working.
+* Elevated modes remained unavailable and the operator reviewed the residual
+  limitations in `docs/SECURITY.md` §3.7/§4.2.
+
+### Roadmap
+
+R2 is marked complete in `PLAN.md`; R3 remains pending.

@@ -320,7 +320,7 @@
   * Files: `VERIFICATION.md`
   * **Verify:** `pnpm -r typecheck`
 
-- [ ] **R2 Complete the live VPS deployment and judge demo prep (was 5.2)**
+- [x] **R2 Complete the live VPS deployment and judge demo prep (was 5.2)**
   * Priority: Critical
   * Build: Deploy to the Linux VPS under `https://mothership.zvirox.in` with Caddy Let's Encrypt, configure the Fireworks Nexus and Climin presets, preload two clean public demo repositories with a `PLAN.md`, and write the deployment and troubleshooting docs.
   * Files: VPS `.env` (not committed), `docs/SETUP.md`, `docs/DEBUGGING.md`
