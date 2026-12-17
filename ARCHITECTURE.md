@@ -127,7 +127,7 @@ mother-ship-code/
         │   ├── mothership-logo-dark.png  # G8: Dark-mode brand mark (512×512)
         │   └── csp-eval-guard.js         # G6: same-origin CSP eval guard
         └── src/
-            ├── main.tsx              # React root, local @fontsource/inter and @fontsource/jetbrains-mono imports
+            ├── main.tsx              # React root, local @fontsource/geist and @fontsource/geist-mono imports
             ├── App.tsx               # Auth gate (/login vs /)
             ├── index.css             # CSS custom properties from DESIGN.md (Dark & Light)
             ├── lib/
@@ -185,7 +185,7 @@ mother-ship-code/
 
 Provider model IDs fetched from `GET /api/v1/providers/:id/models` or configured for any provider (built-in or custom) are accepted as trimmed non-empty strings; `MODEL_CATALOGS` supplies verified defaults and explicit `supportsVision` opt-ins only.
 
-Bundle `@fontsource/inter` and `@fontsource/jetbrains-mono` in `apps/web` through imports in `apps/web/src/main.tsx`. Serve the compiled fonts from the application origin under `default-src 'self'`.
+Bundle `@fontsource/geist` and `@fontsource/geist-mono` in `apps/web` through imports in `apps/web/src/main.tsx`. Serve the compiled fonts from the application origin under `default-src 'self'`.
 
 `system.routes.ts` provides public liveness for Docker healthchecks and the sidebar badge. The authenticated system response supplies the VPS hostname and workspace disk usage for the top bar. Neither route queries SQLite.
 

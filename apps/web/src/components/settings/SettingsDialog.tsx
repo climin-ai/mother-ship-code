@@ -966,7 +966,7 @@ export function SettingsDialog({
                         <span>Set as default</span>
                       </label>
                       {connectError ? (
-                        <p role="alert" className="text-[11px] leading-4 text-crimson-text">
+                        <p role="alert" className="text-micro text-crimson-text">
                           {connectError}
                         </p>
                       ) : null}

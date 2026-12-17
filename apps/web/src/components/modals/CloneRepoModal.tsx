@@ -132,13 +132,13 @@ export function CloneRepoModal() {
                 aria-describedby={patHelpId}
                 className="font-mono text-code"
               />
-              <p id={patHelpId} className="text-[11px] leading-4 text-ink-secondary">
+              <p id={patHelpId} className="text-micro text-ink-secondary">
                 Stored AES-256-GCM encrypted on the VPS. Required only for private repositories.
               </p>
             </div>
 
             {error ? (
-              <p id={errorId} role="alert" className="text-[11px] leading-4 text-crimson-text">
+              <p id={errorId} role="alert" className="text-micro text-crimson-text">
                 {error}
               </p>
             ) : null}

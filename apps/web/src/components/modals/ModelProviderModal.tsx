@@ -465,7 +465,7 @@ export function ModelProviderModal() {
               </label>
 
               {addError ? (
-                <p role="alert" className="text-[11px] leading-4 text-crimson-text">
+                <p role="alert" className="text-micro text-crimson-text">
                   {addError}
                 </p>
               ) : null}
@@ -707,18 +707,14 @@ export function ModelProviderModal() {
               </button>
             </div>
 
-            <p className="mt-1.5 text-[11px] leading-4 text-ink-secondary">
+            <p className="mt-1.5 text-micro text-ink-secondary">
               Encrypted with AES-256-GCM before it touches SQLite. Never returned by any endpoint.
             </p>
           </div>
         ) : null}
 
         {error ? (
-          <p
-            id={errorId}
-            role="alert"
-            className="px-4 pb-2 text-[11px] leading-4 text-crimson-text"
-          >
+          <p id={errorId} role="alert" className="px-4 pb-2 text-micro text-crimson-text">
             {error}
           </p>
         ) : null}

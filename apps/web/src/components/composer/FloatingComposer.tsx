@@ -490,13 +490,13 @@ export function FloatingComposer({
         ) : null}
 
         {shellError ? (
-          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-[11px] leading-4 text-crimson-text">
+          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-crimson-text">
             {shellError}
           </p>
         ) : null}
 
         {error ? (
-          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-[11px] leading-4 text-crimson-text">
+          <p role="alert" className="px-3.5 pb-1 pt-0.5 text-micro text-crimson-text">
             {error}
           </p>
         ) : null}

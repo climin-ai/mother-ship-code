@@ -4639,3 +4639,130 @@ SQLite/workspaces and headless Helium on `:4363` with SwiftShader WebGL.
 
 PLAN.md: R3 remains unchecked. All silver-globe changes and existing auto-scroll
 changes are unstaged and uncommitted for review.
+
+---
+
+## 56. `/unslop` polish pass — Login, shared primitives and microcopy (17 Dec 2026)
+
+### Implemented
+* **Primitives:** `Input` radius changed `rounded-3xl -> rounded-md` (matching
+  `Button`, `8px`); `Button` transition narrowed to
+  `transition-[color,background-color,border-color,transform]`; `Badge`
+  transition narrowed to `transition-colors`.
+* **Typography rhythm:** replaced ad-hoc `text-[11px] leading-4` error/helper
+  text with `text-micro` in `LoginPage`, `CloneRepoModal`,
+  `ModelProviderModal`, `FloatingComposer`, `SettingsDialog`,
+  `RemoveWorkspaceDialog`, `DiffViewerCard` and `WorkspaceDetails`;
+  `PermissionSelector` keeps `text-micro leading-4 text-ink-secondary`.
+* **Login unslop:** `GLOBE_CONFIG.markerColor` now Mothership Cherry
+  `[0.91, 0.22, 0.36]`; removed `login-mesh-drift` and `login-float` animations
+  so the `.login-showcase-mesh` backdrop is a still `#111215`/`#2b1219`/
+  `#8e132d` studio; removed gradient/drop-shadow/shimmer `"Code"` styling in
+  favour of `font-semibold`, `text-[#F2F4F7]`, subtle hairline and
+  `animate-fade-in`; replaced the 5 floating pills with a quiet left-aligned
+  mono strip (`Workspace Jail · Nexus Auto Vision · Git Diff & PRs · Isolated
+  Shell · @file & /compact`) above a hairline; removed the duplicate right-side
+  `MothershipMark`, renamed the right heading to `Operator sign in` with mono
+  domain below, and aligned the showcase headline to `text-page-title
+  sm:text-3xl font-semibold`.
+* **Docs/tests:** updated `DESIGN.md` §6.1, `globe.test.tsx`, `g8-ui.test.ts`;
+  kept `WelcomeTourDialog` and `Search settings…` unchanged for existing tests.
+
+### Isolated browser verification
+Fresh production build on `127.0.0.1:4370` with temp SQLite/workspace and
+headless Helium SwiftShader WebGL; all temporary processes/ports stopped.
+
+* **1440×900 Dark & Light Login:** 400×400 globe canvas (`opacity 1`), visible
+  logos count `1` (`/mothership-logo-dark.png` dark / `/mothership-logo.png`
+  light), `Operator sign in` present and no `Welcome to Mothership Code`;
+  `"Code"` computed `font-weight 600`, `color rgb(242, 244, 247)`,
+  `background-image none`, `filter none`, `border-bottom 1px`, `animation:
+  fade-in`; password input and Sign In button both `border-radius: 8px`;
+  showcase backdrop `animationName: none`, no overflow; capability strip uses
+  JetBrains Mono with no overflow; `floatPills: 0`; headline 30px;
+  `scrollWidth = innerWidth = 1440`.
+* **390×844 Dark Login:** globe `280×280`, showcase `358×581` with no overflow,
+  strip wraps cleanly with no horizontal overflow, `scrollWidth = innerWidth =
+  390`, single visible logo.
+* **1440×900 Workspace:** authenticated workspace shell, single visible logo,
+  `scrollWidth = innerWidth = 1440`, no overflow/regressions.
+* **Console/CSP:** 0 runtime console errors, 0 JS exceptions, 0 CSP violations;
+  only expected anonymous `GET /api/v1/auth/me` 401 network log entries.
+* **Screenshots** (`/tmp/opencode/unslop/shots/`): `login-dark-1440.png`,
+  `login-light-1440.png`, `login-dark-390.png`, `workspace-dark-1440.png`.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **359 web passed** (31 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `git diff --check` | clean |
+
+PLAN.md: R3 remains unchecked. All `/unslop` changes are unstaged and
+uncommitted for review.
+
+---
+
+## 57. Typography migration — self-hosted Geist Sans + Geist Mono (17 Dec 2026)
+
+### Implemented
+* Installed approved `@fontsource/geist@5.3.1` and `@fontsource/geist-mono@5.3.1`
+  in `@mothership/web`; removed `@fontsource/inter` and
+  `@fontsource/jetbrains-mono`. Inspected the installed CSS and confirmed the
+  declared families are `'Geist'` and `'Geist Mono'`.
+* `apps/web/src/main.tsx` now imports `@fontsource/geist/{400,500,600}.css` and
+  `@fontsource/geist-mono/{400,600}.css`; `index.css` maps `--font-sans` to
+  `'Geist', ui-sans-serif, system-ui, sans-serif` and `--font-mono` to
+  `'Geist Mono', ui-monospace, SFMono-Regular, monospace`.
+* Updated `DESIGN.md` §3, `ARCHITECTURE.md` §2/§6, and `theme-tokens.test.ts`
+  (exact family regexes + Geist import assertions + absence of old imports).
+  The `/unslop` polish pass above remains intact and recorded in §56.
+
+### Isolated browser verification
+Fresh production build on `127.0.0.1:4380` with temp SQLite/workspace and
+headless Helium SwiftShader WebGL; all temporary processes/ports stopped.
+
+* **Fonts:** after `document.fonts.ready`, computed body family is
+  `Geist, ui-sans-serif, system-ui, sans-serif`; `.font-mono` computed family is
+  `"Geist Mono", ui-monospace, SFMono-Regular, monospace`;
+  `document.fonts.check('400 16px Geist')` and `'400 16px "Geist Mono"'` both
+  `true`; 4 Geist faces loaded. Network captured same-origin
+  `geist-latin-{400,500,600}-normal-*.woff2` and
+  `geist-mono-latin-400-normal-*.woff2`; build also emits the Geist Mono 600
+  `woff2`. `externalRequests: []` (0 external font/network requests), 0 CSP
+  violations, 0 console errors/exceptions (only expected anonymous
+  `GET /api/v1/auth/me` 401 network log entries).
+* **Login (1440×900 Dark & Light, 390×844 Dark):** unslopped showcase verified —
+  single visible logo, `Operator sign in`, no `Welcome to Mothership Code`,
+  input/button radii both `8px`, `400×400` desktop / `280×280` mobile
+  silver-white globe (`opacity 1`) with cherry markers, `"Code"` weight `600`
+  color `rgb(242, 244, 247)` with no gradient/filter, static backdrop
+  (`animationName: none`), mono capability strip without overflow, `floatPills:
+  0`; `scrollWidth = innerWidth` at `1440` and `390`.
+* **Workspace (1440×900 Dark & Light, 390×844 Dark):** authenticated shell,
+  `Geist` / `Geist Mono` computed families, `scrollWidth = innerWidth` at `1440`
+  and `390`, no horizontal overflow.
+* **Screenshots** (`/tmp/opencode/unslop-geist/shots/`):
+  `login-dark-1440.png`, `login-light-1440.png`, `login-dark-390.png`,
+  `workspace-dark-1440.png`, `workspace-light-1440.png`,
+  `workspace-dark-390.png`.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **359 web passed** (31 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `git diff --check` | clean |
+
+PLAN.md: R3 remains unchecked. All `/unslop` and Geist changes are unstaged and
+uncommitted for review.

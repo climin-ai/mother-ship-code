@@ -398,7 +398,7 @@ export function DiffViewerCard() {
               />
             </div>
 
-            {error ? <p className="text-[11px] leading-4 text-crimson-text">{error}</p> : null}
+            {error ? <p className="text-micro text-crimson-text">{error}</p> : null}
 
             {recovery ? (
               <div className="rounded-md border border-amber-border bg-amber-bg px-2.5 py-2 text-ui text-amber-text">
@@ -517,7 +517,7 @@ export function DiffViewerCard() {
           </p>
 
           {discardError ? (
-            <p role="alert" className="text-[11px] leading-4 text-crimson-text">
+            <p role="alert" className="text-micro text-crimson-text">
               {discardError}
             </p>
           ) : null}

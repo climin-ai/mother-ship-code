@@ -8,8 +8,8 @@ const DEVICE_PIXEL_RATIO =
 /**
  * G8 — cobe globe tuned for the Option A Login showcase.
  *
- * Bright silver-white sphere with a soft silver glow and vivid coral-orange
- * markers so it stands out cleanly against the deep cherry showcase mesh.
+ * Bright silver-white sphere with a soft silver glow and Mothership Cherry
+ * markers so it stands out cleanly against the deep cherry showcase backdrop.
  */
 export const GLOBE_CONFIG: COBEOptions = {
   width: 0,
@@ -22,7 +22,7 @@ export const GLOBE_CONFIG: COBEOptions = {
   theta: 0.25,
   devicePixelRatio: DEVICE_PIXEL_RATIO,
   baseColor: [0.96, 0.97, 0.99],
-  markerColor: [0.98, 0.39, 0.16],
+  markerColor: [0.91, 0.22, 0.36],
   glowColor: [0.92, 0.94, 0.98],
   markers: [
     { id: 'tokyo', location: [35.6762, 139.6503], size: 0.06 },

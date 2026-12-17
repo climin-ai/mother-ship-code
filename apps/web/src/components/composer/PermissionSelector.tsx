@@ -82,7 +82,7 @@ export function PermissionSelector({
                 <span className="min-w-0">
                   <span className="block">{PERMISSION_MODE_LABELS[mode]}</span>
                   {!available ? (
-                    <span className="block text-[11px] leading-4 text-ink-secondary">
+                    <span className="block text-micro leading-4 text-ink-secondary">
                       Not provisioned on this deployment
                     </span>
                   ) : null}

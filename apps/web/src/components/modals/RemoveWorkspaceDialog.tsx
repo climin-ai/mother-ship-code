@@ -78,7 +78,7 @@ export function RemoveWorkspaceDialog({
         </label>
 
         {error ? (
-          <p role="alert" className="text-[11px] leading-4 text-crimson-text">
+          <p role="alert" className="text-micro text-crimson-text">
             {error}
           </p>
         ) : null}

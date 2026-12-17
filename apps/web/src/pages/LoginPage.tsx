@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { CircleNotch } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -25,14 +25,14 @@ const SHOWCASE_FEATURES = [
 ];
 
 const CODE_WORDMARK_CLASS =
-  'login-code-wordmark pointer-events-none select-none text-center text-5xl font-bold tracking-tight sm:text-6xl lg:text-7xl';
+  'login-code-wordmark pointer-events-none select-none animate-fade-in text-center text-5xl font-semibold text-[#F2F4F7] sm:text-6xl lg:text-7xl';
 
 /**
  * Single-admin login screen (DESIGN.md §6.1, G8 Option A).
  *
  * A responsive two-column split: the left showcase card is the documented
- * login-only animated obsidian-to-cherry mesh exception; the right column keeps
- * the real single-admin password form only. All six component states are
+ * login-only obsidian-to-cherry studio backdrop; the right column keeps the
+ * real single-admin password form only. All six component states are
  * implemented (default, hover, focus, disabled, loading, error).
  */
 export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
@@ -112,7 +112,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
         </div>
 
         <div className="relative z-10 mt-5 max-w-xl lg:mt-auto">
-          <h1 className="text-[26px] font-semibold leading-tight text-primary-foreground sm:text-4xl lg:text-[44px]">
+          <h1 className="text-page-title font-semibold leading-tight text-primary-foreground sm:text-3xl">
             Ship code from any browser
           </h1>
           <p className="mt-3 max-w-lg text-body text-[#F2F4F7]">
@@ -120,25 +120,16 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
             and one-click GitHub PRs.
           </p>
 
-          <ul className="mt-6 hidden flex-wrap gap-2 sm:flex">
-            {SHOWCASE_FEATURES.map((feature, index) => (
-              <li
-                key={feature}
-                className="login-float rounded-lg border border-[#23262E] bg-[#16181D] px-3 py-2 text-ui text-[#F2F4F7]"
-                style={{ animationDelay: `${index * 280}ms` } as CSSProperties}
-              >
-                {feature}
-              </li>
-            ))}
-          </ul>
+          <p className="mt-5 max-w-xl border-b border-line pb-3 font-mono text-micro text-[#F2F4F7]">
+            {SHOWCASE_FEATURES.join(' · ')}
+          </p>
         </div>
       </section>
 
       <section className="flex items-center justify-center px-0 py-8 lg:px-8 lg:py-0">
         <div className="w-full max-w-[380px]">
-          <div className="flex flex-col items-center text-center">
-            <MothershipMark className="h-10 w-10" />
-            <h2 className="mt-3 text-page-title text-ink">Welcome to Mothership Code</h2>
+          <div className="text-center">
+            <h2 className="text-page-title text-ink">Operator sign in</h2>
             <p className="mt-1 font-mono text-code text-ink-secondary">{displayDomain}</p>
           </div>
 
@@ -174,11 +165,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
               />
 
               {hasError && error ? (
-                <p
-                  id={errorId}
-                  role="alert"
-                  className="mt-1.5 text-[11px] leading-4 text-crimson-text"
-                >
+                <p id={errorId} role="alert" className="mt-1.5 text-micro text-crimson-text">
                   {error}
                 </p>
               ) : null}

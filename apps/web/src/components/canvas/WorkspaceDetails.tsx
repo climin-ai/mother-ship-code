@@ -256,7 +256,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
             ) : null}
 
             {patError ? (
-              <p role="alert" className="mt-1.5 text-[11px] leading-4 text-crimson-text">
+              <p role="alert" className="mt-1.5 text-micro text-crimson-text">
                 {patError}
               </p>
             ) : null}

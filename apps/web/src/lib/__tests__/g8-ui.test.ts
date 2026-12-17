@@ -49,9 +49,21 @@ describe('G8 Option A split-screen login', () => {
       expect(login).toContain(feature);
     }
     expect(login).toContain('login-ruler-ticks');
-    expect(login).toContain('login-float');
     expect(login).toContain('login-code-wordmark');
     expect(login).toContain('>Code<');
+    expect(login).toContain('font-semibold');
+    expect(login).toContain('animate-fade-in');
+    expect(login).toContain('text-[#F2F4F7]');
+    expect(login).toContain('border-b border-line pb-3 font-mono text-micro text-[#F2F4F7]');
+    expect(login).toContain("SHOWCASE_FEATURES.join(' · ')");
+    expect(login).toContain('Operator sign in');
+    expect(login).toContain('text-page-title');
+    expect(login).toContain('sm:text-3xl');
+    expect(login).not.toContain('text-[26px]');
+    expect(login).not.toContain('lg:text-[44px]');
+    expect(login).not.toContain('Welcome to Mothership Code');
+    expect(login).not.toContain('login-float');
+    expect(login.match(/<MothershipMark/g)?.length).toBe(1);
     expect(login).toContain('h-[280px] w-[280px] max-w-full sm:h-[360px] sm:w-[360px]');
     expect(login).toContain('lg:h-[400px] lg:w-[400px]');
     expect(login).toContain("import { Globe } from '@/components/ui/globe'");
@@ -61,7 +73,7 @@ describe('G8 Option A split-screen login', () => {
 
   it('keeps the real single-admin password form with no fake OAuth and no text-white', () => {
     const login = source('pages/LoginPage.tsx');
-    expect(login).toContain('Welcome to Mothership Code');
+    expect(login).toContain('Operator sign in');
     expect(login).toContain('Admin Password');
     expect(login).toContain('Enter the admin password to continue.');
     expect(login).toContain('Incorrect password. Try again.');
@@ -79,24 +91,40 @@ describe('G8 Option A split-screen login', () => {
     expect(login).not.toMatch(/backdrop-blur|outline-none|color-mix\(/);
   });
 
-  it('defines the login-only mesh and activity animations with reduced-motion guards', () => {
+  it('keeps the login backdrop static and wordmark quiet with reduced-motion guards', () => {
     const css = fs.readFileSync(path.join(srcRoot, 'index.css'), 'utf8');
     expect(css).toContain('.login-showcase-mesh');
-    expect(css).toContain('@keyframes login-mesh-drift');
-    expect(css).toContain('@keyframes login-float');
+    expect(css).not.toContain('@keyframes login-mesh-drift');
+    expect(css).not.toContain('animation: login-mesh-drift');
+    expect(css).not.toContain('@keyframes login-float');
+    expect(css).not.toContain('.login-float');
     expect(css).toContain('.login-code-wordmark');
-    expect(css).toContain('@keyframes login-code-shimmer');
+    expect(css).not.toContain('@keyframes login-code-shimmer');
+    expect(css).not.toContain('background-clip: text');
     expect(css.match(/\.login-code-wordmark/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     expect(css).not.toContain('@keyframes login-orbit');
     expect(css).not.toContain('.login-orbit');
     expect(css).toContain('#111215');
     expect(css).toContain('#2b1219');
     expect(css).toContain('#8e132d');
-    expect(css).toContain('#a81837');
     expect(css).toContain('@keyframes agent-activity-bar');
     expect(css).toContain('@keyframes agent-activity-orbit');
     expect(css).toContain('prefers-reduced-motion: reduce');
     expect(css).toContain('animation: none !important');
+  });
+
+  it('shares rounded-md input radius and scoped transitions across primitives', () => {
+    const input = source('components/ui/input.tsx');
+    expect(input).toContain('rounded-md');
+    expect(input).not.toContain('rounded-3xl');
+
+    const button = source('components/ui/button.tsx');
+    expect(button).toContain('transition-[color,background-color,border-color,transform]');
+    expect(button).not.toContain('transition-all');
+
+    const badge = source('components/ui/badge.tsx');
+    expect(badge).toContain('transition-colors');
+    expect(badge).not.toContain('transition-all');
   });
 });
 
@@ -190,7 +218,7 @@ describe('G8 layout polish contracts', () => {
     expect(globe).toContain('diffuse: 0.4');
     expect(globe).toContain('mapBrightness: 1.2');
     expect(globe).toContain('baseColor: [0.96, 0.97, 0.99]');
-    expect(globe).toContain('markerColor: [0.98, 0.39, 0.16]');
+    expect(globe).toContain('markerColor: [0.91, 0.22, 0.36]');
     expect(globe).toContain('glowColor: [0.92, 0.94, 0.98]');
     expect(globe).toContain('[39.04, -77.49]');
     expect(globe).toContain('aria-label="Interactive global infrastructure globe"');

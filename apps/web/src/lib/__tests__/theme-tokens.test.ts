@@ -485,18 +485,20 @@ describe('E1 theme token contract', () => {
 });
 
 describe('E1 typography contract', () => {
-  it('declares Inter for UI and JetBrains Mono for code', () => {
-    expect(css).toMatch(/--font-sans:\s*'Inter',/);
-    expect(css).toMatch(/--font-mono:\s*'JetBrains Mono',/);
+  it('declares Geist for UI and Geist Mono for code', () => {
+    expect(css).toMatch(/--font-sans:\s*'Geist', ui-sans-serif, system-ui, sans-serif;/);
+    expect(css).toMatch(/--font-mono:\s*'Geist Mono', ui-monospace, SFMono-Regular, monospace;/);
   });
 
   it('bundles both families locally at the weights the type scale uses', () => {
     // 400 body, 500 UI/micro, 600 titles — all served from the app origin.
-    expect(entry).toContain("'@fontsource/inter/400.css'");
-    expect(entry).toContain("'@fontsource/inter/500.css'");
-    expect(entry).toContain("'@fontsource/inter/600.css'");
-    expect(entry).toContain("'@fontsource/jetbrains-mono/400.css'");
-    expect(entry).toContain("'@fontsource/jetbrains-mono/600.css'");
+    expect(entry).toContain("'@fontsource/geist/400.css'");
+    expect(entry).toContain("'@fontsource/geist/500.css'");
+    expect(entry).toContain("'@fontsource/geist/600.css'");
+    expect(entry).toContain("'@fontsource/geist-mono/400.css'");
+    expect(entry).toContain("'@fontsource/geist-mono/600.css'");
+    expect(entry).not.toContain('@fontsource/inter/');
+    expect(entry).not.toContain('@fontsource/jetbrains-mono/');
   });
 
   it('never loads a font from another origin', () => {

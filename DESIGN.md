@@ -235,10 +235,10 @@ hunk headers, focus rings and interactive boundaries.
 ## 3. Typography
 
 Only **two** font families are permitted:
-* **UI / Sans:** `'Inter', ui-sans-serif, system-ui, sans-serif`
-* **Code / Telemetry / Mono:** `'JetBrains Mono', ui-monospace, SFMono-Regular, monospace`
+* **UI / Sans:** `'Geist', ui-sans-serif, system-ui, sans-serif`
+* **Code / Telemetry / Mono:** `'Geist Mono', ui-monospace, SFMono-Regular, monospace`
 
-Both are bundled locally via `@fontsource` and imported in `apps/web/src/main.tsx` at the weights the type scale uses (Inter 400 / 500 / 600, JetBrains Mono 400 / 600), so Vite serves the assets from the same origin and the CSP can stay `default-src 'self'`. No external font host is requested.
+Both are bundled locally via `@fontsource/geist` and `@fontsource/geist-mono` and imported in `apps/web/src/main.tsx` at the weights the type scale uses (Geist 400 / 500 / 600, Geist Mono 400 / 600), so Vite serves the assets from the same origin and the CSP can stay `default-src 'self'`. No external font host is requested.
 
 ### Label case rule
 **Labels are sentence case.** `Section label`, not `SECTION LABEL`. Uppercase with wide tracking reads as a template and costs legibility at `10.5px`; hierarchy comes from size and colour instead. Letter spacing stays `0` for anything below `18px`.
@@ -433,38 +433,38 @@ no new colour, and logical properties throughout (`ps-*`/`pe-*`, `ms-*`/`me-*`,
 ### 6.1 Single-Admin Login Screen (`/login`, G8 Option A split screen)
 Responsive two-column split (`grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2 lg:p-8`):
 1. **Left Showcase Panel (Option A login-only exception):** rounded frame
-   (`rounded-2xl border border-cherry-border`) with the animated
-   `.login-showcase-mesh` obsidian-to-cherry radial mesh (`#111215`, `#2b1219`,
-   `#8e132d`, `#a81837`; pure CSS, no `color-mix(`/blur, paused under reduced
-   motion), decorative horizontal ruler ticks on both edges, `MothershipMark` +
-   `Mothership Code` lockup, and an interactive 3D WebGL `cobe` globe
-   (`Globe` in `apps/web/src/components/ui/globe.tsx`, replacing the temporary
-   orbital icon box) sized responsively (`280px` mobile, `360px` `sm`, `400px`
-   `lg`) between the lockup and headline. A bold, shimmering `"Code"` display
-   wordmark (`.login-code-wordmark` + `@keyframes login-code-shimmer`, bright
-   `#fdf2f4` / `#e2e8f0` silver-white gradient text with a soft drop-glow,
-   paused under reduced motion) sits centered above the globe rim. The globe
-   uses the bright silver-white palette (`dark: 0`, `diffuse: 0.4`,
-   `mapBrightness: 1.2`, `baseColor [0.96, 0.97, 0.99]`, `glowColor
-   [0.92, 0.94, 0.98]`) with vivid coral-orange markers (`markerColor
-   [0.98, 0.39, 0.16]`), crisp global node markers (Tokyo, Mumbai, N. Virginia,
+   (`rounded-2xl border border-cherry-border`) with the **static**
+   `.login-showcase-mesh` obsidian-to-cherry studio backdrop (`#111215`,
+   `#2b1219`, `#8e132d`; pure CSS, no drift animation, no `color-mix(`/blur),
+   decorative horizontal ruler ticks on both edges, and the single
+   `MothershipMark` + `Mothership Code` lockup. An interactive 3D WebGL `cobe`
+   globe (`Globe` in `apps/web/src/components/ui/globe.tsx`) is sized
+   responsively (`280px` mobile, `360px` `sm`, `400px` `lg`) and is the one
+   living visual on the panel: bright silver-white sphere (`dark: 0`, `diffuse:
+   0.4`, `mapBrightness: 1.2`, `baseColor [0.96, 0.97, 0.99]`, `glowColor
+   [0.92, 0.94, 0.98]`) with Mothership Cherry markers (`markerColor
+   [0.91, 0.22, 0.36]`), crisp global node markers (Tokyo, Mumbai, N. Virginia,
    Frankfurt, Singapore, São Paulo, London, Sydney), horizontal pointer-drag
    rotation, paused idle spin under `prefers-reduced-motion: reduce` with manual
-   drag still active, and a guarded no-WebGL fallback. Below it: display headline
-   `Ship code from any browser`,
-   subtitle `Self-hosted AI coding workspace on your VPS with path-jailed tools,
-   Nexus Auto vision, and one-click GitHub PRs.`,
-   and a cluster of crisp solid feature tiles (`Workspace Jail`,
-   `Nexus Auto Vision`, `Git Diff & PRs`, `Isolated Shell`, `@file & /compact`)
-   using solid `#16181D` / `#23262E` / `#F2F4F7` and subtle CSS float motion;
-   bright text uses `text-primary-foreground`, never `text-white`.
+   drag still active, and a guarded no-WebGL fallback. A quiet `"Code"` wordmark
+   (`font-semibold`, `text-[#F2F4F7]`, subtle hairline, `animate-fade-in`) sits
+   centered above the globe rim — no gradient shimmer, drop-shadow or negative
+   tracking. Below it: display headline `Ship code from any browser`
+   (`text-page-title sm:text-3xl font-semibold`), subtitle `Self-hosted AI coding
+   workspace on your VPS with path-jailed tools, Nexus Auto vision, and one-click
+   GitHub PRs.`, and a quiet left-aligned mono capability strip
+   (`font-mono text-micro text-[#F2F4F7]`, `Workspace Jail · Nexus Auto Vision ·
+   Git Diff & PRs · Isolated Shell · @file & /compact`) above a subtle hairline
+   (`border-b border-line pb-3`), replacing floating pill chips. Bright text
+   uses `text-primary-foreground` / `#F2F4F7`, never `text-white`.
 2. **Right Auth Panel:** centered on solid `bg-canvas` inside `max-w-[380px]`
-   with `MothershipMark`, `Welcome to Mothership Code`, mono host domain, and a
-   solid `bg-surface border border-line rounded-xl p-6` form containing the
-   single `Admin Password` input, inline validation/401/429/network `role="alert"`
-   errors, full-width cherry `Sign In` button (loading `Signing in…`), and footer
-   note `Self-hosted VPS · HTTP-only JWT session`. Real single-admin auth only —
-   no fake OAuth buttons.
+   with a single heading `Operator sign in` and mono host domain directly beneath
+   (no duplicate logo), then a solid `bg-surface border border-line rounded-xl
+   p-6` form containing the single `Admin Password` input (`rounded-md`, matching
+   `Button`), inline validation/401/429/network `role="alert"` errors using
+   `text-micro`, full-width cherry `Sign In` button (loading `Signing in…`), and
+   footer note `Self-hosted VPS · HTTP-only JWT session`. Real single-admin auth
+   only — no fake OAuth buttons.
 3. **Mobile (`390px`):** the columns stack with a compact showcase header above
    the form and zero horizontal overflow.
 
