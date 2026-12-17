@@ -5473,3 +5473,105 @@ This section and the current-target updates in `PLAN.md` and `docs/MARKETING.md`
 * At the time of local verification on 17 Dec 2026, the corrected Settings/Tour copy and Welcome Tour focus restoration had been verified locally and were awaiting deployment; production was still running `cbf45c5` with the previous copy and focus behavior.
 * Authenticated production workspace tabs, composer focus/multiline/attachments, command/file palettes, file-tree/context content and workspace screenshots remain **NOT RUN** because production has no workspaces/sessions and creating or cloning one was prohibited.
 * Live runner shell execution, Nexus Auto inference, recording and HackerSquad submission remain deferred to R3.4/recording and were not performed. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 67. R3.3 production release verification — 8cf6568 (17 Dec 2026)
+
+### Release identity and scope
+* **Previous production application commit:** `cbf45c513f886f9b455b724796cdc15c58fa353be80956b80c2a33984ddf1b62` (`cbf45c5`).
+* **Current production application commit:** `8cf65689ca54963f4e306a2c05d22b1c1c61ceae6e90f4ed3eae874d646927d3` (`8cf6568`) — `fix(web): clarify shell and provider disclosures and restore welcome tour focus`.
+* **Release date:** 17 December 2026.
+* **Commit scope:** **10 approved committed files**, **422 insertions and 41 deletions**:
+  * `VERIFICATION.md`
+  * `apps/web/src/components/canvas/WorkspaceDetails.tsx`
+  * `apps/web/src/components/modals/WelcomeTourDialog.tsx`
+  * `apps/web/src/components/settings/SettingsDialog.tsx`
+  * `apps/web/src/lib/__tests__/capabilities.test.ts`
+  * `apps/web/src/lib/__tests__/g1-ui.test.ts`
+  * `apps/web/src/lib/__tests__/production-polish.test.ts`
+  * `apps/web/src/lib/capabilities.ts`
+  * `apps/web/src/lib/focus.ts`
+  * `apps/web/src/pages/WorkspacePage.tsx`
+* Normal push updated `origin/main` from `29405aa` to `8cf6568`; local `HEAD`, `origin/main`, and `git ls-remote origin refs/heads/main` all matched `8cf65689ca54963f4e306a2c05d22b1c1c61ceae6e90f4ed3eae874d646927d3`.
+* All historical verification sections §1–§66 above are preserved unchanged; this section records the later release verification only.
+
+### D1–D5 corrections and D4 clarification
+* **D1 — Settings Shell Policy helper copy:** `SettingsDialog` now uses `shellPolicyHelper(system)` from `lib/capabilities.ts`, showing `Shell enabled` with `Commands run in the isolated runner, subject to session permissions.` when enabled, `Shell disabled` with `Command execution is disabled by deployment policy.` when disabled, and `Shell unavailable` with `Shell availability could not be confirmed.` when unknown. Deployment capability remains separate from effective session availability; no toggle, backend/API change or guarantee of successful command execution was added.
+* **D2 — Welcome Tour shell description:** Card 3 was changed to capability-neutral wording while preserving its title `/next, @file & Sandboxed Tools`, all five tour titles, navigation controls, dismissal persistence and replay behavior.
+* **D3 — Welcome Tour data-privacy description:** Card 1 now states that repositories and encrypted provider keys and GitHub PATs are stored on the VPS and that relevant code and supported attachments are sent to the configured AI provider.
+* **D4 — Context drawer positioning (reporting clarification only; no drawer code changed):** The earlier observation was a reporting error. Both Files and Context drawers dock as static flex children at `lg+` and overlay below `lg`; isolated fixture measurements and a read-only production recheck confirmed the docked layout, central workspace width change and Escape focus restoration.
+* **D5 — Welcome Tour keyboard focus restoration:** Added surviving-target helpers in `lib/focus.ts`; wired the actual Product Tour trigger through `WorkspaceDetails`; resolved tour return targets in `WorkspacePage`; handed the original Settings opener from `SettingsDialog` to the tour without competing restore; and used the UI SDK `finalFocus` prop in `WelcomeTourDialog`, with CloneRepoModal restore suppression and no timeout/rAF delay. Normal Settings close still restores to a visible tabbable opener/fallback.
+
+### Automated verification (release gate)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` (exit 1; cache left untouched) |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | **501 web passed (38 files) + 443 server passed (28 files)** |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed (1 file)** |
+| `pnpm -r build` | clean; production output includes `apps/web/dist/theme.js` |
+| `git diff --check` | clean |
+
+* **Total automated tests:** **1,021** (501 web + 443 server + 77 E2E).
+* **Accepted warnings:** the standard format check warns only on the pre-existing operator-owned `.impeccable/hook.cache.json`; the cache was not modified. The Vite warning `<script src="/theme.js"> ... can't be bundled without type="module" attribute` is accepted; `theme.js` is present in the production build and served with a matching fingerprint.
+* **Historical SQLite lock observation:** during the earlier D1–D3 gate (before the D5 tests were added), the first full `pnpm test` run passed 495 web tests but failed `apps/server/src/services/__tests__/ship.service.test.ts` before running its 52 tests (391 passed, 52 skipped) with `SqliteError: database is locked` at `src/db/migrations.ts:255` (`sqliteTransaction`) called from `ship.service.test.ts:145`; the complete output is retained at `/tmp/opencode/r3-3-corrections/gate/test.log`. No test, migration, database setting or parallelism was modified. An immediate rerun passed 495 web + 443 server, and the final D5/release gate passed **501 web + 443 server + 77 E2E = 1,021** with the lock not recurring; final logs are under `/tmp/opencode/r3-3-release/gate/`.
+
+### Production deployment and service health
+* **Deployment method:** authorized SSH/VPS runbook from `docs/SETUP.md`. The AWS MCP documentation/skill call failed because the AWS session had expired; no AWS API or infrastructure changes were made.
+* Production checkout on `main` fast-forwarded `cbf45c5..8cf6568` and was clean at `8cf65689ca54963f4e306a2c05d22b1c1c61ceae6e90f4ed3eae874d646927d3`; `docker compose build`, `docker compose up -d`, and `docker compose ps` completed.
+* `docker compose ps`: `app` running and healthy; `runner` running and healthy; `caddy` running (Caddy has no Docker healthcheck). `docker-compose.yml` configures Caddy as the only service publishing HTTP/HTTPS ports 80/443. The saved EC2 report confirms that `app` and `runner` have no published host ports. Caddy's actual runtime port bindings were not independently enumerated in that report.
+* Recorded container hardening: `app` and `runner` have `read_only: true`, `cap_drop: [ALL]`, and `no-new-privileges:true`; `runner` has no `MOTHERSHIP_*` environment keys; named volumes remained intact; the SQLite file and `/workspaces` directory were present.
+* **Runner mount evidence boundary:** the saved `8cf6568` EC2 report (`/tmp/opencode/r3-3-release/ec2-verification.txt`) confirms the named volumes exist, the `runner` is healthy, the hardening flags remain configured and `MOTHERSHIP_*` environment keys are absent. It does not independently enumerate the current runner's actual volume mount destinations. Original C2 live isolation verification on `c080af0` remains preserved in §51; the previous `cbf45c5` structural recheck remains in §65. R3.4 pre-record checks must verify actual runner mounts include only approved workspace/cache named volumes alongside required temporary filesystems, no `mothership_data` mount, `/app/data` absent, no application credentials exposed to the runner, a harmless shell command completing through an actual Mothership C2 `Shell` tool card, and accurate disclosure of the documented sibling-workspace read limitation under `RUNNER_SANDBOX=off`.
+
+### Public HTTPS, health and asset fingerprint verification
+* `GET https://mothership.zvirox.in/healthz` returned `ok`; `GET https://mothership.zvirox.in/api/v1/health` returned `{"status":"ok"}`.
+* `HEAD https://mothership.zvirox.in` returned HTTP/2 200 with HSTS, CSP, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+* Eight saved production assets matched the local build byte-for-byte (SHA-256):
+  * `index.html` — `910a826d76ca86a4eab36a327eb59bd3efa845d3c4948ca7e18ccfacc843c238`
+  * `theme.js` — `5b519db9af98f2af8cb3b3530c0ce53cce83e4cbfd9503b261569ddc1084c79a`
+  * `ai-CZB8czAU.js` — `4247ecc3036c861e48612c895e74ad4e735d3142272ba9d4d77034d908b723e4`
+  * `index-C_E2Uj8k.css` — `073055b024cbfecc321065fe60ffa609c62585d8f7be452866c3c8799866b62a`
+  * `index-qIcMp_Ja.js` — `088f16f0708236212f0cfd866cccdbf85f6aa0ed25b2d4532da45a3eeb4d2ddb`
+  * `react-BJk0aYRV.js` — `6ae1348dc02b8551383d494aa2a87a0ff4086eb0b4d00c682f0e05108cac7ff6`
+  * `vendor-CDkyp0sh.css` — `09a8c54761dd56af0a42a742eca5b56ced8b21e430dc8b6767c2ad34bc1deba9`
+  * `vendor-DuY7amHp.js` — `7e021ef3e8ab1280057dc0d21dec084ba511fed5ee2d76dbca276e5c9307bdad`
+* Evidence: `/tmp/opencode/r3-3-release/asset-verification.json`, `prod-index.html`, `prod-theme.js`, `prod-*.js`, and `prod-*.css`.
+
+### Public browser smoke results
+* Unauthenticated production login smoke passed on 17 Dec 2026 in headless Chromium:
+  * **Desktop 1440 Dark default:** login page rendered (`Ship code from any browser`, `Operator sign in`, password field, `Sign In`), root `.dark` class and `color-scheme: dark`, canvas background `rgb(10, 11, 13)`, computed `Geist` font, `document.fonts.status = loaded` with 4 loaded and 0 failed, theme-aware Dark logo decoded at 512×512, no horizontal overflow.
+  * **Desktop 1440 Light:** `mothership.appearance=light` applied (`darkClass=false`, `colorScheme=light`, background `rgb(255, 255, 255)`), Light logo decoded at 512×512, no horizontal overflow.
+  * **Mobile 390 Dark and Light:** login form visible, `scrollWidth = innerWidth = 390`, theme-aware logo decoded at 512×512, no horizontal overflow, and Dark default restored when the preference was cleared.
+  * **Network/runtime:** 0 console errors, 0 JavaScript exceptions, 0 CSP violations, 0 failed requests; one expected anonymous `GET /api/v1/auth/me` 401 response recorded.
+* Evidence: `/tmp/opencode/r3-3-release/public-smoke-results.json`, `public-smoke.log`, and `shots/prod-login-*.png`.
+
+### Authenticated production smoke results
+* An existing authenticated operator session on `8cf6568` was used; no fresh production authentication or credential-validation flow was performed. The session contained no repositories, workspaces or sessions; no workspace was created or cloned. Preferences and viewport were restored after checks (`appearance=light`, `tourDismissed=true`, `showWelcomeTour=false`, viewport `1912×941`).
+* `GET /api/v1/system` returned HTTP 200 with `run_command_enabled: true`. The enabled capability boolean confirms advertised availability; it does not establish successful runner command execution.
+* Settings → Server & Security displayed `Shell Policy`, `Shell enabled`, and `Commands run in the isolated runner, subject to session permissions.`
+* Welcome Tour cards 1 and 3 matched the §66 corrected copy, and all five titles were present: `Welcome to Mothership Code`; `BYO Providers & Nexus Auto`; `/next, @file & Sandboxed Tools`; `Snapshot Diffs & One-Click PRs`; and `Attachments, Vision & Themes`.
+* **Seven authenticated focus flows passed:**
+  1. Normal Settings close restored focus to the Settings sidebar opener.
+  2. Settings → Appearance → Product Tour → Skip restored the original Settings opener; card 1 copy was verified.
+  3. Settings → About → Replay Welcome Tour → Escape restored the original Settings opener; card 3 copy was verified.
+  4. Settings → About → Replay Welcome Tour → Close restored the original Settings opener.
+  5. WorkspaceDetails → Product Tour → Escape restored the actual Product Tour button in `<main>`.
+  6. Repeated Settings replay followed by Escape/Skip restored the original Settings opener each time.
+  7. Mobile 390 sidebar → Settings → About → Replay Welcome Tour → Escape restored the Settings opener inside the sidebar.
+* Responsive checks: desktop 1440×900 and mobile 390×844 had no horizontal overflow; the mobile 390 focus flow also had no horizontal overflow.
+* Authenticated browser console capture detached during the session; no runtime errors were observed during the completed flows. The separate public smoke recorded zero console errors, exceptions, CSP violations and failed requests.
+* Evidence: `/tmp/opencode/r3-3-release/production-smoke-results.json`, `shots/tour-card1-prod.png`, `shots/tour-card3-prod.png`, and `ec2-verification.txt`.
+
+### Explicit NOT RUN and deferred workflows
+* Authenticated workspace and session workflows were **NOT RUN**: workspace tabs and active identity, composer focus/multiline input/attachments, `@file` and slash-command palettes, file tree/previews/Context telemetry, and authenticated workspace screenshots. No workspace was created or cloned.
+* CloneRepoModal final focus handoff was not executed in production to avoid creating a workspace/repository.
+* Historical Nexus Auto image-input verification was documented during G2 on 16 December 2026 (§46); the prior `cbf45c5` application release verification recorded authenticated checks as **NOT RUN** (§65). End-to-end screenshot vision on the current application release `8cf6568` remains an R3.4 pre-record verification requirement.
+* Actual C2 runner shell command execution, actual Nexus Auto inference and screenshot vision, complete `/next` workflow, reviewed diff, disposable GitHub PR and shipped history remain pending before recording.
+* **Subsequent recording and submission sequence:** (1) complete R3.4 live verification and rehearsal; (2) record the final 90-second demonstration; (3) upload the video and submit the HackerSquad Startup Track entry with the live URL and GitHub repository; (4) confirm successful submission before marking R3 complete.
+* **R3.4 pre-record requirement (not performed in this docs-only reconciliation):** verify actual runner mounts include only approved workspace/cache named volumes alongside required temporary filesystems; no `mothership_data` mount; `/app/data` absent; no application credentials exposed to the runner; a harmless shell command completes through an actual Mothership C2 `Shell` tool card; and the documented sibling-workspace read limitation under `RUNNER_SANDBOX=off` remains disclosed accurately.
+
+### Documentation reconciliation state
+This section and the recording-target updates in `PLAN.md` and `docs/MARKETING.md` are documentation-only follow-up work for application release `8cf6568`. No application, test, configuration, deployment or infrastructure files were modified. `PLAN.md` **R3 remains unchecked**.
