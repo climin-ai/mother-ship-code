@@ -5303,3 +5303,71 @@ All changes remain **unstaged and uncommitted**. Operator files `AGENTS.md`, `.c
 
 ### Git state
 All changes remain **unstaged and uncommitted**. Operator files `AGENTS.md`, `.cursor/`, `.kiro/`, `CLAUDE.md`, `.impeccable/`, `.env*`, credentials and operator data were not modified by this pass. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 65. Production release verification — cbf45c5 (17 Dec 2026)
+
+### Release identity and scope
+* **Previous production commit:** `7c5cffa7657b3507af7cdf2f443fc72885a3fb261ed2f4d7f90d9c1e64cae50d` (branch `main`, origin `https://github.com/climin-ai/mother-ship-code.git`).
+* **Deployed application commit:** `cbf45c513f886f9b455b724796cdc15c58fa353be80956b80c2a33984ddf1b62` — `fix(web): polish responsive workspace UI and harden composer, accessibility and recovery flows`.
+* **Release date:** 17 December 2026.
+* **Commit scope:** **62 files total** — 59 files under `apps/web/src`, plus 3 documentation files (`ARCHITECTURE.md`, `DESIGN.md`, and `VERIFICATION.md`); overall 48 modified and 14 new files. No backend/server-test/API/DB/migration/dependency/lockfile/environment/Docker/Caddy/AWS or operator-file changes were committed.
+* Push succeeded normally (`7c5cffa..cbf45c5`); local HEAD, `origin/main`, and `git ls-remote origin refs/heads/main` matched the deployed commit. Production checkout fast-forwarded cleanly on `main`.
+* All historical verification sections §1–§64 above are preserved unchanged; this section records the later release operations only.
+
+### Automated verification (release gate)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` (exit 1; cache left untouched) |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | **489 web passed (38 files) + 443 server passed (28 files)** |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed (1 file)** |
+| `pnpm -r build` | clean; production output includes `apps/web/dist/theme.js` |
+| `git diff --check` | clean |
+
+* **Total automated tests:** **1,009** (489 + 443 + 77).
+* **Accepted warnings:** the standard format check only warns on the pre-existing operator-owned `.impeccable/hook.cache.json`; the cache was not modified. The Vite warning `<script src="/theme.js"> ... can't be bundled without type="module" attribute` is accepted and `theme.js` is present in the production build and served with a matching fingerprint.
+* **Maintenance observation (separate from this release):** the known intermittent `apps/server/src/services/__tests__/ship-persistence.test.ts` `SqliteError: database is locked` failure previously observed during the R40 pass (captured in `/tmp/opencode/production-ui-polish-r4/final-test.log`) did not recur during this release gate. No server test, migration, database setting or parallelism change was made.
+
+### Production build and asset fingerprint verification
+* Production `index.html` matched the local build byte-for-byte:
+  * SHA-256: `89d150149194e6ae704ec281da86208797dacdfe97b12e6536f90a40c033119a`.
+* All production JS/CSS asset fingerprints matched the local build:
+  * `ai-CZB8czAU.js` — `4247ecc3036c861e48612c895e74ad4e735d3142272ba9d4d77034d908b723e4`
+  * `index-C_E2Uj8k.css` — `073055b024cbfecc321065fe60ffa609c62585d8f7be452866c3c8799866b62a`
+  * `index-SfjY2hnr.js` — `4fc6113330a3a97dea296e57f71d458e65393051b76373a3512a4be41f827107`
+  * `react-BJk0aYRV.js` — `6ae1348dc02b8551383d494aa2a87a0ff4086eb0b4d00c682f0e05108cac7ff6`
+  * `vendor-CDkyp0sh.css` — `09a8c54761dd56af0a42a742eca5b56ced8b21e430dc8b6767c2ad34bc1deba9`
+  * `vendor-DuY7amHp.js` — `7e021ef3e8ab1280057dc0d21dec084ba511fed5ee2d76dbca276e5c9307bdad`
+  * `theme.js` — `5b519db9af98f2af8cb3b3530c0ce53cce83e4cbfd9503b261569ddc1084c79a`
+* No stale frontend assets were observed; 44 asset responses and 16 font responses loaded successfully, with no failed requests, no external asset requests, and no unexpected error responses.
+
+### Deployment service health
+* Remote production checkout at `~/mother-ship-code` on `main` matched `cbf45c513f886f9b455b724796cdc15c58fa353be80956b80c2a33984ddf1b62` and was clean.
+* `docker compose build` and `docker compose up -d` completed; `docker compose ps` reported:
+  * `app`: running, healthy, restart count `0`, no published host ports.
+  * `runner`: running, healthy, restart count `0`, no published host ports.
+  * `caddy`: running, restart count `0`; only service publishing `80/tcp`, `443/tcp`, and `443/udp`.
+* Hardened configuration preserved: `app` and `runner` have `read_only: true`, `cap_drop: [ALL]`, and `no-new-privileges:true`; `runner` mounts only `mothership_workspaces` and `mothership_cache` (no `mothership_data`) and has no `MOTHERSHIP_*` environment keys.
+* Persistent `mothership_data` SQLite file and `/workspaces` directory were present; existing named volumes remained intact and no volumes were removed.
+
+### Public HTTPS and health checks
+* `GET https://mothership.zvirox.in/healthz` → `ok`.
+* `GET https://mothership.zvirox.in/api/v1/health` → `{"status":"ok"}`.
+* `HEAD https://mothership.zvirox.in` → HTTP/2 200 with valid TLS certificate, HSTS, and CSP headers (`default-src 'self'; ... frame-ancestors 'none'; base-uri 'self'; form-action 'self'`).
+
+### Browser smoke verification
+* Unauthenticated production login smoke passed in headless Chromium on 17 Dec 2026:
+  * **Desktop 1440 Dark default:** login page rendered (`Ship code from any browser`, `Operator sign in`, password field, `Sign In`), root `.dark` class and `color-scheme: dark`, canvas background `rgb(10, 11, 13)`, `Geist` computed font, `document.fonts.status = loaded` with 4 loaded and 0 failed, no horizontal overflow.
+  * **Desktop 1440 Light:** `mothership.appearance=light` applied (`darkClass=false`, `colorScheme=light`, background `rgb(255, 255, 255)`), no overflow.
+  * **Mobile 390 Dark and Light:** login form visible, `scrollWidth = innerWidth = 390`, form `x=12`, `width=366`, no horizontal overflow; Dark default restored when the preference was cleared.
+  * **Network/runtime:** 0 console errors, 0 JavaScript exceptions, 0 unexpected log errors; only the 4 expected anonymous `GET /api/v1/auth/me` 401 responses during unauthenticated loads.
+* **Authenticated production checks: NOT RUN.** No authorized authenticated production session was available (the browser reached the operator sign-in page); workspace/sidebar rendering, composer focus, palettes, responsive drawer behavior, Settings, authenticated `/api/v1/system` capability/runner-shell checks, and authenticated Dark/Light workspace checks remain operator pre-record items in `docs/MARKETING.md` §3.
+* Screenshots: `/tmp/opencode/release-r42/shots/prod-login-dark-desktop.png`, `prod-login-light-desktop.png`, `prod-login-mobile-390-dark.png`, `prod-login-mobile-390-light.png`.
+* Raw evidence: `/tmp/opencode/release-r42/prod-smoke-results.json`, `prod-smoke.mjs`, `prod-index.html`, `prod-theme.js`, `prod-*.js`, `prod-*.css`, `test.log`, `e2e.log`, `build.log`, `format-check.log`, `format-check-scoped.log`, `typecheck.log`, `lint.log`, `diff-check.log`.
+
+### Documentation reconciliation state
+This section and the current-target updates in `PLAN.md` and `docs/MARKETING.md` are documentation-only follow-up changes committed separately from the application release; no source, test, configuration, deployment or infrastructure files were modified. The deployed application release remains `cbf45c5`, and `PLAN.md` **R3 remains unchecked**.

@@ -2,7 +2,7 @@
 
 > Live product: <https://mothership.zvirox.in>
 > Source: <https://github.com/climin-ai/mother-ship-code>
-> Verified live deployment: commit `c080af0` (Phase G G1–G7 + C2, 16 Dec 2026)
+> Verified live deployment: commit `cbf45c5` (Phase G G1–G8 + C2, Geist typography, R1–R42 UI polish, 17 Dec 2026)
 
 ---
 
@@ -62,7 +62,7 @@ measured at up to **1,036 tok/s** on `https://mothership.zvirox.in` (throughput
 excluding tool time). Tokens, tool calls, usage, and context telemetry stream
 into the canvas in real time.
 
-**Launch features shipped in Phase G (G1–G7 + C2).**
+**Launch features shipped in Phase G (G1–G8 + C2) and the R1–R42 correction cycle.**
 
 * **Welcome Tour:** five-card first-login tour with persisted dismissal and
   replay from Settings → About / WorkspaceDetails.
@@ -84,6 +84,20 @@ into the canvas in real time.
   sidecar behind Bearer-authenticated `/exec`, with strict request validation,
   canonical workspace path-jail, command denylist, 20 KB output cap, timeout and
   client-abort process-tree kill, and a safe child environment allowlist.
+* **G8 workspace & visual polish:** responsive tabbed workspace shell with a
+  resizable 180–380px sidebar, container-aware sub-header/composer/diff layout,
+  docked/overlay `VPS Files` drawer and mobile-safe shell, Option A responsive
+  split login with an interactive silver-white globe with cherry markers, crisp
+  `Code` wordmark, and theme-aware `MothershipMark` logo (with Dark and Light
+  appearance support), smart sticky auto-scroll with **Jump to latest**, and
+  self-hosted **Geist Sans + Geist Mono** typography.
+* **R1–R42 UI correction cycle:** unified composer focus surface, completed
+  mention reconciliation (including independently completed identical
+  mentions), `/next` completion lifecycle, `Shift+Enter` multiline handling in
+  palettes, prioritized Escape/focus restoration, workspace-validated diff and
+  shipping recovery states, request-bound recovery outcomes, single-owner
+  announcements, and responsive/keyboard/accessibility hardening across Dark,
+  Light, desktop and mobile layouts.
 
 **Built-in `/next` plan execution.** A cloned repository with a `PLAN.md`
 containing `- [ ] **Title**` tasks can be driven with the exact message `/next`.
@@ -116,22 +130,30 @@ System mode. Token contrast is verified numerically against WCAG AA in the
 theme tests, and the appearance choice persists across reloads via **Settings →
 Appearance**.
 
-**Honest C2 production security posture.** The live `c080af0` deployment runs
-`run_command` inside the isolated C2 `runner` sidecar — never in the app
-container. The runner has no `/app/data`, no SQLite, no
+**Honest C2 production security posture.** The C2 isolation was originally
+live-verified on commit `c080af0` (16 Dec 2026): `run_command` executes inside
+the isolated C2 `runner` sidecar — never in the app container. That historical
+verification confirmed the runner has no `/app/data`, no SQLite, no
 `MOTHERSHIP_ENCRYPTION_KEY` / `MOTHERSHIP_JWT_SECRET` / admin password, and no
-provider keys or PATs; its child `env` contains zero `MOTHERSHIP_*` or
-`RUNNER_*` values. `RUNNER_URL` and `RUNNER_SHARED_SECRET` are required
-together; standalone production with `RUN_COMMAND_ENABLED=true` still refuses to
-boot, and Compose defaults `RUN_COMMAND_ENABLED=false` unless explicitly enabled
-with the runner configured. `RUNNER_SANDBOX=off` is the verified default because
-bubblewrap cannot create namespaces under the hardened Docker container on this
-kernel; sibling-workspace reads on the shared `/workspaces` volume remain
-possible when `off` (writes to siblings are blocked by the denylist), documented
-honestly in [`SECURITY.md`](SECURITY.md) §3.1/§3.7. Elevated filesystem modes
+provider keys or PATs, and that its child `env` contains zero `MOTHERSHIP_*` or
+`RUNNER_*` values. The current `cbf45c5` release deployment check (17 Dec 2026)
+re-confirmed the same hardened Compose posture: the `runner` mounts only
+`mothership_workspaces` and `mothership_cache` (no `mothership_data`), carries
+no `MOTHERSHIP_*` environment keys, and keeps `read_only: true`,
+`cap_drop: [ALL]`, and `no-new-privileges:true`. `RUNNER_URL` and
+`RUNNER_SHARED_SECRET` are required together; standalone production with
+`RUN_COMMAND_ENABLED=true` still refuses to boot, and Compose defaults
+`RUN_COMMAND_ENABLED=false` unless explicitly enabled with the runner
+configured. `RUNNER_SANDBOX=off` is the verified default because bubblewrap
+cannot create namespaces under the hardened Docker container on this kernel;
+sibling-workspace reads on the shared `/workspaces` volume remain possible when
+`off` (writes to siblings are blocked by the denylist), documented honestly in
+[`SECURITY.md`](SECURITY.md) §3.1/§3.7. Elevated filesystem modes
 (`extended_path`, `full_ssd`) remain unavailable unless explicitly provisioned.
-The demo never claims host-level access; shell commands run only inside the C2
-runner sidecar.
+Authenticated `/api/v1/system` and live runner-shell checks were not performed
+during the 17 Dec 2026 release verification; they remain required operator
+pre-record checks below. The demo never claims host-level access; shell
+commands run only inside the C2 runner sidecar.
 
 ### Links
 
@@ -153,7 +175,8 @@ runner sidecar.
 
 ## 2. 90-second live-VPS demo script
 
-**Recording target:** <https://mothership.zvirox.in> (live commit `c080af0`)
+**Recording target:** <https://mothership.zvirox.in> (live commit `cbf45c5`)
+**Release verification status:** public health and unauthenticated desktop/mobile Dark/Light login smoke checks passed on 17 Dec 2026; authenticated workspace, settings, drawer and runner-shell checks were **NOT RUN** during release verification and remain operator pre-record checks below.
 **Demo repo:** one clean, disposable public repository containing a `PLAN.md`
 with at least one unchecked `- [ ] **Title**` task (no private code or secrets).
 **Pre-record state:** fresh session with Welcome Tour available or reset via
@@ -207,14 +230,31 @@ healthy.
 - [ ] Screen recording layout excludes browser devtools/network panels that
   could reveal cookies, tokens, headers, `.env`, API keys, PATs, or
   `RUNNER_SHARED_SECRET`.
-- [ ] Live VPS at commit `c080af0` is healthy:
-  `https://mothership.zvirox.in/healthz` returns `ok`, `/api/v1/health` returns
-  `{"status":"ok"}`, authenticated `/api/v1/system` reports
-  `run_command_enabled: true`, and `docker compose ps` shows `app`, isolated
-  `runner`, and `caddy` healthy with no host ports on `app`/`runner`.
-- [ ] C2 runner hardening spot-checked: `runner` has no `mothership_data`
-  volume, no `MOTHERSHIP_*` env, `/app/data` is absent, and the sibling-workspace
-  read scope (`RUNNER_SANDBOX=off`) is noted from `SECURITY.md`.
+- [ ] Live VPS at commit `cbf45c5` is healthy and reachable:
+  `docker compose ps` shows `app` running and healthy, `runner` running and
+  healthy, and `caddy` running (Caddy has no Docker healthcheck; validate it
+  externally). Only Caddy publishes the intended HTTP/HTTPS ports (80/443; no
+  host ports on `app`/`runner`). HTTPS certificate validation succeeds for
+  `https://mothership.zvirox.in`, `GET /healthz` returns `ok`, and
+  `GET /api/v1/health` returns `{"status":"ok"}`. These unauthenticated checks
+  were verified for the current `cbf45c5` release; historical C2 runner
+  hardening was live-verified on `c080af0` and re-checked structurally on
+  `cbf45c5`. Authenticated `GET /api/v1/system` capability verification
+  (`run_command_enabled: true`) remains a pending pre-record operator check
+  (authenticated production checks were NOT RUN during the 17 Dec 2026 release
+  verification).
+- [ ] Authenticated production smoke test on `cbf45c5`: sign in, verify
+  workspace and sidebar render, composer focus has no inner pill, `@file` and
+  `/` palettes open and dismiss, responsive Files/Context drawer behavior,
+  Settings opens and closes, Dark/Light switch, no unexpected horizontal
+  overflow, and no CSP or JavaScript errors.
+- [ ] Isolated runner and shell availability verified: authenticated
+  `/api/v1/system` reports `run_command_enabled: true`; in a fresh session run a
+  harmless check (for example `node -v && pnpm --version`) and confirm a C2
+  `runner` **Shell** card appears; re-confirm `runner` has no `mothership_data`
+  volume, no `MOTHERSHIP_*` env keys, `/app/data` is absent, and the
+  sibling-workspace read scope (`RUNNER_SANDBOX=off`) is noted from
+  `SECURITY.md`.
 - [ ] Dry-run launch features in a fresh session: `+ Add Provider` / live
   `/models` + `All / Free / Paid`, `@file` / `/` palettes, `/next`, `/compact`,
   bounded `AGENTS.md` + prompt caching + output pruning + `doom_loop` breaker,
