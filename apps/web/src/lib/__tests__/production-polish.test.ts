@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectPaginated } from '../api';
 import { shellAvailableForSession, shellCapability, shellPolicyLabel } from '../capabilities';
+import { pickUsableFocusTarget } from '../focus';
 import {
   closeWorkspaceTab,
   openWorkspaceTab,
@@ -268,6 +269,40 @@ describe('settings correctness contracts', () => {
     const settings = source('components/settings/SettingsDialog.tsx');
     expect(settings).toContain("healthLoading ? 'checking…' : healthy ? 'healthy' : 'unavailable'");
     expect(settings).toContain('Shell unavailable');
+  });
+
+  it('renders deployment shell policy helper copy without unconditional refusal or availability claims', () => {
+    const settings = source('components/settings/SettingsDialog.tsx');
+    const tour = source('components/modals/WelcomeTourDialog.tsx');
+    expect(settings).toContain('shellPolicyHelper(system)');
+    expect(settings).not.toContain('refused before process spawn in production');
+    expect(settings).not.toContain('always available');
+    expect(settings).not.toContain('unrestricted shell');
+    expect(tour).not.toContain('always available');
+    expect(tour).not.toContain('unrestricted shell');
+    expect(tour).not.toContain('host-level execution');
+  });
+});
+
+describe('focus target selection for overlay restoration', () => {
+  it('picks the first usable candidate and skips hidden, removed, disabled or inert targets', () => {
+    const candidates = [
+      { id: 'hidden', usable: false },
+      { id: 'removed', usable: false },
+      { id: 'disabled', usable: false },
+      { id: 'inert', usable: false },
+      { id: 'settings-trigger', usable: true },
+      { id: 'fallback', usable: true },
+    ];
+    expect(pickUsableFocusTarget(candidates, (candidate) => candidate.usable)?.id).toBe(
+      'settings-trigger',
+    );
+  });
+
+  it('returns null rather than accepting body when no usable target exists', () => {
+    expect(
+      pickUsableFocusTarget([{ id: 'body', usable: false }], (candidate) => candidate.usable),
+    ).toBeNull();
   });
 });
 

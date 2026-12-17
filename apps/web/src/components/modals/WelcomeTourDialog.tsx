@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { dismissWelcomeTour } from '@/lib/welcome-tour';
@@ -8,14 +8,15 @@ import { useEscapeKey } from '@/hooks/use-escape-key';
 /**
  * G1 — first-login Welcome & Feature Tour.
  *
- * Five short cards explain the deployed product honestly: self-hosted stack,
- * BYO providers + Nexus Auto, `/next` and file tools with D2.1 shell disabled,
- * snapshot diffs + PR shipping, and attachments/vision/themes.
+ * Five short cards explain the deployed product honestly: self-hosted storage
+ * and provider data flow, BYO providers + Nexus Auto, `/next` and file tools
+ * with capability-aware shell execution, snapshot diffs + PR shipping, and
+ * attachments/vision/themes.
  */
 const STEPS: Array<{ title: string; body: string }> = [
   {
     title: 'Welcome to Mothership Code',
-    body: 'A self-hosted, single-admin Linux VPS AI coding agent. Docker Compose + Caddy Auto-HTTPS, SQLite WAL, and AES-256-GCM encrypted keys and PATs keep your code and secrets on your own box.',
+    body: 'Mothership Code is a self-hosted AI coding workspace. Your repositories and encrypted provider keys and GitHub PATs are stored on your VPS. Relevant code and supported attachments are sent to your configured AI provider.',
   },
   {
     title: 'BYO Providers & Nexus Auto',
@@ -23,7 +24,7 @@ const STEPS: Array<{ title: string; body: string }> = [
   },
   {
     title: '/next, @file & Sandboxed Tools',
-    body: 'Run the next PLAN.md task with /next and work through path-jailed file tools. On production, shell execution is disabled by security policy — the Shell disabled badge is honest protection, not a missing feature.',
+    body: 'Run the next PLAN.md task with /next and reference files with @file. When enabled, shell commands run in an isolated runner under deployment policy and session permissions.',
   },
   {
     title: 'Snapshot Diffs & One-Click PRs',
@@ -40,36 +41,49 @@ export interface WelcomeTourDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Whether a workspace already exists, so the final action can say Get Started. */
   hasWorkspace?: boolean;
+  /** Resolve a surviving focus target after dismissal; body is never accepted. */
+  resolveFocusTarget?: () => HTMLElement | null;
   /** Called after the final action dismisses the dialog (for example to open Clone Repo). */
-  onFinish?: () => void;
+  onFinish?: () => boolean | void;
 }
 
 export function WelcomeTourDialog({
   open,
   onOpenChange,
   hasWorkspace = false,
+  resolveFocusTarget,
   onFinish,
 }: WelcomeTourDialogProps) {
   const [step, setStep] = useState(0);
   const descriptionId = useId();
   const current = STEPS[step] ?? STEPS[0]!;
   const isLast = step === STEPS.length - 1;
+  const suppressRestoreRef = useRef(false);
 
   useEffect(() => {
-    if (open) setStep(0);
+    if (open) {
+      setStep(0);
+      suppressRestoreRef.current = false;
+    }
   }, [open]);
 
   function closeAndDismiss(): void {
     dismissWelcomeTour();
     setPreferences({ showWelcomeTour: false });
+    suppressRestoreRef.current = false;
     onOpenChange(false);
   }
 
   function handleFinish(): void {
     dismissWelcomeTour();
     setPreferences({ showWelcomeTour: false });
+    suppressRestoreRef.current = onFinish?.() === true;
     onOpenChange(false);
-    onFinish?.();
+  }
+
+  function resolveFinalFocus(): HTMLElement | null {
+    if (suppressRestoreRef.current) return null;
+    return resolveFocusTarget?.() ?? null;
   }
 
   useEscapeKey(open, () => {
@@ -100,6 +114,7 @@ export function WelcomeTourDialog({
     if (!next) {
       dismissWelcomeTour();
       setPreferences({ showWelcomeTour: false });
+      suppressRestoreRef.current = false;
     }
     onOpenChange(next);
   }
@@ -109,6 +124,7 @@ export function WelcomeTourDialog({
       <DialogContent
         className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg flex-col gap-0 overflow-y-auto p-0 sm:max-w-lg"
         aria-describedby={descriptionId}
+        finalFocus={suppressRestoreRef.current ? 'none' : resolveFinalFocus}
       >
         <DialogHeader className="border-b border-border px-4 py-3">
           <DialogTitle className="text-section-title">Welcome &amp; Feature Tour</DialogTitle>

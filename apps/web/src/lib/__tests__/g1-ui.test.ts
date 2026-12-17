@@ -146,8 +146,8 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(page).toContain('WelcomeTourDialog');
     expect(page).toContain('open={tourOpen}');
     expect(page).toContain('<SettingsDialog');
-    expect(page).toContain('onOpenTour={() => setTourOpen(true)}');
-    expect(page).toContain('<WorkspaceDetails onOpenTour={() => setTourOpen(true)} />');
+    expect(page).toContain('onOpenTour={openTourFromSettings}');
+    expect(page).toContain('onOpenTour={openTourFromDetails}');
 
     const settings = source('components/settings/SettingsDialog.tsx');
     expect(settings).toContain('Product Tour');
@@ -175,5 +175,82 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(tour).toContain('/next, @file & Sandboxed Tools');
     expect(tour).toContain('Snapshot Diffs & One-Click PRs');
     expect(tour).toContain('Attachments, Vision & Themes');
+  });
+
+  it('describes optional runner execution and provider data processing accurately', () => {
+    const tour = source('components/modals/WelcomeTourDialog.tsx');
+    expect(tour).toContain('Mothership Code is a self-hosted AI coding workspace.');
+    expect(tour).toContain(
+      'Your repositories and encrypted provider keys and GitHub PATs are stored on your VPS.',
+    );
+    expect(tour).toContain(
+      'Relevant code and supported attachments are sent to your configured AI provider.',
+    );
+    expect(tour).toContain(
+      'When enabled, shell commands run in an isolated runner under deployment policy and session permissions.',
+    );
+    expect(tour).not.toContain('keep your code and secrets on your own box');
+    expect(tour).not.toContain('On production, shell execution is disabled by security policy');
+    expect(tour).not.toContain('Shell disabled badge is honest protection');
+    expect(tour).not.toContain('always available');
+    expect(tour).not.toContain('host-level');
+    expect(tour).not.toContain('unrestricted shell');
+    expect(tour.match(/title: '/g)?.length).toBe(5);
+  });
+});
+
+describe('D5 Welcome Tour focus restoration wiring', () => {
+  it('captures explicit Product Tour and Settings openers and resolves surviving targets', () => {
+    const details = source('components/canvas/WorkspaceDetails.tsx');
+    expect(details).toContain('onOpenTour?: (trigger?: HTMLElement) => void');
+    expect(
+      details.match(/onClick=\{\(event\) => onOpenTour\(event\.currentTarget\)\}/g)?.length,
+    ).toBe(3);
+
+    const page = source('pages/WorkspacePage.tsx');
+    expect(page).toContain('tourReturnFocusRef');
+    expect(page).toContain('tourFromSettingsRef');
+    expect(page).toContain('openTourFromDetails(trigger?: HTMLElement)');
+    expect(page).toContain('openTourFromSettings(trigger?: HTMLElement | null)');
+    expect(page).toContain('resolveTourFocusTarget');
+    expect(page).toContain('findUsableFocusTarget');
+    expect(page).toContain("document.getElementById('mobile-sidebar-trigger')");
+    expect(page).toContain("document.querySelector('main')");
+    expect(page).toContain('resolveFocusTarget={resolveTourFocusTarget}');
+  });
+
+  it('hands Settings-triggered tours the original Settings opener without competing restoration', () => {
+    const settings = source('components/settings/SettingsDialog.tsx');
+    expect(settings).toContain('onOpenTour?: (trigger?: HTMLElement | null) => void');
+    expect(settings).toContain('closeSettings({ restoreFocus: false })');
+    expect(settings.match(/onOpenTour\?\.\(settingsTrigger\)/g)?.length).toBe(2);
+    expect(settings).toContain('isTabbableElement(settingsTrigger)');
+    expect(settings).toContain('isTabbableElement(fallback)');
+    expect(settings).toContain('settingsTrigger?.focus()');
+  });
+
+  it('uses UI SDK finalFocus, suppresses restoration when clone modal opens, and never accepts body', () => {
+    const tour = source('components/modals/WelcomeTourDialog.tsx');
+    expect(tour).toContain('resolveFocusTarget?: () => HTMLElement | null');
+    expect(tour).toContain('suppressRestoreRef');
+    expect(tour).toContain("finalFocus={suppressRestoreRef.current ? 'none' : resolveFinalFocus}");
+    expect(tour).toContain('if (suppressRestoreRef.current) return null');
+    expect(tour).toContain('return resolveFocusTarget?.() ?? null');
+    expect(tour).toContain('onFinish?.() === true');
+
+    const page = source('pages/WorkspacePage.tsx');
+    expect(page).toContain('openCloneModal();');
+    expect(page).toContain('return true;');
+    expect(page).toContain('return false;');
+  });
+
+  it('uses the existing focus helpers and rejects disabled, inert, hidden or removed targets', () => {
+    const focus = source('lib/focus.ts');
+    expect(focus).toContain('isUsableFocusTarget');
+    expect(focus).toContain('element.isConnected');
+    expect(focus).toContain('isTabbableElement(element)');
+    expect(focus).toContain('pickUsableFocusTarget');
+    expect(focus).toContain('findUsableFocusTarget');
+    expect(focus).toContain('Never returns body');
   });
 });

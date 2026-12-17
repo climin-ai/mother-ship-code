@@ -31,3 +31,39 @@ export function getTabbableElements(root: HTMLElement): HTMLElement[] {
   const selector = 'a[href], button, input, select, textarea, summary, [tabindex]';
   return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(isTabbableElement);
 }
+
+/** A connected, visible, enabled, non-inert element that can safely receive focus. */
+export function isUsableFocusTarget(element: Element | null | undefined): element is HTMLElement {
+  return element instanceof HTMLElement && element.isConnected && isTabbableElement(element);
+}
+
+/** Pick the first usable candidate in priority order. */
+export function pickUsableFocusTarget<T>(
+  candidates: Array<T | null | undefined>,
+  isUsable: (candidate: T) => boolean,
+): T | null {
+  for (const candidate of candidates) {
+    if (candidate != null && isUsable(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Resolve a surviving focus target for overlay restoration. Explicit candidates
+ * are checked in priority order; when none are usable, the first tabbable
+ * control in the fallback root (normally `<main>`) is used. Never returns body.
+ */
+export function findUsableFocusTarget(
+  candidates: Array<Element | null | undefined>,
+  fallbackRoot?: ParentNode | null,
+): HTMLElement | null {
+  const explicit = pickUsableFocusTarget(
+    candidates.filter((candidate): candidate is HTMLElement => candidate instanceof HTMLElement),
+    isUsableFocusTarget,
+  );
+  if (explicit) return explicit;
+
+  const root = fallbackRoot instanceof HTMLElement ? fallbackRoot : document.querySelector('main');
+  if (!(root instanceof HTMLElement)) return null;
+  return pickUsableFocusTarget(getTabbableElements(root), isUsableFocusTarget);
+}

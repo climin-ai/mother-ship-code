@@ -19,7 +19,7 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * workspace is and whether `/next` is available. R2 adds an inline PAT form and
  * reads the live plan so `/next` is only advertised for runnable slices.
  */
-export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
+export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLElement) => void }) {
   const {
     workspaces,
     openWorkspaceIds,
@@ -116,7 +116,11 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
                   Clone Your First Repo
                 </Button>
                 {onOpenTour ? (
-                  <Button type="button" variant="outline" onClick={onOpenTour}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={(event) => onOpenTour(event.currentTarget)}
+                  >
                     Product Tour
                   </Button>
                 ) : null}
@@ -177,7 +181,11 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
                 Open {workspaces[0]!.name}
               </Button>
               {onOpenTour ? (
-                <Button type="button" variant="outline" onClick={onOpenTour}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={(event) => onOpenTour(event.currentTarget)}
+                >
                   Product Tour
                 </Button>
               ) : null}
@@ -241,7 +249,12 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {onOpenTour ? (
-                <Button type="button" variant="outline" size="sm" onClick={onOpenTour}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={(event) => onOpenTour(event.currentTarget)}
+                >
                   Product Tour
                 </Button>
               ) : null}

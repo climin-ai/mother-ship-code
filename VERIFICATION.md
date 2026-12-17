@@ -5371,3 +5371,105 @@ All changes remain **unstaged and uncommitted**. Operator files `AGENTS.md`, `.c
 
 ### Documentation reconciliation state
 This section and the current-target updates in `PLAN.md` and `docs/MARKETING.md` are documentation-only follow-up changes committed separately from the application release; no source, test, configuration, deployment or infrastructure files were modified. The deployed application release remains `cbf45c5`, and `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 66. R3.3 production-readiness corrections — D1–D3 and D4 investigation (17 Dec 2026)
+
+### R3.3 production smoke evidence and limitations
+* Production `cbf45c5` public checks passed on 17 Dec 2026: `/healthz` returned `ok`, `/api/v1/health` returned `{"status":"ok"}`, HTTPS certificate validation succeeded, login assets/fonts loaded, Geist typography loaded, Dark default and Light preference worked, and mobile Dark logo rendering was confirmed complete after image decode and font loading (the earlier partial logo was screenshot timing, not a persistent defect).
+* The authenticated production session contained no repositories, workspaces or sessions. Workspace tabs, composer focus/multiline/Shift+Enter/attachments, command/file palettes, file-tree/context telemetry content and authenticated workspace screenshots were therefore **NOT RUN**; no workspace was created or cloned. At the time of local verification on 17 Dec 2026, production was running `cbf45c5` with the previous Settings and Welcome Tour behavior. The D1–D5 corrections had been verified locally and were awaiting deployment.
+
+### D1 — Settings Shell Policy helper copy
+* **Root cause:** `SettingsDialog.tsx` varied the Shell Policy label with `shellCapability(system)` but rendered an unconditional helper line stating that `run_command` is refused before process spawn in production. This contradicted the enabled state (`Shell enabled`) and did not describe the unknown state.
+* **Correction:** Added pure `shellPolicyHelper(system)` in `lib/capabilities.ts` using the existing `shellCapability(system)` classification, and rendered it in Settings with existing typography/spacing plus `break-words` for narrow wrapping. Deployment capability remains separate from effective session availability (`shellState()` still applies Ask/Plan/Read-Only SSD restrictions); no toggle, backend/API change or guarantee of successful command execution was added.
+* **Final copy:**
+  * Enabled — label `Shell enabled`; helper `Commands run in the isolated runner, subject to session permissions.`
+  * Disabled — label `Shell disabled`; helper `Command execution is disabled by deployment policy.`
+  * Unknown — label `Shell unavailable`; helper `Shell availability could not be confirmed.`
+
+### D2 — Welcome Tour shell description
+* **Root cause:** The third Welcome Tour card stated that production always disables shell execution and referenced a permanent `Shell disabled` badge; the nearby source comment also described D2.1 as permanently disabling production shell execution.
+* **Correction:** Updated card 3 to capability-neutral wording while preserving its title `/next, @file & Sandboxed Tools`, all five tour titles, Previous/Next/Skip controls, keyboard navigation, dismissal persistence, replay and final action behavior. No API calls or state management were added.
+* **Final card 3 body:** `Run the next PLAN.md task with /next and reference files with @file. When enabled, shell commands run in an isolated runner under deployment policy and session permissions.`
+
+### D3 — Welcome Tour data-privacy description
+* **Root cause:** The first Welcome Tour card implied all code and secrets remain on the operator's own box, omitting that relevant code and supported attachments are sent to the configured AI provider.
+* **Correction:** Replaced that absolute claim with accurate storage/provider-processing wording while preserving the title `Welcome to Mothership Code`. Provider behavior, encryption, attachment processing and authentication were not changed.
+* **Final card 1 body:** `Mothership Code is a self-hosted AI coding workspace. Your repositories and encrypted provider keys and GitHub PATs are stored on your VPS. Relevant code and supported attachments are sent to your configured AI provider.`
+
+### D4 — Context drawer positioning investigation (investigation only; no drawer code changed)
+* **Conclusion:** **A — reporting error.** Both Files and Context drawers are docked static flex children at `lg+` as specified by DESIGN.md §6.2/§6.3 and `SlideOverDrawer`; both overlay below `lg`. The earlier smoke report only recorded the Context drawer rectangle and did not record its computed position or the central workspace width change, leading to an incorrect overlay interpretation.
+* **Isolated synthetic fixture measurements** (`/tmp/opencode/r3-3-corrections/d4-results.json`; local production build on `127.0.0.1:4396`):
+
+| Viewport | Drawer | Accessible name | Computed position | Bounding rect (x, y, w, h) | Main width before → after | Overflow | Escape / focus restoration |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1912×941 | Files | VPS Files | `static` | 1572, 44, 340, 869 | 1672 → 1332 | false | closed; focus → `Toggle VPS files drawer` |
+| 1912×941 | Context | Context & Telemetry | `static` | 1552, 44, 360, 869 | 1672 → 1312 | false | closed; focus → `Context usage 4.0%` |
+| 1440×900 | Files | VPS Files | `static` | 1100, 44, 340, 828 | 1200 → 860 | false | closed; focus → `Toggle VPS files drawer` |
+| 1440×900 | Context | Context & Telemetry | `static` | 1080, 44, 360, 828 | 1200 → 840 | false | closed; focus → `Context usage 4.0%` |
+| 1024×768 | Files | VPS Files | `static` | 684, 44, 340, 696 | 784 → 444 | false | closed; focus → `Toggle VPS files drawer` |
+| 1024×768 | Context | Context & Telemetry | `static` | 664, 44, 360, 696 | 784 → 424 | false | closed; focus → `Context usage 4.0%` |
+| 390×844 | Files | VPS Files | `absolute` | 16, 88, 374, 728 | 390 → 390 | false | closed; focus → `Toggle VPS files drawer` |
+| 390×844 | Context | Context & Telemetry | `absolute` | 16, 88, 374, 728 | 390 → 390 | false | closed; focus → `Context usage 4.0%` |
+| 320×568 | Files | VPS Files | `absolute` | 16, 88, 304, 452 | 320 → 320 | false | closed; focus → `Toggle VPS files drawer` |
+| 320×568 | Context | Context & Telemetry | `absolute` | 16, 88, 304, 452 | 320 → 320 | false | closed; focus → `Context usage 4.0%` |
+
+* **Production recheck:** Repeated read-only through the existing authenticated browser session on deployed `cbf45c5` at 1912×941: Context drawer `position: static`, rect `1552, 44, 360, 869`, main width `1672 → 1312`, no horizontal overflow, Escape closed it and returned focus to `Context usage unavailable`. No production data was modified and no drawer code was changed.
+
+### D5 — Welcome Tour keyboard focus restoration (subsequently corrected)
+* **Original observation retained as historical evidence:** The R3.3 smoke and D1–D3 verification observed that closing the tour opened from Settings → Appearance → Product Tour or Settings → About → Replay Welcome Tour with Escape left `document.activeElement` on `BODY`; the tour itself correctly focused `Skip` while open. The original D1–D3 verification note above records that pre-correction behavior and is now superseded by the correction below.
+* **Reproduced before fix:** `/tmp/opencode/r3-3-d5-focus/before-fix.json` — both Settings Appearance → Product Tour → Escape and Settings About → Replay Welcome Tour → Escape produced `tag: BODY`, `isBody: true`, while open focus was the `Skip` button inside `Welcome & Feature Tour`.
+* **Root cause:** Settings `closeSettings()` scheduled a `requestAnimationFrame` focus restore to the Settings trigger as it closed, while opening the tour removed the Settings dialog and its Product Tour/Replay button. The UI SDK Dialog had no surviving `finalFocus` target (its prior focused trigger had been unmounted), so on tour close it fell back to `body`; Settings had already consumed its one-shot restore.
+* **Correction:** Added reusable focus-target helpers in `lib/focus.ts` (`isUsableFocusTarget`, `pickUsableFocusTarget`, `findUsableFocusTarget`) using existing `isTabbableElement`/`getTabbableElements` visibility, connectedness, disabled and inert checks and never returning `body`. `WorkspaceDetails` passes the actual Product Tour button; `WorkspacePage` records the opener and resolves surviving targets (explicit trigger, original Settings opener, visible `#mobile-sidebar-trigger` fallback, then first tabbable control in `<main>` for the automatic first-login tour). `SettingsDialog.closeSettings({ restoreFocus: false })` suppresses its own restore while handing the original Settings opener to the tour, while normal Settings closing still restores to a visible tabbable opener/fallback. `WelcomeTourDialog` uses the existing UI SDK `finalFocus` prop with `suppressRestoreRef` set when `onFinish` opens CloneRepoModal (`finalFocus="none"` so focus remains inside the clone dialog), with no timeout/rAF delay; Escape, Skip, Close button, Get Started and Clone Your First Repo paths preserve five-card copy/navigation/dismissal/replay.
+* **Focus restoration matrix** (all flows run in Desktop Dark 1440×900, Desktop Light 1440×900, Mobile 390×844 and Mobile 320×568; 42 PASS / 0 FAIL / 2 NOT RUN where the mobile-only sidebar flow is not applicable on desktop):
+
+| Flow | Expected surviving target | Actual target after dismissal | Result |
+| :--- | :--- | :--- | :--- |
+| Normal Settings close (no tour) | original Settings opener | `Settings` desktop / `Settings / About` mobile | PASS (4/4) |
+| WorkspaceDetails → Product Tour → Escape | actual Product Tour button | `Product Tour` button in main | PASS (4/4) |
+| Settings → Appearance → Product Tour → Skip | original Settings opener | `Settings` desktop / `Settings / About` mobile | PASS (4/4) |
+| Settings → About → Replay Welcome Tour → Escape | original Settings opener | `Settings` desktop / `Settings / About` mobile | PASS (4/4) |
+| Settings → About → Replay Welcome Tour → Close | original Settings opener | `Settings` desktop / `Settings / About` mobile | PASS (4/4) |
+| Settings replay → Get Started (existing workspace) | original Settings opener | `Settings` desktop / `Settings / About` mobile | PASS (4/4) |
+| Automatic first-login tour → Skip (empty workspace) | visible enabled workspace control in `<main>` | `Context usage unavailable` button in main | PASS (4/4) |
+| Automatic first-login tour → Clone Your First Repo | focus retained inside Clone GitHub Repo dialog | `INPUT` inside `Clone GitHub Repo` dialog | PASS (4/4) |
+| Mobile sidebar → Settings → Replay → Escape | visible original sidebar Settings opener | `Settings` button inside `Projects and sessions` | PASS (2/2 mobile; NOT RUN desktop 2/2) |
+| Repeated replay + Escape/Skip | original Settings opener each time | `Settings` desktop / `Settings / About` mobile | PASS (4/4) |
+| Rapid Product Tour close → Settings replay close | new Settings opener (no stale restore) | `Settings` desktop / `Settings / About` mobile | PASS (4/4) |
+
+* Every restoration target was connected, visible and non-body; Tab navigation was checked from each restored target (last-element Tab exits to body where no next tabbable exists; otherwise it advanced to the next tabbable element). D1–D3 approved copy remained exact in browser checks; 0 console errors, 0 exceptions, 0 CSP violations, 0 failed requests.
+* Browser evidence: `/tmp/opencode/r3-3-d5-focus/d5-browser-results.json`, `verify-d5.log`, before-fix `/tmp/opencode/r3-3-d5-focus/before-fix.json`, and sanitized screenshots in `/tmp/opencode/r3-3-d5-focus/shots/` (44 PNGs including `before-*` and `d5-*`).
+
+### Regression tests
+* Added 6 focused frontend tests for D1–D3 across `capabilities.test.ts`, `g1-ui.test.ts`, and `production-polish.test.ts`: enabled/disabled/unknown labels and truthful helper copy, malformed/missing capability fail-closed behavior, deployment-vs-session separation (Ask/Plan/Read-Only SSD), no unconditional production refusal/availability claims, all five tour titles preserved, optional runner execution wording, accurate provider data-processing wording, and removal of the exclusive-VPS claim. Existing assertions were not weakened.
+* Added 6 focused D5 tests across `g1-ui.test.ts` and `production-polish.test.ts`: opener capture/wiring for Product Tour and Settings, surviving target resolution with mobile/main fallbacks, UI SDK `finalFocus` suppression for CloneRepoModal, existing focus-helper tabbability/connectedness checks, first-usable candidate priority and null instead of body when no target is usable. Existing source assertions were updated to the stronger new wiring where the callback changed.
+* Final web total: **501 web tests passed across 38 files** (489 baseline + 6 D1–D3 + 6 D5).
+
+### Isolated browser verification
+* Production build on synthetic local fixtures (`127.0.0.1:4396`), system capability intercepted for enabled/disabled/unknown states:
+  * Enabled: label/helper exact; no contradictory refusal; no overflow/clipping; at 320px helper wrapped cleanly (`scrollWidth = clientWidth = 262`, card width `288`, dialog width `320`).
+  * Disabled: label/helper exact; no unconditional availability/refusal contradiction; no overflow/clipping.
+  * Unknown (missing `run_command_enabled`): label/helper exact; fail-closed copy; no overflow/clipping.
+* Welcome Tour cards 1 and 3 verified in Desktop Dark (1440×900), Desktop Light (1440×900), Mobile 390×844 and Mobile 320×568: exact titles/bodies, Previous disabled on card 1, Next advances to card 2, Previous returns to card 1, keyboard ArrowRight/ArrowLeft navigation reaches/returns from card 3, Skip and Escape close, Settings → About → Replay Welcome Tour reopens, dialog stays within viewport with no horizontal overflow or text clipping. WorkspaceDetails `Product Tour` trigger restores focus to that button after Escape; Settings replay initially fell back to body in the D1–D3 observation and is now corrected by D5 above.
+* 0 console errors, 0 exceptions, 0 CSP violations, 0 failed requests; 2 expected local initial anonymous auth/me 401 log entries ignored.
+* Evidence: `/tmp/opencode/r3-3-corrections/copy-verify-results.json`, `d4-results.json`, `copy-verify.log`, `d4-run.log`, and sanitized screenshots in `/tmp/opencode/r3-3-corrections/shots/` (`settings-shell-{enabled,disabled,unknown}.png`, `settings-shell-enabled-320.png`, `tour-card{1,3}-{desktop-dark,desktop-light,mobile-390,mobile-320}.png`).
+
+### Full verification (final, sequential)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` (exit 1; cache left untouched) |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | **501 web passed (38 files) + 443 server passed (28 files)** |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed (1 file)** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+**Intermittent server test lock observed (historical D1–D3 gate):** The first full `pnpm test` run at 16:20:28 passed 495 web tests (the D1–D3 count before D5 tests) but failed `apps/server/src/services/__tests__/ship.service.test.ts` before running its 52 tests (391 passed, 52 skipped) with `SqliteError: database is locked` at `src/db/migrations.ts:255` (`sqliteTransaction`) called from `ship.service.test.ts:145`. Complete output is retained in `/tmp/opencode/r3-3-corrections/gate/test.log`. No test, migration, database setting or parallelism was modified. An immediate full rerun passed **495 web tests (38 files) + 443 server tests (28 files)**; rerun log: `/tmp/opencode/r3-3-corrections/gate/test-rerun.log`. The final D5 gate passed **501 web + 443 server + 77 E2E = 1,021** without the lock recurring; logs: `/tmp/opencode/r3-3-d5-focus/gate/`.
+
+### Remaining untested production workflows and state
+* At the time of local verification on 17 Dec 2026, the corrected Settings/Tour copy and Welcome Tour focus restoration had been verified locally and were awaiting deployment; production was still running `cbf45c5` with the previous copy and focus behavior.
+* Authenticated production workspace tabs, composer focus/multiline/attachments, command/file palettes, file-tree/context content and workspace screenshots remain **NOT RUN** because production has no workspaces/sessions and creating or cloning one was prohibited.
+* Live runner shell execution, Nexus Auto inference, recording and HackerSquad submission remain deferred to R3.4/recording and were not performed. `PLAN.md` **R3 remains unchecked**.

@@ -24,8 +24,8 @@ import {
   type PricingFilter,
 } from '@/lib/model-filters';
 import { buildProviderCreateInput } from '@/lib/provider-form';
-import { shellCapability } from '@/lib/capabilities';
-import { getTabbableElements, isVisibleElement } from '@/lib/focus';
+import { shellCapability, shellPolicyHelper } from '@/lib/capabilities';
+import { getTabbableElements, isTabbableElement, isVisibleElement } from '@/lib/focus';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { resetWelcomeTour } from '@/lib/welcome-tour';
 import { MothershipMark } from '@/components/brand/MothershipMark';
@@ -127,7 +127,7 @@ export function SettingsDialog({
   onSignOut,
   domain = 'localhost',
 }: {
-  onOpenTour?: () => void;
+  onOpenTour?: (trigger?: HTMLElement | null) => void;
   onSignOut?: () => void;
   domain?: string;
 }) {
@@ -345,32 +345,33 @@ export function SettingsDialog({
     setConfirmRemoveProviderId(null);
   }
 
-  function closeSettings(): void {
+  function closeSettings({ restoreFocus = true }: { restoreFocus?: boolean } = {}): void {
     clearSensitiveDrafts();
     setSectionQuery('');
-    pendingRestoreRef.current = settingsTrigger;
+    pendingRestoreRef.current = restoreFocus ? settingsTrigger : null;
     setSettingsOpen(false);
   }
 
   // Focus restoration runs after the overlay has closed. If the opening trigger
   // was the mobile sidebar Settings button (now hidden), fall back to the
-  // visible mobile sidebar trigger.
+  // visible mobile sidebar trigger. A tour opened from Settings takes over focus
+  // restoration instead of competing with this effect.
   useEffect(() => {
     if (settingsOpen) return;
     const pending = pendingRestoreRef.current;
     if (!pending) return;
     pendingRestoreRef.current = null;
     const frame = requestAnimationFrame(() => {
-      if (isVisibleElement(settingsTrigger)) {
+      if (isVisibleElement(settingsTrigger) && isTabbableElement(settingsTrigger)) {
         settingsTrigger?.focus();
         return;
       }
       const fallback = document.getElementById('mobile-sidebar-trigger');
-      if (isVisibleElement(fallback)) {
+      if (isVisibleElement(fallback) && isTabbableElement(fallback)) {
         fallback.focus();
         return;
       }
-      if (isVisibleElement(pending)) pending.focus();
+      if (isVisibleElement(pending) && isTabbableElement(pending)) pending.focus();
     });
     return () => cancelAnimationFrame(frame);
   }, [settingsOpen, settingsTrigger]);
@@ -591,7 +592,7 @@ export function SettingsDialog({
       className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-canvas focus:outline-hidden"
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-sidebar px-3">
-        <button type="button" onClick={closeSettings} className={buttonClass}>
+        <button type="button" onClick={() => closeSettings()} className={buttonClass}>
           <span>← Back to app</span>
         </button>
         <h1 className="truncate text-section-title font-semibold text-ink">Settings</h1>
@@ -868,8 +869,8 @@ export function SettingsDialog({
                       <button
                         type="button"
                         onClick={() => {
-                          closeSettings();
-                          onOpenTour();
+                          closeSettings({ restoreFocus: false });
+                          onOpenTour?.(settingsTrigger);
                         }}
                         className={cn(buttonClass, 'w-fit')}
                       >
@@ -1513,8 +1514,8 @@ export function SettingsDialog({
                             ? 'Shell enabled'
                             : 'Shell unavailable'}
                       </p>
-                      <p className="mt-1 text-micro text-ink-secondary">
-                        `run_command` is refused before process spawn in production.
+                      <p className="mt-1 break-words text-micro text-ink-secondary">
+                        {shellPolicyHelper(system)}
                       </p>
                     </div>
                     <div className="rounded-md border border-line bg-card p-3">
@@ -1584,8 +1585,8 @@ export function SettingsDialog({
                       onClick={() => {
                         resetWelcomeTour();
                         setPreferences({ showWelcomeTour: true });
-                        closeSettings();
-                        onOpenTour();
+                        closeSettings({ restoreFocus: false });
+                        onOpenTour?.(settingsTrigger);
                       }}
                       className={buttonClass}
                     >

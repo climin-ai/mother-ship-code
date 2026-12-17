@@ -143,3 +143,21 @@ export function shellPolicyLabel(
   if (capability === 'unknown') return 'Shell unavailable';
   return capability === 'enabled' ? 'Shell enabled' : 'Shell disabled';
 }
+
+/**
+ * Deployment-level shell policy helper for Settings. This describes the
+ * deployment capability only; effective session restrictions (Ask/Plan/
+ * Read-Only SSD) are applied separately by shellState().
+ */
+export function shellPolicyHelper(
+  system: { run_command_enabled?: boolean } | null | undefined,
+): string {
+  const capability = shellCapability(system);
+  if (capability === 'enabled') {
+    return 'Commands run in the isolated runner, subject to session permissions.';
+  }
+  if (capability === 'disabled') {
+    return 'Command execution is disabled by deployment policy.';
+  }
+  return 'Shell availability could not be confirmed.';
+}

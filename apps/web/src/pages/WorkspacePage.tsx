@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CircleNotch } from '@phosphor-icons/react';
 import { api } from '@/lib/api';
+import { findUsableFocusTarget } from '@/lib/focus';
 import { InspectorProvider } from '@/store/inspector-store';
 import { Toaster } from '@/components/ui/toast';
 import { SessionProvider, useSessionStore } from '@/store/session-store';
@@ -40,6 +41,28 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
   const [tourOpen, setTourOpen] = useState(
     () => preferences.showWelcomeTour && !isWelcomeTourDismissed(),
   );
+  const tourReturnFocusRef = useRef<HTMLElement | null>(null);
+  const tourFromSettingsRef = useRef(false);
+
+  function openTourFromDetails(trigger?: HTMLElement): void {
+    tourReturnFocusRef.current = trigger ?? null;
+    tourFromSettingsRef.current = false;
+    setTourOpen(true);
+  }
+
+  function openTourFromSettings(trigger?: HTMLElement | null): void {
+    tourReturnFocusRef.current = trigger ?? null;
+    tourFromSettingsRef.current = true;
+    setTourOpen(true);
+  }
+
+  function resolveTourFocusTarget(): HTMLElement | null {
+    const candidates: Array<Element | null | undefined> = [tourReturnFocusRef.current];
+    if (tourFromSettingsRef.current) {
+      candidates.push(document.getElementById('mobile-sidebar-trigger'));
+    }
+    return findUsableFocusTarget(candidates, document.querySelector('main'));
+  }
 
   return (
     <div className="flex h-full max-h-full w-full min-w-0 flex-col overflow-hidden bg-canvas h-dvh pb-[env(safe-area-inset-bottom)]">
@@ -74,7 +97,7 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
             </div>
           ) : !activeWorkspace ? (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <WorkspaceDetails onOpenTour={() => setTourOpen(true)} />
+              <WorkspaceDetails onOpenTour={openTourFromDetails} />
             </div>
           ) : activeSession ? (
             // Keyed so switching sessions starts a clean streaming thread.
@@ -83,7 +106,7 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
             </ErrorBoundary>
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <WorkspaceDetails onOpenTour={() => setTourOpen(true)} />
+              <WorkspaceDetails onOpenTour={openTourFromDetails} />
             </div>
           )}
         </main>
@@ -101,18 +124,19 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
       {preferences.showStatusBar ? <StatusBar /> : null}
 
       <CloneRepoModal />
-      <SettingsDialog
-        onOpenTour={() => setTourOpen(true)}
-        onSignOut={onSignedOut}
-        domain={domain}
-      />
+      <SettingsDialog onOpenTour={openTourFromSettings} onSignOut={onSignedOut} domain={domain} />
       <ModelProviderModal />
       <WelcomeTourDialog
         open={tourOpen}
         onOpenChange={setTourOpen}
         hasWorkspace={Boolean(activeWorkspace)}
+        resolveFocusTarget={resolveTourFocusTarget}
         onFinish={() => {
-          if (!activeWorkspace) openCloneModal();
+          if (!activeWorkspace) {
+            openCloneModal();
+            return true;
+          }
+          return false;
         }}
       />
     </div>
