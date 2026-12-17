@@ -66,6 +66,11 @@ export function fallbackModelOptions(
       ...(entry.contextLimit !== undefined ? { context_limit: entry.contextLimit } : {}),
       pricing_tier: 'unknown',
       supports_vision: isVisionSupported(provider.slug, entry.id),
+      ...(entry.supportedInputs !== undefined ? { supported_inputs: entry.supportedInputs } : {}),
+      ...(entry.supportsReasoning !== undefined
+        ? { supports_reasoning: entry.supportsReasoning }
+        : {}),
+      ...(entry.reasoningLevels !== undefined ? { reasoning_levels: entry.reasoningLevels } : {}),
     });
   }
 

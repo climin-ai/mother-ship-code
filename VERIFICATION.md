@@ -5575,3 +5575,42 @@ This section and the current-target updates in `PLAN.md` and `docs/MARKETING.md`
 
 ### Documentation reconciliation state
 This section and the recording-target updates in `PLAN.md` and `docs/MARKETING.md` are documentation-only follow-up work for application release `8cf6568`. No application, test, configuration, deployment or infrastructure files were modified. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 68. Visual UI, provider metadata and About/attribution polish pass (17 Dec 2026)
+
+### Implemented
+* **Dialog header close alignment:** `ModelProviderModal`, `WelcomeTourDialog` and `CloneRepoModal` now pass `showCloseButton={false}` to `DialogContent` and render the close control inside a horizontal `DialogHeader` row (`flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3`) using `DialogClose` + `Button variant="ghost" size="icon-sm"` + `X`, keeping the button centered above the hairline.
+* **Provider `/models` metadata:** extended `providerModelOptionSchema` and `ModelCatalogEntry` with optional `supported_inputs`, `supports_reasoning` and `reasoning_levels` (plus `supportedInputs` catalog defaults on `fireworks/auto`). Expanded `parseContextLimit` to read `context_length`, `contextLength`, `max_context_length`, `context_window` and `max_model_len`; added capability parsing for modalities, vision/image flags, tool flags/parameters, reasoning flags/parameters and valid effort arrays; inherited fetched `context_limit`/`reasoning_levels` into `fireworks/auto` from either `auto` or `accounts/fireworks/routers/nexus`. F4 `isVisionSupported` remains strictly gated by explicit `MODEL_CATALOGS` opt-in (`fireworks/auto`), and fetched `/models` claims never enable server-side image bytes.
+* **Provider modal info rail:** added Reasoning summary (`Supported` + API-advertised levels, `Model-managed`, `Unverified`), clean Model Capacity formatting (`1M context`, `128k context`, `Router-managed`, `unavailable`), and Supported Inputs neutral pills (`Text`, `Image`, `Tools`; `Text` fallback). API-advertised reasoning levels are marked with a subtle neutral dot and title.
+* **Workspace sub-header:** replaced the duplicated provider/model/effort readout with a compact `Setup Provider` trigger (`Cpu` icon, label visible at `@2xl/canvas`, `aria-label="Setup provider"`, `title="Setup provider"`) that still opens the provider modal; the composer retains active provider/model/effort details.
+* **Login and About attribution:** added the Fireworks Nexus trademark/attribution note to the login showcase and the About footer; enriched About with a Maintainer & Agentic AI Builder card (`/zvirox-logo.png`, `@zvirox`, bio and links) and a Native AI Gateway card (framed `/climin-logo.png`, `Climin AI Gateway`, `climin-ai-gateway`, description and link). Logos were resized with existing `sharp`: `zvirox-logo.png` 280×142, `climin-logo.png` 256×256, both transparent PNGs served same-origin.
+* Updated `DESIGN.md` (§6.1–§6.4), `ARCHITECTURE.md` (§2 public assets), `docs/API.md` (§3.2), provider service tests, and `g5-ui.test.ts`/`g8-ui.test.ts`.
+
+### Browser verification (isolated production build)
+Served the production build from `apps/server` at `http://127.0.0.1:4398` with synthetic local fixtures and a mocked `/api/v1/providers/:id/models` response; headless Helium/Chromium at `1440×900` Dark and Light:
+
+* **LoginPage:** attribution note visible in both themes, exact text `Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration attribution; Mothership Code is an independent project.`, color `rgb(163, 170, 180)`, `10.5px`, rect `x=73 y=807 w=576 h=28`, no horizontal overflow (`scrollWidth=innerWidth=1440`).
+* **WorkspaceSubHeader:** `Setup Provider` button present with `aria-label`/`title` `Setup provider`, header text `ui-polish / UI polish verification — Setup Provider`, no duplicate `Nexus Auto`/provider/model readout in the sub-header, no overflow.
+* **ModelProviderModal:** close button inside header, `buttonBottomBeforeHeaderBottom=true`, `centerDelta=0.5px`, `position=static` (header `top=46 bottom=103 height=57`, button `top=58 bottom=90 height=32` in both themes). Metadata: Nexus Auto `Reasoning = Supported · Low · Medium · High`, `Model Capacity = 1M context`, `Supported Inputs = Text, Image, Tools`, 3 API-advertised reasoning markers; 128k model `128k context`, `Supported · Low · High`, `Text, Image`; bare model `unavailable`, `Unverified`, `Text` fallback. Six Reasoning Effort buttons preserved.
+* **WelcomeTourDialog:** close button inside header, `buttonBottomBeforeHeaderBottom=true`, `centerDelta=0.5px`, `position=static` (header `top=318 bottom=375 height=57`, button `top=330 bottom=362 height=32` in both themes).
+* **SettingsDialog → About:** both logos loaded (`naturalWidth=280×142` Zvirox, `256×256` Climin; rendered `70.98×36` and `32×32`), `@zvirox` maintainer card, `Climin AI Gateway` native gateway card, links and trademark/copyright footer verified in Dark and Light, no horizontal overflow.
+* **Runtime/CSP:** 0 unexpected console errors, 0 JavaScript exceptions, 0 CSP violations, 0 failed requests; 6 expected anonymous `GET /api/v1/auth/me` 401 responses during public login loads.
+* **Screenshots:** `/tmp/opencode/ui-polish-58/shots/` — `login-{dark,light}-1440.png`, `subheader-{dark,light}-1440.png`, `provider-modal-{dark,light}-1440.png`, `welcome-tour-{dark,light}-1440.png`, `settings-about-{dark,light}-1440.png`.
+* **Evidence:** `/tmp/opencode/ui-polish-58/results.json`, `verify.log`, `setup-fixtures.sh`, `verify.mjs`, `cdp-lib.mjs`.
+
+### Verification (final, sequential)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` (exit 1; cache left untouched) |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | **507 web passed (38 files) + 445 server passed (28 files)** |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed (1 file)** |
+| `pnpm -r build` | clean; production output includes `apps/web/dist/theme.js` and new public logos |
+| `git diff --check` | clean |
+
+* **Total automated tests:** **1,029** (507 web + 445 server + 77 E2E); added 6 web tests and 2 server tests for the new UI/API metadata and attribution contracts.
+* All changes remain unstaged and uncommitted for review; no application dependencies, configuration, infrastructure or operator files were modified. `PLAN.md` **R3 remains unchecked**.

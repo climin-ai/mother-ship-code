@@ -1543,56 +1543,152 @@ export function SettingsDialog({
               ) : null}
 
               {!showSearchFallback && activeSection === 'about' ? (
-                <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-3 py-6 text-center">
-                  <MothershipMark className="h-12 w-12" />
-                  <h2 className="text-page-title text-ink">Mothership Code</h2>
-                  <p className="font-mono text-code text-ink-secondary">Version 1.0.0</p>
-                  <p className="text-body text-ink-secondary">
-                    TypeScript · React 19 · Hono · Tailwind CSS · SQLite WAL · Vercel AI SDK
-                  </p>
-                  <p className="text-ui text-ink">
-                    “Built for the Fireworks Ultra-fast Buildathon”
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-ui">
-                    <a
-                      href={`https://${domain}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      {domain}
-                    </a>
-                    <a
-                      href="https://github.com/climin-ai/mother-ship-code"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      GitHub
-                    </a>
-                    <a
-                      href="https://github.com/climin-ai/mother-ship-code/tree/main/docs"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      Docs
-                    </a>
+                <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 py-6">
+                  <div className="flex flex-col items-center gap-3 text-center">
+                    <MothershipMark className="h-12 w-12" />
+                    <h2 className="text-page-title text-ink">Mothership Code</h2>
+                    <p className="font-mono text-code text-ink-secondary">Version 1.0.0</p>
+                    <p className="text-body text-ink-secondary">
+                      TypeScript · React 19 · Hono · Tailwind CSS · SQLite WAL · Vercel AI SDK
+                    </p>
+                    <p className="text-ui text-ink">
+                      “Built for the Fireworks Ultra-fast Buildathon”
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-ui">
+                      <a
+                        href={`https://${domain}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        {domain}
+                      </a>
+                      <a
+                        href="https://github.com/climin-ai/mother-ship-code"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        GitHub
+                      </a>
+                      <a
+                        href="https://github.com/climin-ai/mother-ship-code/tree/main/docs"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-card px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-elevated hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        Docs
+                      </a>
+                    </div>
+                    {onOpenTour ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetWelcomeTour();
+                          setPreferences({ showWelcomeTour: true });
+                          closeSettings({ restoreFocus: false });
+                          onOpenTour?.(settingsTrigger);
+                        }}
+                        className={buttonClass}
+                      >
+                        Replay Welcome Tour
+                      </button>
+                    ) : null}
                   </div>
-                  {onOpenTour ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetWelcomeTour();
-                        setPreferences({ showWelcomeTour: true });
-                        closeSettings({ restoreFocus: false });
-                        onOpenTour?.(settingsTrigger);
-                      }}
-                      className={buttonClass}
-                    >
-                      Replay Welcome Tour
-                    </button>
-                  ) : null}
+
+                  <section className="rounded-xl border border-line bg-card p-4">
+                    <div className="flex items-start gap-3">
+                      <img
+                        src="/zvirox-logo.png"
+                        alt="Zvirox"
+                        className="h-9 w-auto object-contain"
+                      />
+                      <div className="min-w-0">
+                        <h3 className="text-section-title text-ink">
+                          Maintainer &amp; Agentic AI Builder
+                        </h3>
+                        <p className="mt-1 text-ui font-medium text-ink">
+                          Prakashpuri Gauswami (@zvirox)
+                        </p>
+                        <p className="mt-1 text-micro text-ink-secondary">
+                          Cybersecurity Analyst &amp; SOC Practitioner · Agentic AI Builder ·
+                          Gujarat, India
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-ui text-ink-secondary">
+                      Orchestrates AI coding agents to architect privacy-first Linux, web, and
+                      Android software under the Zvirox open-source project.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-ui">
+                      <a
+                        href="https://zvirox.in"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        zvirox.in
+                      </a>
+                      <a
+                        href="https://github.com/zvirox"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        GitHub
+                      </a>
+                      <a
+                        href="mailto:info@zvirox.in"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        info@zvirox.in
+                      </a>
+                      <a
+                        href="mailto:zvirox@proton.me"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        zvirox@proton.me
+                      </a>
+                    </div>
+                  </section>
+
+                  <section className="rounded-xl border border-line bg-card p-4">
+                    <div className="flex items-start gap-3">
+                      <div className="shrink-0 rounded-md border border-line bg-[#FFFFFF] p-1">
+                        <img
+                          src="/climin-logo.png"
+                          alt="Climin AI"
+                          className="h-8 w-8 object-contain"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-section-title text-ink">Native AI Gateway</h3>
+                        <p className="mt-1 text-ui font-medium text-ink">Climin AI Gateway</p>
+                        <p className="mt-1 font-mono text-code text-ink-secondary">
+                          climin-ai-gateway
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-ui text-ink-secondary">
+                      Native AI Gateway for Mothership Code — unified TypeScript inference gateway,
+                      billing, and model qualification platform for coders.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-ui">
+                      <a
+                        href="https://github.com/climin-ai"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md border border-line bg-elevated px-2.5 py-1.5 text-ink underline-offset-2 hover:bg-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        github.com/climin-ai
+                      </a>
+                    </div>
+                  </section>
+
+                  <p className="border-t border-line pt-4 text-center text-micro text-ink-secondary">
+                    Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration
+                    attribution; Mothership Code is an independent project. © 2026 Mothership Code.
+                  </p>
                 </div>
               ) : null}
             </div>

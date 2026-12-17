@@ -1,8 +1,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { CircleNotch } from '@phosphor-icons/react';
+import { CircleNotch, X } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { isVisibleElement } from '@/lib/focus';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -105,9 +111,15 @@ export function CloneRepoModal() {
 
   return (
     <Dialog open={cloneModalOpen} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-0 overflow-y-auto p-0 sm:max-w-md">
-        <DialogHeader className="border-b border-border px-4 py-3">
+      <DialogContent
+        className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-0 overflow-y-auto p-0 sm:max-w-md"
+        showCloseButton={false}
+      >
+        <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0">
           <DialogTitle className="text-section-title">Clone GitHub Repo</DialogTitle>
+          <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
+            <X aria-hidden="true" />
+          </DialogClose>
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit}>

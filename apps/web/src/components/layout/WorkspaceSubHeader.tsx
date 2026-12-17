@@ -9,7 +9,6 @@ import {
   TreeStructure,
   X,
 } from '@phosphor-icons/react';
-import { REASONING_EFFORT_LABELS } from '@mothership/shared';
 import { cn, latestCompletedRun } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -32,15 +31,7 @@ import { ContextRing } from '@/components/canvas/ContextRing';
 export function WorkspaceSubHeader() {
   const { activeWorkspace, drawer, setDrawer } = useWorkspaceStore();
   const { telemetry } = useInspectorStore();
-  const {
-    activeSession,
-    renameSession,
-    deleteSession,
-    selectedProvider,
-    selectedModelId,
-    reasoningEffort,
-    openProviderModal,
-  } = useSessionStore();
+  const { activeSession, renameSession, deleteSession, openProviderModal } = useSessionStore();
 
   const [renaming, setRenaming] = useState(false);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
@@ -213,25 +204,17 @@ export function WorkspaceSubHeader() {
           <TreeStructure aria-hidden="true" />
         </Button>
 
-        {/* R28: provider details collapse into a labelled icon trigger based on
+        {/* R28: setup control stays compact and collapses to an icon based on
             the available central canvas width, not the full viewport width. */}
         <Button
           variant="ghost"
           onClick={(event) => openProviderModal(event.currentTarget)}
-          title="Choose provider, model and reasoning effort"
-          aria-label="Choose provider, model and reasoning effort"
+          title="Setup provider"
+          aria-label="Setup provider"
           className="h-8 shrink-0 px-2 @2xl/canvas:px-3"
         >
           <Cpu aria-hidden="true" className="shrink-0" />
-          <span className="hidden max-w-[140px] truncate @2xl/canvas:inline">
-            {selectedProvider?.name ?? 'No provider'}
-          </span>
-          <span className="hidden max-w-[120px] truncate font-mono text-code text-ink @2xl/canvas:inline">
-            {selectedModelId?.split('/').pop() ?? '—'}
-          </span>
-          <span className="hidden font-mono text-code text-ink-secondary @2xl/canvas:inline">
-            {REASONING_EFFORT_LABELS[reasoningEffort]}
-          </span>
+          <span className="hidden @2xl/canvas:inline">Setup Provider</span>
         </Button>
       </div>
 

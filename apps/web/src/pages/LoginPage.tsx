@@ -123,6 +123,10 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
           <p className="mt-5 max-w-xl border-b border-line pb-3 font-mono text-micro text-[#F2F4F7] max-sm:mt-3">
             {SHOWCASE_FEATURES.join(' · ')}
           </p>
+          <p className="mt-2 max-w-xl text-micro text-[#A3AAB4]">
+            Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration attribution;
+            Mothership Code is an independent project.
+          </p>
         </div>
       </section>
 

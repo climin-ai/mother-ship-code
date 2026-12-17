@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+export const PROVIDER_MODEL_INPUTS = ['text', 'image', 'tools'] as const;
+export const providerModelInputSchema = z.enum(PROVIDER_MODEL_INPUTS);
+export type ProviderModelInput = z.infer<typeof providerModelInputSchema>;
+
 /**
  * Verified preset defaults and explicit vision opt-ins for built-in providers.
  * Live model IDs fetched from any provider (built-in or custom) are accepted as
@@ -17,6 +21,12 @@ export interface ModelCatalogEntry {
    * (docs/API.md §3.5.1, ARCHITECTURE.md §3.2.1).
    */
   supportsVision?: boolean;
+  /** Provider-advertised input capabilities for display metadata only. */
+  supportedInputs?: ProviderModelInput[];
+  /** Provider-advertised reasoning support for display metadata only. */
+  supportsReasoning?: boolean;
+  /** Provider-advertised reasoning effort levels, when explicitly published. */
+  reasoningLevels?: ReasoningEffort[];
 }
 
 export const PROVIDER_SLUGS = ['fireworks', 'climin', 'custom'] as const;
@@ -35,6 +45,7 @@ export const MODEL_CATALOGS: Record<ProviderSlug, ModelCatalogEntry[]> = {
       id: 'auto',
       label: 'Nexus Auto',
       supportsVision: true,
+      supportedInputs: ['text', 'image', 'tools'],
     },
   ],
   climin: [
@@ -80,6 +91,9 @@ export const providerModelOptionSchema = z
     context_limit: z.number().int().positive().optional(),
     pricing_tier: providerModelPricingTierSchema,
     supports_vision: z.boolean(),
+    supported_inputs: z.array(providerModelInputSchema).optional(),
+    supports_reasoning: z.boolean().optional(),
+    reasoning_levels: z.array(reasoningEffortSchema).optional(),
   })
   .strict();
 

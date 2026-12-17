@@ -1,10 +1,14 @@
 import {
   isVisionSupported,
   MODEL_CATALOGS,
+  PROVIDER_MODEL_INPUTS,
   providerBaseUrlSchema,
+  REASONING_EFFORTS,
+  type ProviderModelInput,
   type ProviderModelOption,
   type ProviderModelPricingTier,
   type ProviderSlug,
+  type ReasoningEffort,
 } from '@mothership/shared';
 import { decryptSecret } from '../auth/crypto.js';
 import type { ProviderRow } from '../db/queries.js';
@@ -59,19 +63,30 @@ export function mergeProviderModels(
     if (!merged.has(option.id)) merged.set(option.id, option);
   }
 
+  const nexusRouter =
+    provider.slug === 'fireworks'
+      ? fetched.find((option) => option.id === 'accounts/fireworks/routers/nexus')
+      : undefined;
   const catalog = MODEL_CATALOGS[provider.slug as ProviderSlug] ?? [];
   for (const entry of catalog) {
     const existing = merged.get(entry.id);
+    const contextLimit =
+      entry.contextLimit ?? existing?.context_limit ?? nexusRouter?.context_limit;
+    const supportedInputs =
+      entry.supportedInputs ?? existing?.supported_inputs ?? nexusRouter?.supported_inputs;
+    const supportsReasoning =
+      entry.supportsReasoning ?? existing?.supports_reasoning ?? nexusRouter?.supports_reasoning;
+    const reasoningLevels =
+      entry.reasoningLevels ?? existing?.reasoning_levels ?? nexusRouter?.reasoning_levels;
     const verified: ProviderModelOption = {
       id: entry.id,
       label: entry.label,
-      ...(entry.contextLimit !== undefined
-        ? { context_limit: entry.contextLimit }
-        : existing?.context_limit !== undefined
-          ? { context_limit: existing.context_limit }
-          : {}),
+      ...(contextLimit !== undefined ? { context_limit: contextLimit } : {}),
       pricing_tier: existing?.pricing_tier ?? 'unknown',
       supports_vision: isVisionSupported(provider.slug, entry.id),
+      ...(supportedInputs !== undefined ? { supported_inputs: supportedInputs } : {}),
+      ...(supportsReasoning !== undefined ? { supports_reasoning: supportsReasoning } : {}),
+      ...(reasoningLevels !== undefined ? { reasoning_levels: reasoningLevels } : {}),
     };
     merged.set(entry.id, verified);
   }
@@ -114,7 +129,13 @@ function parsePricingTier(item: Record<string, unknown>, id: string): ProviderMo
   return 'unknown';
 }
 
-function parseContextLimit(value: unknown): number | undefined {
+function parseContextLimit(record: Record<string, unknown>): number | undefined {
+  const value =
+    record.context_length ??
+    record.contextLength ??
+    record.max_context_length ??
+    record.context_window ??
+    record.max_model_len;
   const parsed =
     typeof value === 'number'
       ? value
@@ -123,6 +144,185 @@ function parseContextLimit(value: unknown): number | undefined {
         : NaN;
   if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
   return Math.trunc(parsed);
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function normalizeStringList(value: unknown): string[] {
+  if (typeof value === 'string') {
+    const trimmed = value.trim().toLowerCase();
+    return trimmed.length > 0 ? [trimmed] : [];
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+}
+
+function parseCapabilityFlag(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (
+      [
+        'true',
+        'yes',
+        'supported',
+        'enabled',
+        'available',
+        'on',
+        'image',
+        'vision',
+        'tools',
+      ].includes(normalized)
+    ) {
+      return true;
+    }
+    if (
+      ['false', 'no', 'unsupported', 'disabled', 'unavailable', 'none', 'off'].includes(normalized)
+    ) {
+      return false;
+    }
+    return undefined;
+  }
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record.supported === 'boolean') return record.supported;
+    if (typeof record.enabled === 'boolean') return record.enabled;
+    return true;
+  }
+  return undefined;
+}
+
+function parseSupportedInputs(record: Record<string, unknown>): ProviderModelInput[] | undefined {
+  const architecture = asRecord(record.architecture);
+  const capabilities = asRecord(record.capabilities);
+  const inputs = new Set<ProviderModelInput>();
+  let hasCapability = false;
+
+  const modalitySources = [
+    architecture?.input_modalities,
+    record.input_modalities,
+    record.modalities,
+  ];
+  for (const source of modalitySources) {
+    if (source === undefined) continue;
+    hasCapability = true;
+    const modalities = normalizeStringList(source);
+    if (modalities.some((modality) => modality.includes('text'))) inputs.add('text');
+    if (modalities.some((modality) => modality.includes('image') || modality.includes('vision'))) {
+      inputs.add('image');
+    }
+  }
+
+  const imageFlags = [record.supports_image_input, record.supports_vision, capabilities?.vision];
+  for (const flag of imageFlags) {
+    const parsed = parseCapabilityFlag(flag);
+    if (parsed === undefined) continue;
+    hasCapability = true;
+    if (parsed) inputs.add('image');
+  }
+
+  const toolFlags = [record.supports_tools, record.supports_tool_use, capabilities?.tools];
+  for (const flag of toolFlags) {
+    const parsed = parseCapabilityFlag(flag);
+    if (parsed === undefined) continue;
+    hasCapability = true;
+    if (parsed) inputs.add('tools');
+  }
+
+  const supportedParameters = normalizeStringList(record.supported_parameters);
+  if (supportedParameters.length > 0) {
+    hasCapability = true;
+    if (
+      supportedParameters.some(
+        (parameter) =>
+          parameter === 'tools' ||
+          parameter === 'tool_choice' ||
+          parameter === 'tool_use' ||
+          parameter === 'tool-use',
+      )
+    ) {
+      inputs.add('tools');
+    }
+  }
+
+  if (!hasCapability) return undefined;
+  inputs.add('text');
+  return PROVIDER_MODEL_INPUTS.filter((input) => inputs.has(input));
+}
+
+function parseReasoningLevels(record: Record<string, unknown>): ReasoningEffort[] | undefined {
+  const capabilities = asRecord(record.capabilities);
+  const capabilityReasoning = asRecord(capabilities?.reasoning);
+  const reasoning = asRecord(record.reasoning);
+  const candidates = [
+    record.reasoning_levels,
+    record.reasoningLevels,
+    record.reasoning_efforts,
+    record.reasoningEfforts,
+    record.supported_reasoning_efforts,
+    capabilities?.reasoning_levels,
+    capabilities?.reasoningLevels,
+    capabilityReasoning?.levels,
+    reasoning?.levels,
+  ];
+  for (const candidate of candidates) {
+    if (!Array.isArray(candidate)) continue;
+    const valid = new Set<ReasoningEffort>();
+    for (const value of candidate) {
+      if (typeof value !== 'string') continue;
+      const normalized = value.trim().toLowerCase();
+      if ((REASONING_EFFORTS as readonly string[]).includes(normalized)) {
+        valid.add(normalized as ReasoningEffort);
+      }
+    }
+    if (valid.size > 0) return REASONING_EFFORTS.filter((effort) => valid.has(effort));
+  }
+  return undefined;
+}
+
+function parseReasoningSupport(
+  record: Record<string, unknown>,
+  levels: ReasoningEffort[] | undefined,
+): boolean | undefined {
+  const capabilities = asRecord(record.capabilities);
+  const flags = [record.supports_reasoning, record.reasoning, capabilities?.reasoning];
+  let explicit: boolean | undefined;
+
+  for (const flag of flags) {
+    if (
+      typeof flag === 'string' &&
+      (REASONING_EFFORTS as readonly string[]).includes(flag.trim().toLowerCase())
+    ) {
+      explicit = true;
+      continue;
+    }
+    const parsed = parseCapabilityFlag(flag);
+    if (parsed === undefined) continue;
+    explicit = explicit === undefined ? parsed : explicit || parsed;
+  }
+
+  const supportedParameters = normalizeStringList(record.supported_parameters);
+  if (
+    supportedParameters.some(
+      (parameter) =>
+        parameter === 'reasoning' ||
+        parameter === 'include_reasoning' ||
+        parameter === 'reasoning_effort',
+    )
+  ) {
+    explicit = true;
+  }
+
+  if (levels && levels.length > 0) return explicit ?? true;
+  return explicit;
 }
 
 function parseModelOption(item: unknown, provider: ProviderIdentity): ProviderModelOption | null {
@@ -135,7 +335,10 @@ function parseModelOption(item: unknown, provider: ProviderIdentity): ProviderMo
 
   const label =
     typeof record.name === 'string' && record.name.trim().length > 0 ? record.name.trim() : id;
-  const contextLimit = parseContextLimit(record.context_length ?? record.contextLength);
+  const contextLimit = parseContextLimit(record);
+  const supportedInputs = parseSupportedInputs(record);
+  const reasoningLevels = parseReasoningLevels(record);
+  const supportsReasoning = parseReasoningSupport(record, reasoningLevels);
 
   return {
     id,
@@ -143,6 +346,9 @@ function parseModelOption(item: unknown, provider: ProviderIdentity): ProviderMo
     ...(contextLimit !== undefined ? { context_limit: contextLimit } : {}),
     pricing_tier: parsePricingTier(record, id),
     supports_vision: isVisionSupported(provider.slug, id),
+    ...(supportedInputs !== undefined ? { supported_inputs: supportedInputs } : {}),
+    ...(supportsReasoning !== undefined ? { supports_reasoning: supportsReasoning } : {}),
+    ...(reasoningLevels !== undefined ? { reasoning_levels: reasoningLevels } : {}),
   };
 }
 

@@ -184,3 +184,75 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('Replay Welcome Tour');
   });
 });
+
+describe('R3.3 visual UI, model metadata and attribution polish', () => {
+  const settings = source('components/settings/SettingsDialog.tsx');
+
+  it('places close controls inside bordered dialog headers', () => {
+    for (const relative of [
+      'components/modals/ModelProviderModal.tsx',
+      'components/modals/WelcomeTourDialog.tsx',
+      'components/modals/CloneRepoModal.tsx',
+    ]) {
+      const dialog = source(relative);
+      expect(dialog).toContain('showCloseButton={false}');
+      expect(dialog).toContain(
+        'flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3',
+      );
+      expect(dialog).toContain(
+        'DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}',
+      );
+      expect(dialog).toContain('<X aria-hidden="true" />');
+    }
+  });
+
+  it('uses the compact Setup Provider trigger in the workspace sub-header', () => {
+    const subheader = source('components/layout/WorkspaceSubHeader.tsx');
+    expect(subheader).toContain('title="Setup provider"');
+    expect(subheader).toContain('aria-label="Setup provider"');
+    expect(subheader).toContain('Setup Provider');
+    expect(subheader).toContain('<Cpu aria-hidden="true" className="shrink-0" />');
+    expect(subheader).toContain('openProviderModal(event.currentTarget)');
+    expect(subheader).not.toContain('Choose provider, model and reasoning effort');
+    expect(subheader).not.toContain('selectedProvider?.name');
+  });
+
+  it('shows model metadata in the provider rail and enriched About attribution cards', () => {
+    const modal = source('components/modals/ModelProviderModal.tsx');
+    expect(modal).toContain('Supported Inputs');
+    expect(modal).toContain('formatReasoningSummary');
+    expect(modal).toContain('formatSupportedInputs');
+    expect(modal).toContain('Router-managed');
+    expect(modal).toContain('M context');
+    expect(modal).toContain('k context');
+    expect(modal).toContain('supported_inputs');
+    expect(modal).toContain('reasoning_levels');
+
+    const settingsText = settings.replace(/\s+/g, ' ');
+    expect(settings).toContain('/zvirox-logo.png');
+    expect(settings).toContain('alt="Zvirox"');
+    expect(settings).toContain('Prakashpuri Gauswami (@zvirox)');
+    expect(settingsText).toContain(
+      'Cybersecurity Analyst &amp; SOC Practitioner · Agentic AI Builder · Gujarat, India',
+    );
+    expect(settingsText).toContain(
+      'Orchestrates AI coding agents to architect privacy-first Linux, web, and Android software under the Zvirox open-source project.',
+    );
+    expect(settings).toContain('href="https://zvirox.in"');
+    expect(settings).toContain('href="https://github.com/zvirox"');
+    expect(settings).toContain('href="mailto:info@zvirox.in"');
+    expect(settings).toContain('href="mailto:zvirox@proton.me"');
+    expect(settings).toContain('/climin-logo.png');
+    expect(settings).toContain('alt="Climin AI"');
+    expect(settings).toContain('Climin AI Gateway');
+    expect(settings).toContain('climin-ai-gateway');
+    expect(settingsText).toContain(
+      'Native AI Gateway for Mothership Code — unified TypeScript inference gateway, billing, and model qualification platform for coders.',
+    );
+    expect(settings).toContain('href="https://github.com/climin-ai"');
+    expect(settings).toContain('bg-[#FFFFFF]');
+    expect(settingsText).toContain(
+      'Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration attribution; Mothership Code is an independent project. © 2026 Mothership Code.',
+    );
+  });
+});

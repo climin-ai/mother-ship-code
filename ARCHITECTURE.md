@@ -125,6 +125,8 @@ mother-ship-code/
         ├── public/
         │   ├── mothership-logo.png       # G8: Light-mode brand mark (512×512)
         │   ├── mothership-logo-dark.png  # G8: Dark-mode brand mark (512×512)
+        │   ├── zvirox-logo.png           # About: Maintainer brand mark (280px wide)
+        │   ├── climin-logo.png           # About: Climin AI Gateway mark (256×256)
         │   └── csp-eval-guard.js         # G6: same-origin CSP eval guard
         └── src/
             ├── main.tsx              # React root, local @fontsource/geist and @fontsource/geist-mono imports

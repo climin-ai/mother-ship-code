@@ -53,6 +53,7 @@ describe('G4 provider-models service', () => {
         label: 'Nexus Auto',
         pricing_tier: 'unknown',
         supports_vision: true,
+        supported_inputs: ['text', 'image', 'tools'],
       },
     ]);
   });
@@ -122,6 +123,132 @@ describe('G4 provider-models service', () => {
     expect(byId.get('vendor/model-3')).toMatchObject({ pricing_tier: 'unknown' });
     expect(byId.get('default-model')).toMatchObject({ pricing_tier: 'unknown' });
     expect(result.data.filter((model) => model.id === 'vendor/model-0')).toHaveLength(1);
+  });
+
+  it('parses expanded context keys and capability metadata without weakening F4 vision gating', async () => {
+    const fetcher = vi.fn<ProviderModelsFetcher>(async () =>
+      jsonResponse({
+        data: [
+          {
+            id: 'vendor/rich-model',
+            name: 'Rich Model',
+            max_context_length: 1_000_000,
+            architecture: { input_modalities: ['text', 'image'] },
+            supports_tools: true,
+            supports_vision: true,
+            supports_reasoning: true,
+            reasoning_levels: ['low', 'medium', 'high'],
+          },
+          {
+            id: 'vendor/context-window',
+            context_window: 32768,
+            modalities: ['text'],
+            supported_parameters: ['tools', 'tool_choice', 'reasoning_effort'],
+          },
+          {
+            id: 'vendor/max-model-len',
+            max_model_len: 65536,
+            capabilities: {
+              vision: true,
+              tools: true,
+              reasoning: { levels: ['high', 'low', 'bogus'] },
+            },
+          },
+          { id: 'vendor/bare-model' },
+        ],
+      }),
+    );
+    const provider = providerRow({ default_model: 'default-model' });
+
+    const result = await getProviderModels(provider, { fetcher });
+    const byId = new Map(result.data.map((model) => [model.id, model]));
+
+    expect(byId.get('vendor/rich-model')).toMatchObject({
+      context_limit: 1_000_000,
+      supported_inputs: ['text', 'image', 'tools'],
+      supports_reasoning: true,
+      reasoning_levels: ['low', 'medium', 'high'],
+      supports_vision: false,
+    });
+    expect(byId.get('vendor/context-window')).toMatchObject({
+      context_limit: 32768,
+      supported_inputs: ['text', 'tools'],
+      supports_reasoning: true,
+    });
+    expect(byId.get('vendor/context-window')).not.toHaveProperty('reasoning_levels');
+    expect(byId.get('vendor/max-model-len')).toMatchObject({
+      context_limit: 65536,
+      supported_inputs: ['text', 'image', 'tools'],
+      supports_reasoning: true,
+      reasoning_levels: ['low', 'high'],
+      supports_vision: false,
+    });
+    const bare = byId.get('vendor/bare-model');
+    expect(bare).toMatchObject({ pricing_tier: 'unknown', supports_vision: false });
+    expect(bare).not.toHaveProperty('supported_inputs');
+    expect(bare).not.toHaveProperty('supports_reasoning');
+    expect(bare).not.toHaveProperty('reasoning_levels');
+  });
+
+  it('inherits auto context and reasoning metadata from fetched auto and the Nexus router entry', async () => {
+    const autoFetcher = vi.fn<ProviderModelsFetcher>(async () =>
+      jsonResponse({
+        data: [
+          {
+            id: 'auto',
+            context_length: 200000,
+            reasoning_levels: ['low', 'high'],
+          },
+        ],
+      }),
+    );
+    const autoProvider = providerRow({
+      id: 'prov_fireworks',
+      slug: 'fireworks',
+      default_model: 'auto',
+    });
+    const autoResult = await getProviderModels(autoProvider, { fetcher: autoFetcher });
+    expect(autoResult.data.find((model) => model.id === 'auto')).toMatchObject({
+      context_limit: 200000,
+      reasoning_levels: ['low', 'high'],
+      supports_reasoning: true,
+      supports_vision: true,
+      supported_inputs: ['text', 'image', 'tools'],
+    });
+
+    const routerFetcher = vi.fn<ProviderModelsFetcher>(async () =>
+      jsonResponse({
+        data: [
+          {
+            id: 'accounts/fireworks/routers/nexus',
+            max_context_length: 1_000_000,
+            reasoning_levels: ['medium', 'high', 'max'],
+            supported_parameters: ['reasoning_effort'],
+          },
+          {
+            id: 'accounts/fireworks/models/vision-claim',
+            supports_vision: true,
+            architecture: { input_modalities: ['image'] },
+          },
+        ],
+      }),
+    );
+    const routerResult = await getProviderModels(autoProvider, { fetcher: routerFetcher });
+    const auto = routerResult.data.find((model) => model.id === 'auto');
+    expect(auto).toMatchObject({
+      context_limit: 1_000_000,
+      reasoning_levels: ['medium', 'high', 'max'],
+      supports_reasoning: true,
+      supports_vision: true,
+      supported_inputs: ['text', 'image', 'tools'],
+    });
+    const claimedVision = routerResult.data.find(
+      (model) => model.id === 'accounts/fireworks/models/vision-claim',
+    );
+    expect(claimedVision).toMatchObject({
+      supports_vision: false,
+      supported_inputs: ['text', 'image'],
+    });
   });
 
   it('merges verified Fireworks auto even when upstream omits it', async () => {
@@ -205,7 +332,12 @@ describe('G4 provider-models service', () => {
 
   it('keeps only verified auto in the Fireworks catalog', () => {
     expect(MODEL_CATALOGS.fireworks).toEqual([
-      { id: 'auto', label: 'Nexus Auto', supportsVision: true },
+      {
+        id: 'auto',
+        label: 'Nexus Auto',
+        supportsVision: true,
+        supportedInputs: ['text', 'image', 'tools'],
+      },
     ]);
   });
 });

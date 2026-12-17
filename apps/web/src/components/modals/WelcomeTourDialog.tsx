@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight } from '@phosphor-icons/react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ArrowLeft, ArrowRight, X } from '@phosphor-icons/react';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 import { dismissWelcomeTour } from '@/lib/welcome-tour';
 import { setPreferences } from '@/lib/preferences';
 import { useEscapeKey } from '@/hooks/use-escape-key';
@@ -125,9 +132,13 @@ export function WelcomeTourDialog({
         className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg flex-col gap-0 overflow-y-auto p-0 sm:max-w-lg"
         aria-describedby={descriptionId}
         finalFocus={suppressRestoreRef.current ? 'none' : resolveFinalFocus}
+        showCloseButton={false}
       >
-        <DialogHeader className="border-b border-border px-4 py-3">
+        <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0">
           <DialogTitle className="text-section-title">Welcome &amp; Feature Tour</DialogTitle>
+          <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
+            <X aria-hidden="true" />
+          </DialogClose>
         </DialogHeader>
 
         <div className="flex flex-col gap-2 px-4 py-4" aria-live="polite">

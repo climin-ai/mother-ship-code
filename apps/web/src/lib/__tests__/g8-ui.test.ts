@@ -17,6 +17,11 @@ describe('G8 theme-aware brand logo', () => {
     expect(pngDimensions('public/mothership-logo-dark.png')).toEqual({ width: 512, height: 512 });
   });
 
+  it('serves resized Zvirox and Climin logo assets from the app origin', () => {
+    expect(pngDimensions('public/zvirox-logo.png')).toEqual({ width: 280, height: 142 });
+    expect(pngDimensions('public/climin-logo.png')).toEqual({ width: 256, height: 256 });
+  });
+
   it('renders the dark navy logo in light mode and the pale logo in dark mode', () => {
     const mark = source('components/brand/MothershipMark.tsx');
     expect(mark).toContain('export function MothershipMark');
@@ -266,5 +271,27 @@ describe('G8 layout polish contracts', () => {
     expect(indicator).toContain('bg-royal-text');
     expect(indicator).toContain('text-cherry-text');
     expect(indicator).toContain('bg-cherry');
+  });
+});
+
+describe('R3.3 attribution and setup trigger polish', () => {
+  it('renders the Fireworks Nexus trademark attribution on the login showcase', () => {
+    const login = source('pages/LoginPage.tsx');
+    expect(login).toContain('text-micro text-[#A3AAB4]');
+    expect(login).toContain(
+      'Nexus Auto is a trademark of Fireworks AI, Inc. Used for API integration attribution;',
+    );
+    expect(login).toContain('Mothership Code is an independent project.');
+  });
+
+  it('uses the Setup Provider control without duplicating active model details', () => {
+    const subheader = source('components/layout/WorkspaceSubHeader.tsx');
+    expect(subheader).toContain('Setup Provider');
+    expect(subheader).toContain('aria-label="Setup provider"');
+    expect(subheader).toContain('title="Setup provider"');
+    expect(subheader).toContain('openProviderModal(event.currentTarget)');
+    expect(subheader).toContain('@2xl/canvas:inline');
+    expect(subheader).not.toContain('REASONING_EFFORT_LABELS');
+    expect(subheader).not.toContain('selectedModelId?.split');
   });
 });

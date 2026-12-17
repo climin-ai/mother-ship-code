@@ -156,18 +156,20 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Auth Required:** Yes (`admin`).
 * **Request Headers:** `Cookie: mothership_session=<jwt>`.
 * **Outbound rules:** Only an `http(s)` base URL is requested. The server sends `GET ${base_url}/models` with `Authorization: Bearer <apiKey>`, `Accept: application/json`, a `10_000 ms` `AbortSignal` timeout and `redirect: 'error'` (no redirect hopping). The response body is read incrementally and capped at `2 * 1024 * 1024` bytes; the reader is cancelled if exceeded.
-* **Payload normalization:** Accepts an OpenAI `{ data: [...] }` object or a top-level array. Each entry yields `{ id, label, context_limit?, pricing_tier, supports_vision }`:
+* **Payload normalization:** Accepts an OpenAI `{ data: [...] }` object or a top-level array. Each entry yields `{ id, label, context_limit?, pricing_tier, supports_vision, supported_inputs?, supports_reasoning?, reasoning_levels? }`:
   * `id` is a trimmed non-empty string; duplicate IDs are deduped.
   * `label` is `name` when non-empty, otherwise `id`.
-  * `context_limit` is a positive integer from `context_length ?? contextLength` when finite `> 0`.
+  * `context_limit` is a positive integer from `context_length ?? contextLength ?? max_context_length ?? context_window ?? max_model_len` when finite `> 0`.
   * `pricing_tier` is `free` when numeric/numeric-string `pricing.prompt` and `pricing.completion` are both `0`, `paid` when either is `> 0`, else `free` when `id` ends with `:free`, otherwise `unknown`.
-  * `supports_vision` is `true` only for verified catalog opt-ins (`fireworks/auto`); fetched/custom/unknown models stay vision-disabled.
-* **Merging:** Verified catalog entries (`MODEL_CATALOGS`) and `provider.default_model` remain included and deduped even when upstream `/models` omits them.
+  * `supports_vision` is `true` only for verified catalog opt-ins (`fireworks/auto`); fetched/custom/unknown models stay vision-disabled even if upstream `/models` claims vision support.
+  * `supported_inputs` is an optional array of `text`, `image`, `tools` parsed from upstream modality/capability fields (`architecture.input_modalities`, `input_modalities`, `modalities`, vision/image flags, tool flags or `supported_parameters`); `text` is included when capability metadata is present, and the field is omitted for bare `{ id }` rows.
+  * `supports_reasoning` is an optional boolean parsed from upstream reasoning flags or `supported_parameters` entries (`reasoning`, `include_reasoning`, `reasoning_effort`). `reasoning_levels` is an optional array of valid reasoning effort values when upstream explicitly publishes them.
+* **Merging:** Verified catalog entries (`MODEL_CATALOGS`) and `provider.default_model` remain included and deduped even when upstream `/models` omits them. For `fireworks/auto`, fetched `context_limit` and `reasoning_levels` are inherited from either an `auto` entry or a matching `accounts/fireworks/routers/nexus` entry; `supports_vision` remains strictly the verified catalog opt-in.
 * **Success Response (`200 OK`):**
   ```json
   {
     "data": [
-      { "id": "auto", "label": "Nexus Auto", "pricing_tier": "unknown", "supports_vision": true },
+      { "id": "auto", "label": "Nexus Auto", "pricing_tier": "unknown", "supports_vision": true, "supported_inputs": ["text", "image", "tools"] },
       { "id": "openai/gpt-4o-mini", "label": "GPT-4o mini", "context_limit": 128000, "pricing_tier": "paid", "supports_vision": false },
       { "id": "meta-llama/llama-3:free", "label": "meta-llama/llama-3:free", "context_limit": 8192, "pricing_tier": "free", "supports_vision": false }
     ],

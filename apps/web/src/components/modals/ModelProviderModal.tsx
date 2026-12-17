@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ArrowsClockwise, Check, CircleNotch, Key, MagnifyingGlass } from '@phosphor-icons/react';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  ArrowsClockwise,
+  Check,
+  CircleNotch,
+  Key,
+  MagnifyingGlass,
+  X,
+} from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import {
   REASONING_EFFORTS,
@@ -349,15 +362,22 @@ export function ModelProviderModal() {
   }
 
   const draftModels = draftProvider ? modelsForProvider(draftProvider) : [];
+  const draftModel = draftModelId
+    ? draftModels.find((model) => model.id === draftModelId)
+    : undefined;
+  const advertisedLevels = draftModel?.reasoning_levels ?? [];
 
   return (
     <Dialog open={providerModalOpen} onOpenChange={handleOpenChange}>
       <DialogContent
         className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
-        showCloseButton
+        showCloseButton={false}
       >
-        <DialogHeader className="shrink-0 border-b border-border px-4 py-3">
+        <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0">
           <DialogTitle className="text-section-title">Provider &amp; Model</DialogTitle>
+          <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
+            <X aria-hidden="true" />
+          </DialogClose>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -659,12 +679,14 @@ export function ModelProviderModal() {
               <div className="mt-1.5 flex flex-col gap-1">
                 {REASONING_EFFORTS.map((effort) => {
                   const isSelected = draftEffort === effort;
+                  const isAdvertised = advertisedLevels.includes(effort);
 
                   return (
                     <button
                       key={effort}
                       type="button"
                       aria-pressed={isSelected}
+                      title={isAdvertised ? 'Advertised by provider API' : undefined}
                       onClick={() => setDraftEffort(effort)}
                       className={cn(
                         'flex items-center justify-between rounded-md px-2 py-1.5 text-ui transition-colors duration-150',
@@ -673,7 +695,15 @@ export function ModelProviderModal() {
                           : 'text-ink-secondary hover:bg-elevated hover:text-ink',
                       )}
                     >
-                      <span>{REASONING_EFFORT_LABELS[effort]}</span>
+                      <span className="flex items-center gap-1.5">
+                        <span>{REASONING_EFFORT_LABELS[effort]}</span>
+                        {isAdvertised ? (
+                          <span
+                            aria-hidden="true"
+                            className="h-1.5 w-1.5 rounded-full bg-ink-secondary"
+                          />
+                        ) : null}
+                      </span>
                       {isSelected ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : null}
                     </button>
                   );
@@ -681,12 +711,33 @@ export function ModelProviderModal() {
               </div>
 
               {draftProvider ? (
-                <div className="mt-4 border-t border-line pt-3">
-                  <p className="label-micro">Model Capacity</p>
-                  <p className="mt-1 font-mono text-code text-ink">
-                    {formatCapacity(draftModelId, draftModels)}
-                  </p>
-                </div>
+                <>
+                  <div className="mt-4 border-t border-line pt-3">
+                    <p className="label-micro">Reasoning</p>
+                    <p className="mt-1 font-mono text-code text-ink">
+                      {formatReasoningSummary(draftModel)}
+                    </p>
+                  </div>
+                  <div className="mt-4 border-t border-line pt-3">
+                    <p className="label-micro">Model Capacity</p>
+                    <p className="mt-1 font-mono text-code text-ink">
+                      {formatCapacity(draftModelId, draftModels, draftProvider.slug)}
+                    </p>
+                  </div>
+                  <div className="mt-4 border-t border-line pt-3">
+                    <p className="label-micro">Supported Inputs</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {formatSupportedInputs(draftModel).map((input) => (
+                        <span
+                          key={input}
+                          className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink-secondary"
+                        >
+                          {input}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </>
               ) : null}
             </div>
           </div>
@@ -772,9 +823,41 @@ export function ModelProviderModal() {
 }
 
 /** Context capacity from the live/catalog model option, or unavailable. */
-function formatCapacity(modelId: string | null, models: ProviderModelOption[]): string {
-  if (!modelId) return '—';
+function formatCapacity(
+  modelId: string | null,
+  models: ProviderModelOption[],
+  providerSlug?: string,
+): string {
+  if (!modelId) return 'unavailable';
   const model = models.find((entry) => entry.id === modelId);
-  if (!model?.context_limit) return 'unavailable';
-  return `${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k tokens`;
+  if (model?.context_limit) {
+    if (model.context_limit >= 1_000_000) {
+      const millions = Number((model.context_limit / 1_000_000).toFixed(1));
+      return `${millions.toLocaleString('en-US')}M context`;
+    }
+    return `${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k context`;
+  }
+  if (
+    providerSlug === 'fireworks' &&
+    (modelId === 'auto' || modelId === 'accounts/fireworks/routers/nexus')
+  ) {
+    return 'Router-managed';
+  }
+  return 'unavailable';
+}
+
+function formatReasoningSummary(model: ProviderModelOption | undefined): string {
+  if (!model) return 'Unverified';
+  const levels = model.reasoning_levels ?? [];
+  if (levels.length > 0) {
+    return `Supported · ${levels.map((level) => REASONING_EFFORT_LABELS[level]).join(' · ')}`;
+  }
+  if (model.supports_reasoning === true) return 'Model-managed';
+  return 'Unverified';
+}
+
+function formatSupportedInputs(model: ProviderModelOption | undefined): string[] {
+  const inputs = model?.supported_inputs;
+  if (!inputs || inputs.length === 0) return ['Text'];
+  return inputs.map((input) => (input === 'text' ? 'Text' : input === 'image' ? 'Image' : 'Tools'));
 }
