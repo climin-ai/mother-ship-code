@@ -18,8 +18,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ArrowUp, CaretDown, Cpu, Paperclip, Square } from '@phosphor-icons/react';
 import {
+  CODE_SESSION_MODES,
   REASONING_EFFORT_LABELS,
-  SESSION_MODES,
   SESSION_MODE_LABELS,
   type PermissionMode,
   type ReasoningEffort,
@@ -70,6 +70,8 @@ interface FloatingComposerProps {
   disabled: boolean;
   mode: SessionMode;
   onModeChange: (mode: SessionMode) => void;
+  /** G9: repo-free Chat Mode hides coding modes, permission selector and repo triggers. */
+  chatMode?: boolean;
   permissionMode: PermissionMode;
   onPermissionChange: (mode: PermissionMode) => void;
   /** A permission save is in flight; overlapping changes are refused. */
@@ -110,6 +112,7 @@ export function FloatingComposer({
   disabled,
   mode,
   onModeChange,
+  chatMode = false,
   permissionMode,
   onPermissionChange,
   permissionDisabled = false,
@@ -165,7 +168,7 @@ export function FloatingComposer({
   // G2: fetch workspace files once per workspace; a switch clears stale files
   // immediately and ignores late responses from the previous workspace.
   useEffect(() => {
-    if (!workspaceId) {
+    if (chatMode || !workspaceId) {
       setWorkspaceFiles([]);
       return;
     }
@@ -193,7 +196,7 @@ export function FloatingComposer({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [workspaceId, chatMode]);
 
   useEffect(() => {
     const pending = pendingCaretRef.current;
@@ -231,8 +234,8 @@ export function FloatingComposer({
   }, [workspaceId]);
 
   const mention = useMemo(
-    () => findFileMention(value, caret, completedMentions),
-    [value, caret, completedMentions],
+    () => (chatMode ? null : findFileMention(value, caret, completedMentions)),
+    [chatMode, value, caret, completedMentions],
   );
   const slash = useMemo(
     () =>
@@ -243,7 +246,12 @@ export function FloatingComposer({
     () => (mention ? filterFileMentions(workspaceFiles, mention.query) : []),
     [mention, workspaceFiles],
   );
-  const slashMatches = useMemo(() => (slash ? filterSlashCommands(slash.query) : []), [slash]);
+  const slashMatches = useMemo(() => {
+    const commands = slash ? filterSlashCommands(slash.query) : [];
+    return chatMode
+      ? commands.filter((command) => command.command === '/compact' || command.command === '/clear')
+      : commands;
+  }, [slash, chatMode]);
   const menuKind: 'file' | 'slash' | null = menuDismissed
     ? null
     : slash && slashMatches.length > 0
@@ -299,8 +307,12 @@ export function FloatingComposer({
     if (!canSubmit) return;
     const trimmed = value.trim();
     const deploymentMessage =
-      shell.capability === 'disabled' ? shellDisabledSubmissionError(trimmed, false) : null;
-    const disabledMessage = deploymentMessage ?? shellSubmissionError(trimmed, shell);
+      !chatMode && shell.capability === 'disabled'
+        ? shellDisabledSubmissionError(trimmed, false)
+        : null;
+    const disabledMessage = chatMode
+      ? null
+      : (deploymentMessage ?? shellSubmissionError(trimmed, shell));
     if (disabledMessage) {
       setShellError(disabledMessage);
       return;
@@ -608,15 +620,23 @@ export function FloatingComposer({
           }}
           onPaste={handlePaste}
           rows={1}
-          placeholder="Prompt the agent"
+          placeholder={chatMode ? 'Message the model…' : 'Prompt the agent'}
           className="composer-input max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
         />
 
         {value.length === 0 ? (
           <p id={hintId} dir="ltr" className="px-3.5 pb-1 text-start text-micro text-ink-secondary">
-            <span className="font-mono">/</span> commands · <span className="font-mono">@</span>{' '}
-            files · <span className="font-mono">#</span> skills ·{' '}
-            <span className="font-mono">!</span> {shellHint}
+            {chatMode ? (
+              <>
+                <span className="font-mono">/</span> commands · attach files or images
+              </>
+            ) : (
+              <>
+                <span className="font-mono">/</span> commands · <span className="font-mono">@</span>{' '}
+                files · <span className="font-mono">#</span> skills ·{' '}
+                <span className="font-mono">!</span> {shellHint}
+              </>
+            )}
           </p>
         ) : null}
 
@@ -659,40 +679,44 @@ export function FloatingComposer({
               <Paperclip aria-hidden="true" className="h-4 w-4" />
             </button>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
-                className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
-              >
-                <span>{SESSION_MODE_LABELS[mode]}</span>
-                <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
-              </DropdownMenuTrigger>
-
-              <DropdownMenuContent side="top" align="start" className="min-w-[160px]">
-                <DropdownMenuRadioGroup
-                  value={mode}
-                  onValueChange={(next) => onModeChange(next as SessionMode)}
+            {!chatMode ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
+                  className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
                 >
-                  {SESSION_MODES.map((option) => (
-                    <DropdownMenuRadioItem
-                      key={option}
-                      value={option}
-                      className="text-ink-secondary"
-                    >
-                      {SESSION_MODE_LABELS[option]}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <span>{SESSION_MODE_LABELS[mode]}</span>
+                  <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
+                </DropdownMenuTrigger>
+
+                <DropdownMenuContent side="top" align="start" className="min-w-[160px]">
+                  <DropdownMenuRadioGroup
+                    value={mode}
+                    onValueChange={(next) => onModeChange(next as SessionMode)}
+                  >
+                    {CODE_SESSION_MODES.map((option) => (
+                      <DropdownMenuRadioItem
+                        key={option}
+                        value={option}
+                        className="text-ink-secondary"
+                      >
+                        {SESSION_MODE_LABELS[option]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </div>
 
           <div className="order-last flex w-full min-w-0 items-center gap-1.5 @lg/composer:order-none @lg/composer:w-auto @lg/composer:flex-1">
-            <PermissionSelector
-              value={permissionMode}
-              onChange={onPermissionChange}
-              disabled={streaming || permissionDisabled}
-            />
+            {!chatMode ? (
+              <PermissionSelector
+                value={permissionMode}
+                onChange={onPermissionChange}
+                disabled={streaming || permissionDisabled}
+              />
+            ) : null}
 
             <button
               type="button"

@@ -26,6 +26,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
     workspaces,
     openWorkspaceIds,
     activeWorkspace,
+    appMode,
     system,
     sidebarCollapsed,
     mobileSidebarOpen,
@@ -105,7 +106,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
 
       {/* DESIGN.md §5.6: one quiet status dot, shown only when the bottom
           StatusBar is hidden so "Shell disabled" never appears twice. */}
-      {!preferences.showStatusBar && shell ? (
+      {!preferences.showStatusBar && shell && appMode === 'code' ? (
         <span
           className="flex shrink-0 items-center gap-1.5 font-mono text-micro text-ink-secondary"
           title={shell.title}
@@ -119,47 +120,55 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
         aria-label="Open workspaces"
         className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto"
       >
-        {openWorkspaces.length === 0 ? (
+        {appMode === 'chat' ? (
           <span className="self-center px-2 font-mono text-micro text-ink-secondary">
-            No open tabs
+            Chat Mode · no repo
           </span>
-        ) : null}
-        {openWorkspaces.map((workspace) => {
-          const isActive = workspace.id === activeWorkspace?.id;
+        ) : (
+          <>
+            {openWorkspaces.length === 0 ? (
+              <span className="self-center px-2 font-mono text-micro text-ink-secondary">
+                No open tabs
+              </span>
+            ) : null}
+            {openWorkspaces.map((workspace) => {
+              const isActive = workspace.id === activeWorkspace?.id;
 
-          return (
-            <div
-              key={workspace.id}
-              ref={isActive ? activeTabRef : undefined}
-              className="flex shrink-0 items-stretch"
-            >
-              <button
-                type="button"
-                onClick={() => selectWorkspace(workspace.id)}
-                aria-current={isActive ? 'page' : undefined}
-                title={workspace.repo_url}
-                className={cn(
-                  'flex items-center gap-1.5 rounded-b-md border-t-2 px-2.5 text-ui transition-colors duration-150',
-                  isActive
-                    ? 'border-cherry bg-canvas font-medium text-ink'
-                    : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
-                )}
-              >
-                <span className="max-w-[180px] truncate">{workspace.name}</span>
-              </button>
+              return (
+                <div
+                  key={workspace.id}
+                  ref={isActive ? activeTabRef : undefined}
+                  className="flex shrink-0 items-stretch"
+                >
+                  <button
+                    type="button"
+                    onClick={() => selectWorkspace(workspace.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    title={workspace.repo_url}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-b-md border-t-2 px-2.5 text-ui transition-colors duration-150',
+                      isActive
+                        ? 'border-cherry bg-canvas font-medium text-ink'
+                        : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+                    )}
+                  >
+                    <span className="max-w-[180px] truncate">{workspace.name}</span>
+                  </button>
 
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => closeWorkspace(workspace.id)}
-                aria-label={`Close ${workspace.name} tab`}
-                className="ms-0.5 self-center"
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </div>
-          );
-        })}
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => closeWorkspace(workspace.id)}
+                    aria-label={`Close ${workspace.name} tab`}
+                    className="ms-0.5 self-center"
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                </div>
+              );
+            })}
+          </>
+        )}
       </nav>
 
       {/* E3-R3: pinned outside the tab strip, so open tabs cannot scroll it away. */}

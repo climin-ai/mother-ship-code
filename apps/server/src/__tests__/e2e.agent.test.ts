@@ -2298,6 +2298,207 @@ describe('G3 /compact session handoff', () => {
   });
 });
 
+describe('G9 dual-mode chat sessions', () => {
+  it('creates, lists and locks Chat Mode sessions while keeping Code Mode validation strict', async () => {
+    const created = await api('/api/v1/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'chat', provider_id: providerId, title: 'Repo-free chat' }),
+    });
+    expect(created.status).toBe(201);
+    const chat = (await created.json()) as {
+      id: string;
+      kind: string;
+      workspace_id: string | null;
+      mode: string;
+      permission_mode: string;
+    };
+    expect(chat).toMatchObject({
+      kind: 'chat',
+      workspace_id: null,
+      mode: 'chat',
+      permission_mode: 'read_only',
+    });
+
+    const chatList = (await (await api('/api/v1/sessions?kind=chat')).json()) as {
+      data: Array<{ id: string; kind: string }>;
+    };
+    expect(chatList.data.some((session) => session.id === chat.id && session.kind === 'chat')).toBe(
+      true,
+    );
+    const codeList = (await (await api('/api/v1/sessions?kind=code')).json()) as {
+      data: Array<{ id: string }>;
+    };
+    expect(codeList.data.some((session) => session.id === chat.id)).toBe(false);
+    expect((await api('/api/v1/sessions?kind=invalid')).status).toBe(400);
+
+    const chatWithWorkspace = await api('/api/v1/sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'chat',
+        workspace_id: workspaceId,
+        provider_id: providerId,
+      }),
+    });
+    expect(chatWithWorkspace.status).toBe(400);
+
+    const codeWithoutWorkspace = await api('/api/v1/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ provider_id: providerId }),
+    });
+    expect(codeWithoutWorkspace.status).toBe(400);
+
+    const codeWithChatMode = await api('/api/v1/sessions', {
+      method: 'POST',
+      body: JSON.stringify({
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        mode: 'chat',
+      }),
+    });
+    expect(codeWithChatMode.status).toBe(400);
+
+    const widenMode = await api(`/api/v1/sessions/${chat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ mode: 'build' }),
+    });
+    expect(widenMode.status).toBe(409);
+
+    const widenPermission = await api(`/api/v1/sessions/${chat.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ permission_mode: 'workspace_jail' }),
+    });
+    expect(widenPermission.status).toBe(409);
+  });
+
+  it('runs toolless chat turns, supports attachments and compact, and rejects workspace targeting', async () => {
+    const created = await api('/api/v1/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'chat', provider_id: providerId }),
+    });
+    expect(created.status).toBe(201);
+    const chat = (await created.json()) as { id: string; title: string };
+    expect(chat.title).toBe('New chat');
+
+    const form = new FormData();
+    form.set('file', new File([new Uint8Array(Buffer.from('notes for chat'))], 'notes.md'));
+    const uploaded = await api(`/api/v1/sessions/${chat.id}/attachments`, {
+      method: 'POST',
+      body: form,
+      headers: { 'x-forwarded-for': '10.71.0.10' },
+    });
+    expect(uploaded.status).toBe(201);
+    const attachment = (await uploaded.json()) as { id: string };
+
+    script = [{ kind: 'text', text: 'Here is a draft PLAN.md', prompt: 50, completion: 10 }];
+    callCount = 0;
+    const response = await api('/api/v1/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '10.71.0.11' },
+      body: JSON.stringify({
+        session_id: chat.id,
+        provider_id: providerId,
+        messages: [
+          {
+            id: randomUUID(),
+            role: 'user',
+            parts: [
+              { type: 'text', text: 'Draft a PLAN.md' },
+              {
+                type: 'data-attachment',
+                data: { id: attachment.id, original_name: 'notes.md' },
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(response.status).toBe(200);
+    await readStream(response);
+
+    const providerBody = requestBodies.at(-1) as Record<string, unknown> | undefined;
+    expect(providerBody).toBeDefined();
+    expect(providerBody).not.toHaveProperty('tools');
+    expect(lastSystemPrompt()).toContain(
+      'No repository or workspace tools are attached in Chat Mode',
+    );
+    expect(lastSystemPrompt()).toContain('- [ ] **Title**');
+    expect(runRow(chat.id)?.status).toBe('completed');
+    expect(runRow(chat.id)?.tokens_per_sec).toBeGreaterThan(0);
+
+    const named = (await (await api(`/api/v1/sessions/${chat.id}`)).json()) as {
+      session: { title: string; kind: string; workspace_id: string | null };
+      messages: Array<{ role: string; content: string; parts_json: string | null }>;
+    };
+    expect(named.session).toMatchObject({
+      title: 'Draft a PLAN.md',
+      kind: 'chat',
+      workspace_id: null,
+    });
+    expect(named.messages.some((message) => (message.parts_json ?? '').includes('notes.md'))).toBe(
+      true,
+    );
+
+    const badWorkspace = await api('/api/v1/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '10.71.0.12' },
+      body: chatBody(chat.id, 'hello'),
+    });
+    expect(badWorkspace.status).toBe(400);
+    expect(((await badWorkspace.json()) as { error: { message: string } }).error.message).toBe(
+      'Chat sessions cannot target a workspace',
+    );
+
+    const next = await api('/api/v1/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '10.71.0.13' },
+      body: JSON.stringify({
+        session_id: chat.id,
+        provider_id: providerId,
+        messages: [{ id: randomUUID(), role: 'user', parts: [{ type: 'text', text: '/next' }] }],
+      }),
+    });
+    expect(next.status).toBe(409);
+    expect(((await next.json()) as { error: { message: string } }).error.message).toBe(
+      '/next and repository coding modes require Code Mode with a cloned repository.',
+    );
+
+    const codingMode = await api('/api/v1/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '10.71.0.14' },
+      body: JSON.stringify({
+        session_id: chat.id,
+        provider_id: providerId,
+        mode: 'build',
+        messages: [{ id: randomUUID(), role: 'user', parts: [{ type: 'text', text: 'hello' }] }],
+      }),
+    });
+    expect(codingMode.status).toBe(409);
+
+    compactCalls = [];
+    const compact = await api(`/api/v1/sessions/${chat.id}/compact`, {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '10.71.0.15' },
+    });
+    expect(compact.status).toBe(201);
+    const compacted = (await compact.json()) as {
+      session: {
+        id: string;
+        kind: string;
+        workspace_id: string | null;
+        mode: string;
+        permission_mode: string;
+      };
+    };
+    expect(compacted.session).toMatchObject({
+      kind: 'chat',
+      workspace_id: null,
+      mode: 'chat',
+      permission_mode: 'read_only',
+    });
+    expect(compactCalls[0]?.diffSummary).toBe('No repository workspace (Chat Mode).');
+  });
+});
+
 describe('G4 provider model discovery', () => {
   it('requires auth (401) and returns 404 for a missing provider', async () => {
     const anonymous = await app.request(

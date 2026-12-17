@@ -112,3 +112,64 @@ describe('012_default_fireworks_nexus_auto', () => {
     db.close();
   });
 });
+
+describe('013_dual_mode_chat_sessions', () => {
+  it('is registered in migration order', () => {
+    expect(MIGRATION_IDS).toContain('013_dual_mode_chat_sessions');
+  });
+
+  it('rebuilds sessions and attachments for chat mode and preserves existing rows idempotently', () => {
+    const db = new Database(':memory:');
+    runMigrations(db);
+
+    const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all() as Array<{
+      name: string;
+      notnull: number;
+    }>;
+    const attachmentColumns = db.prepare('PRAGMA table_info(attachments)').all() as Array<{
+      name: string;
+      notnull: number;
+    }>;
+
+    expect(sessionColumns.find((column) => column.name === 'kind')).toBeDefined();
+    expect(sessionColumns.find((column) => column.name === 'workspace_id')?.notnull).toBe(0);
+    expect(attachmentColumns.find((column) => column.name === 'workspace_id')?.notnull).toBe(0);
+
+    db.prepare(
+      `INSERT INTO workspaces (id, name, slug, repo_url, default_branch, local_path, default_permission_mode, has_plan_md)
+       VALUES ('ws-13', 'demo', 'demo', 'https://github.com/fixture/demo', 'main', '/workspaces/demo', 'workspace_jail', 0)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO sessions (id, workspace_id, provider_id, title, model_id, kind, mode, reasoning_effort, permission_mode)
+       VALUES ('sess-code-13', 'ws-13', NULL, 'Code session', 'auto', 'code', 'build', 'max', 'workspace_jail')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO attachments (id, session_id, workspace_id, original_name, media_type, size_bytes, kind, storage_key, status)
+       VALUES ('att-code-13', 'sess-code-13', 'ws-13', 'notes.md', 'text/markdown', 5, 'text', 'sess-code-13/att-code-13', 'ready')`,
+    ).run();
+
+    expect(() => {
+      runMigrations(db);
+      runMigrations(db);
+    }).not.toThrow();
+
+    expect(
+      db.prepare("SELECT kind, workspace_id FROM sessions WHERE id = 'sess-code-13'").get(),
+    ).toEqual({ kind: 'code', workspace_id: 'ws-13' });
+    expect(
+      db.prepare("SELECT workspace_id FROM attachments WHERE id = 'att-code-13'").get(),
+    ).toEqual({ workspace_id: 'ws-13' });
+
+    db.prepare(
+      `INSERT INTO sessions (id, workspace_id, provider_id, title, model_id, kind, mode, reasoning_effort, permission_mode)
+       VALUES ('sess-chat-13', NULL, NULL, 'New chat', 'auto', 'chat', 'chat', 'max', 'read_only')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO attachments (id, session_id, workspace_id, original_name, media_type, size_bytes, kind, storage_key, status)
+       VALUES ('att-chat-13', 'sess-chat-13', NULL, 'notes.md', 'text/markdown', 5, 'text', 'sess-chat-13/att-chat-13', 'ready')`,
+    ).run();
+
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db.close();
+  });
+});

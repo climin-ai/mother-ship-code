@@ -110,7 +110,7 @@ export type ValidatedUIMessage = z.infer<typeof uiMessageSchema>;
 export const chatRequestSchema = z
   .object({
     session_id: z.string().min(1),
-    workspace_id: z.string().min(1),
+    workspace_id: z.string().min(1).optional().nullable(),
     provider_id: z.string().min(1).optional(),
     model_id: z.string().trim().min(1).optional(),
     mode: sessionModeSchema.optional(),

@@ -4,7 +4,9 @@ import {
   ApiError,
   listQuerySchema,
   sessionCreateSchema,
+  sessionKindSchema,
   sessionUpdateSchema,
+  type SessionKind,
 } from '@mothership/shared';
 import { requireAdmin } from '../auth/middleware.js';
 import {
@@ -50,9 +52,19 @@ export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
 
     const { limit, offset, q } = parsed.data;
     const workspaceId = c.req.query('workspace_id');
+    const rawKind = c.req.query('kind');
+    let kind: SessionKind | undefined;
 
-    const rows = listSessions({ workspace_id: workspaceId, q, limit, offset });
-    const total = countSessions(workspaceId, q);
+    if (rawKind !== undefined) {
+      const parsedKind = sessionKindSchema.safeParse(rawKind);
+      if (!parsedKind.success) {
+        throw new ApiError('VALIDATION_ERROR', 'Invalid session kind', { field: 'kind' });
+      }
+      kind = parsedKind.data;
+    }
+
+    const rows = listSessions({ workspace_id: workspaceId, kind, q, limit, offset });
+    const total = countSessions(workspaceId, q, kind);
 
     return c.json({
       data: rows.map(toSessionDto),
@@ -74,11 +86,34 @@ export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
     }
 
     const input = parsed.data;
+    const kind = input.kind;
+    let workspace: ReturnType<typeof findWorkspaceById> = undefined;
 
-    const workspace = findWorkspaceById(input.workspace_id);
-
-    if (!workspace) {
-      throw new ApiError('NOT_FOUND', 'Workspace not found', { field: 'workspace_id' });
+    if (kind === 'chat') {
+      if (input.mode !== undefined && input.mode !== 'chat') {
+        throw new ApiError('VALIDATION_ERROR', 'Chat sessions are locked to Chat Mode', {
+          field: 'mode',
+        });
+      }
+      if (input.permission_mode !== undefined && input.permission_mode !== 'read_only') {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          'Chat sessions are locked to read-only permissions',
+          {
+            field: 'permission_mode',
+          },
+        );
+      }
+    } else {
+      if (input.mode === 'chat') {
+        throw new ApiError('VALIDATION_ERROR', 'Chat Mode requires a Chat Mode session', {
+          field: 'mode',
+        });
+      }
+      workspace = input.workspace_id ? findWorkspaceById(input.workspace_id) : undefined;
+      if (!workspace) {
+        throw new ApiError('NOT_FOUND', 'Workspace not found', { field: 'workspace_id' });
+      }
     }
 
     const provider = input.provider_id
@@ -102,15 +137,19 @@ export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
 
     insertSession({
       id,
-      workspace_id: input.workspace_id,
+      workspace_id: kind === 'chat' ? null : (workspace?.id ?? null),
+      kind,
       provider_id: provider.id,
-      title: input.title ?? 'New session',
+      title: input.title ?? (kind === 'chat' ? 'New chat' : 'New session'),
       model_id: modelId,
-      mode: input.mode ?? 'build',
+      mode: kind === 'chat' ? 'chat' : (input.mode ?? 'build'),
       reasoning_effort: input.reasoning_effort ?? 'max',
       // D1-R2: inherit the workspace's configured default rather than assuming
       // the jail, so a read-only workspace cannot hand out a writable session.
-      permission_mode: input.permission_mode ?? workspace.default_permission_mode,
+      permission_mode:
+        kind === 'chat'
+          ? 'read_only'
+          : (input.permission_mode ?? workspace!.default_permission_mode),
     });
 
     const created = findSessionById(id);
@@ -174,6 +213,21 @@ export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
     }
 
     const input = parsed.data;
+
+    if (existing.kind === 'chat') {
+      if (input.mode !== undefined && input.mode !== 'chat') {
+        throw new ApiError('CONFLICT', 'Chat sessions are locked to Chat Mode', { field: 'mode' });
+      }
+      if (input.permission_mode !== undefined && input.permission_mode !== 'read_only') {
+        throw new ApiError('CONFLICT', 'Chat sessions are locked to read-only permissions', {
+          field: 'permission_mode',
+        });
+      }
+    } else if (input.mode === 'chat') {
+      throw new ApiError('VALIDATION_ERROR', 'Chat Mode requires a Chat Mode session', {
+        field: 'mode',
+      });
+    }
 
     // Provider/model resolution only runs when the request touches either one,
     // so a rename never demands a provider choice.

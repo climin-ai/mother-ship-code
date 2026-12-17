@@ -23,7 +23,7 @@ export function SlideOverDrawer({
   open: boolean;
   onClose: () => void;
   title: string;
-  width: 'files' | 'context';
+  width: 'files' | 'context' | 'document';
   children: ReactNode;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -55,6 +55,8 @@ export function SlideOverDrawer({
 
   if (!open) return null;
 
+  const drawerWidthClass = width === 'files' ? 'lg:w-[340px]' : 'lg:w-[360px]';
+
   return (
     <aside
       aria-label={title}
@@ -67,7 +69,7 @@ export function SlideOverDrawer({
         'max-lg:w-[calc(100vw-1rem)] max-lg:max-w-[420px]',
         // G8: docked in-flow on desktop; the flex row keeps the canvas centred.
         'lg:static lg:inset-auto lg:shrink-0 lg:shadow-none',
-        width === 'files' ? 'lg:w-[340px]' : 'lg:w-[360px]',
+        width === 'document' ? 'lg:w-[440px]' : drawerWidthClass,
       )}
     >
       <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">

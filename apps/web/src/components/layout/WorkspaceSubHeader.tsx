@@ -4,14 +4,24 @@ import {
   CircleNotch,
   Cpu,
   DotsThree,
+  DownloadSimple,
+  Notebook,
   PencilSimple,
   Trash,
   TreeStructure,
   X,
 } from '@phosphor-icons/react';
+import { api } from '@/lib/api';
+import {
+  downloadMarkdownFile,
+  exportFilename,
+  formatSessionMarkdown,
+  type ExportMessage,
+} from '@/lib/chat-export';
 import { cn, latestCompletedRun } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { toast } from '@/components/ui/toast';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,10 +39,18 @@ import { ContextRing } from '@/components/canvas/ContextRing';
  * destructive. The Context Ring and drawer toggles land with their drawers.
  */
 export function WorkspaceSubHeader() {
-  const { activeWorkspace, drawer, setDrawer } = useWorkspaceStore();
+  const { activeWorkspace, appMode, drawer, setDrawer } = useWorkspaceStore();
   const { telemetry } = useInspectorStore();
-  const { activeSession, renameSession, deleteSession, openProviderModal } = useSessionStore();
+  const {
+    activeSession,
+    activeMessages,
+    selectedProvider,
+    renameSession,
+    deleteSession,
+    openProviderModal,
+  } = useSessionStore();
 
+  const [exporting, setExporting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
@@ -96,11 +114,43 @@ export function WorkspaceSubHeader() {
     setConfirmOpen(open);
   }
 
+  async function handleExportMarkdown(): Promise<void> {
+    if (!activeSession || exporting) return;
+    setExporting(true);
+    try {
+      let messages = activeMessages as ExportMessage[];
+      let attachments = telemetry?.attachments ?? [];
+
+      if (messages.length === 0) {
+        const detail = await api.sessions.get(activeSession.id);
+        messages = detail.messages;
+        attachments = detail.attachments ?? [];
+      }
+
+      const markdown = formatSessionMarkdown({
+        session: activeSession,
+        messages,
+        providerName: selectedProvider ? selectedProvider.name : null,
+        workspaceName: activeWorkspace?.name ?? null,
+        attachments,
+      });
+      downloadMarkdownFile(exportFilename(activeSession), markdown);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : 'Could not export this chat.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-line bg-canvas px-3">
       <div className="flex min-w-0 flex-1 items-center gap-1 @2xl/canvas:gap-1.5">
         <span className="max-w-[40%] min-w-0 shrink-0 truncate text-ui text-ink-secondary">
-          {activeWorkspace ? activeWorkspace.name : 'No workspace'}
+          {appMode === 'chat'
+            ? 'Chat Mode'
+            : activeWorkspace
+              ? activeWorkspace.name
+              : 'No workspace'}
         </span>
 
         {activeSession ? (
@@ -191,18 +241,52 @@ export function WorkspaceSubHeader() {
           labelClassName="hidden @xl/canvas:inline"
         />
 
-        <Button
-          variant="ghost"
-          onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
-          aria-label="Toggle VPS files drawer"
-          aria-expanded={drawer === 'files'}
-          className={cn(
-            'h-8 w-8 p-0',
-            drawer === 'files' ? 'border-focusring bg-elevated text-ink' : 'text-ink-secondary',
-          )}
-        >
-          <TreeStructure aria-hidden="true" />
-        </Button>
+        {activeSession ? (
+          <Button
+            variant="ghost"
+            onClick={() => void handleExportMarkdown()}
+            disabled={exporting}
+            aria-label="Export chat as Markdown"
+            title="Export chat as Markdown"
+            className="h-8 shrink-0 px-2 @2xl/canvas:px-3"
+          >
+            <DownloadSimple aria-hidden="true" className="shrink-0" />
+            <span className="hidden @xl/canvas:inline">
+              {exporting ? 'Exporting…' : 'Export .md'}
+            </span>
+          </Button>
+        ) : null}
+
+        {appMode === 'chat' ? (
+          <Button
+            variant="ghost"
+            onClick={() => setDrawer(drawer === 'document' ? null : 'document')}
+            aria-label="Toggle document canvas"
+            aria-expanded={drawer === 'document'}
+            className={cn(
+              'h-8 shrink-0 px-2 @2xl/canvas:px-3',
+              drawer === 'document'
+                ? 'border-focusring bg-elevated text-ink'
+                : 'text-ink-secondary',
+            )}
+          >
+            <Notebook aria-hidden="true" className="shrink-0" />
+            <span className="hidden @2xl/canvas:inline">Document</span>
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
+            aria-label="Toggle VPS files drawer"
+            aria-expanded={drawer === 'files'}
+            className={cn(
+              'h-8 w-8 p-0',
+              drawer === 'files' ? 'border-focusring bg-elevated text-ink' : 'text-ink-secondary',
+            )}
+          >
+            <TreeStructure aria-hidden="true" />
+          </Button>
+        )}
 
         {/* R28: setup control stays compact and collapses to an icon based on
             the available central canvas width, not the full viewport width. */}

@@ -187,8 +187,13 @@ export async function compactSession(input: CompactSessionInput): Promise<Sessio
   const session = findSessionById(input.sessionId);
   if (!session) throw new ApiError('NOT_FOUND', 'Session not found');
 
-  const workspace = findWorkspaceById(session.workspace_id);
-  if (!workspace) throw new ApiError('NOT_FOUND', 'Workspace not found');
+  const isChat = session.kind === 'chat';
+  const workspace = isChat
+    ? undefined
+    : session.workspace_id
+      ? findWorkspaceById(session.workspace_id)
+      : undefined;
+  if (!isChat && !workspace) throw new ApiError('NOT_FOUND', 'Workspace not found');
 
   const provider =
     (session.provider_id ? findProviderById(session.provider_id) : undefined) ??
@@ -208,7 +213,10 @@ export async function compactSession(input: CompactSessionInput): Promise<Sessio
   }
 
   const transcript = buildCompactTranscript(messages);
-  const diffSummary = await workspaceDiffSummary(workspace.id, workspace.local_path);
+  const diffSummary =
+    isChat || !workspace
+      ? 'No repository workspace (Chat Mode).'
+      : await workspaceDiffSummary(workspace.id, workspace.local_path);
   const prompt = buildCompactPrompt(transcript, diffSummary);
 
   const summarizer = input.summarizer ?? defaultCompactSummarizer;
@@ -239,13 +247,14 @@ export async function compactSession(input: CompactSessionInput): Promise<Sessio
   db.transaction(() => {
     insertSession({
       id: newSessionId,
-      workspace_id: session.workspace_id,
+      workspace_id: isChat ? null : session.workspace_id,
+      kind: isChat ? 'chat' : 'code',
       provider_id: provider.id,
       title,
       model_id: modelId,
-      mode: session.mode,
+      mode: isChat ? 'chat' : session.mode,
       reasoning_effort: session.reasoning_effort,
-      permission_mode: session.permission_mode,
+      permission_mode: isChat ? 'read_only' : session.permission_mode,
     });
     insertMessage({
       id: randomUUID(),

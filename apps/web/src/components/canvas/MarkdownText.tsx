@@ -17,19 +17,40 @@ import {
  * `<script>` in model output stays escaped text. Wide tables and code blocks
  * scroll inside their own containers so the page never overflows on mobile.
  */
-export function MarkdownText({ text, className }: { text: string; className?: string }) {
+export function MarkdownText({
+  text,
+  className,
+  onSendToDocument,
+}: {
+  text: string;
+  className?: string;
+  onSendToDocument?: (markdown: string) => void;
+}) {
   const blocks = useMemo(() => parseMarkdown(text), [text]);
 
   return (
     <div className={cn('flex min-w-0 max-w-full flex-col gap-2 text-start', className)}>
       {blocks.map((block, index) => (
-        <MarkdownBlockView key={`block-${index}`} block={block} index={index} />
+        <MarkdownBlockView
+          key={`block-${index}`}
+          block={block}
+          index={index}
+          onSendToDocument={onSendToDocument}
+        />
       ))}
     </div>
   );
 }
 
-function MarkdownBlockView({ block, index }: { block: MarkdownBlock; index: number }) {
+function MarkdownBlockView({
+  block,
+  index,
+  onSendToDocument,
+}: {
+  block: MarkdownBlock;
+  index: number;
+  onSendToDocument?: (markdown: string) => void;
+}) {
   const prefix = `b${index}`;
 
   switch (block.type) {
@@ -57,7 +78,13 @@ function MarkdownBlockView({ block, index }: { block: MarkdownBlock; index: numb
       );
 
     case 'code':
-      return <CodeBlock language={block.language} code={block.code} />;
+      return (
+        <CodeBlock
+          language={block.language}
+          code={block.code}
+          onSendToDocument={onSendToDocument}
+        />
+      );
 
     case 'list': {
       const className = cn(
@@ -159,7 +186,15 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] {
   });
 }
 
-function CodeBlock({ language, code }: { language: string | null; code: string }) {
+function CodeBlock({
+  language,
+  code,
+  onSendToDocument,
+}: {
+  language: string | null;
+  code: string;
+  onSendToDocument?: (markdown: string) => void;
+}) {
   const preferences = usePreferences();
   const lines = useMemo(() => tokenizeCode(code, language), [code, language]);
   const [copied, setCopied] = useState(false);
@@ -192,14 +227,25 @@ function CodeBlock({ language, code }: { language: string | null; code: string }
         <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
           {language ?? 'code'}
         </span>
-        <button
-          type="button"
-          aria-label="Copy code"
-          onClick={() => void handleCopy()}
-          className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <span aria-live="polite">{copyFailed ? 'Copy failed' : copyLabel}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onSendToDocument ? (
+            <button
+              type="button"
+              onClick={() => onSendToDocument(code)}
+              className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Send to Document
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Copy code"
+            onClick={() => void handleCopy()}
+            className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span aria-live="polite">{copyFailed ? 'Copy failed' : copyLabel}</span>
+          </button>
+        </div>
       </div>
       <pre
         className={cn(

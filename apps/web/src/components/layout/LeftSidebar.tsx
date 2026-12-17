@@ -9,6 +9,8 @@ import {
 } from 'react';
 import {
   CaretDown,
+  Chats,
+  Code,
   FileCode,
   GearSix,
   House,
@@ -58,17 +60,21 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     openCloneModal,
     drawer,
     setDrawer,
+    appMode,
+    setAppMode,
   } = useWorkspaceStore();
   const { refreshPlan } = useInspectorStore();
 
   const {
-    sessions,
+    codeSessions,
+    chatSessions,
     activeSession,
     sessionsLoading,
     sessionQuery,
     setSessionQuery,
     selectSession,
     createSession,
+    createChatSession,
     selectedProvider,
   } = useSessionStore();
 
@@ -261,7 +267,8 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
   const sessionsByWorkspace = useMemo(() => {
     const grouped = new Map<string, SessionDto[]>();
 
-    for (const session of sessions) {
+    for (const session of codeSessions) {
+      if (!session.workspace_id) continue;
       if (needle && !session.title.toLowerCase().includes(needle)) continue;
       const list = grouped.get(session.workspace_id);
       if (list) list.push(session);
@@ -269,7 +276,12 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     }
 
     return grouped;
-  }, [sessions, needle]);
+  }, [codeSessions, needle]);
+
+  const visibleChatSessions = useMemo(
+    () => chatSessions.filter((session) => !needle || session.title.toLowerCase().includes(needle)),
+    [chatSessions, needle],
+  );
 
   const visibleWorkspaces = useMemo<WorkspaceDto[]>(() => {
     if (!needle) return workspaces;
@@ -290,8 +302,17 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     closeDrawerAnd(() => undefined);
   }
 
+  async function handleNewChat(): Promise<void> {
+    if (creating || !selectedProvider) return;
+    setCreating(true);
+    await createChatSession();
+    setCreating(false);
+    closeDrawerAnd(() => undefined);
+  }
+
   const mountPath = activeWorkspace?.local_path.replace(/\/[^/]+$/, '') ?? '/workspaces';
   const canCreateSession = Boolean(activeWorkspace && selectedProvider);
+  const canCreateChat = Boolean(selectedProvider);
 
   /**
    * E3 — the sidebar is a column on desktop and an off-canvas drawer below `lg`.
@@ -398,121 +419,227 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleNewSession()}
-            disabled={!canCreateSession || creating}
-            className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-line-strong hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
-          >
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>{creating ? 'Creating…' : 'New session'}</span>
-          </button>
+          <div role="group" aria-label="Workspace mode" className="mt-1 grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              aria-pressed={appMode === 'code'}
+              onClick={() => setAppMode('code')}
+              className={cn(
+                'flex items-center justify-center gap-1 whitespace-nowrap rounded-md border px-1 py-1.5 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                appMode === 'code'
+                  ? 'border-line bg-elevated font-medium text-ink'
+                  : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+              )}
+            >
+              <Code aria-hidden="true" className="h-3 w-3 shrink-0" />
+              <span>Code Mode</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={appMode === 'chat'}
+              onClick={() => setAppMode('chat')}
+              className={cn(
+                'flex items-center justify-center gap-1 whitespace-nowrap rounded-md border px-1 py-1.5 text-micro transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                appMode === 'chat'
+                  ? 'border-line bg-elevated font-medium text-ink'
+                  : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+              )}
+            >
+              <Chats aria-hidden="true" className="h-3 w-3 shrink-0" />
+              <span>Chat Mode</span>
+            </button>
+          </div>
+
+          {appMode === 'code' ? (
+            <button
+              type="button"
+              onClick={() => void handleNewSession()}
+              disabled={!canCreateSession || creating}
+              className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-line-strong hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>{creating ? 'Creating…' : 'New session'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleNewChat()}
+              disabled={!canCreateChat || creating}
+              className="mt-1 flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1.5 text-ui text-ink transition-colors duration-150 hover:border-line-strong hover:bg-elevated disabled:cursor-not-allowed disabled:border-line disabled:bg-transparent disabled:text-ink-secondary"
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>{creating ? 'Creating…' : 'New chat'}</span>
+            </button>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-          <p className="label-micro px-1 py-2">VPS Projects</p>
+          {appMode === 'code' ? (
+            <>
+              <p className="label-micro px-1 py-2">VPS Projects</p>
 
-          {sessionsLoading && workspaces.length === 0 ? (
-            <div className="flex flex-col gap-1.5 px-1" aria-hidden="true">
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-4 w-2/3" />
-            </div>
-          ) : visibleWorkspaces.length === 0 ? (
-            <p className="px-1 py-3 text-ui text-ink-secondary">
-              {workspaces.length === 0
-                ? 'No repositories cloned yet.'
-                : 'No sessions match that search.'}
-            </p>
+              {sessionsLoading && workspaces.length === 0 ? (
+                <div className="flex flex-col gap-1.5 px-1" aria-hidden="true">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-4 w-2/3" />
+                </div>
+              ) : visibleWorkspaces.length === 0 ? (
+                <p className="px-1 py-3 text-ui text-ink-secondary">
+                  {workspaces.length === 0
+                    ? 'No repositories cloned yet.'
+                    : 'No sessions match that search.'}
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-0.5">
+                  {visibleWorkspaces.map((workspace) => {
+                    const isActive = workspace.id === activeWorkspace?.id;
+                    const workspaceSessions = sessionsByWorkspace.get(workspace.id) ?? [];
+
+                    return (
+                      <li key={workspace.id}>
+                        <details
+                          className="group"
+                          open={isActive || (needle.length > 0 && workspaceSessions.length > 0)}
+                        >
+                          <summary
+                            className={cn(
+                              'flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-ui transition-colors duration-150 hover:bg-surface',
+                              isActive
+                                ? 'text-ink font-medium'
+                                : 'text-ink-secondary hover:text-ink',
+                            )}
+                          >
+                            <CaretDown
+                              aria-hidden="true"
+                              className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => closeDrawerAnd(() => selectWorkspace(workspace.id))}
+                              className="min-w-0 flex-1 truncate text-start"
+                              title={workspace.repo_url}
+                            >
+                              {workspace.name}
+                            </button>
+                            {workspace.has_plan_md ? (
+                              <span dir="ltr" className="font-mono text-micro text-royal-text">
+                                plan
+                              </span>
+                            ) : null}
+                          </summary>
+
+                          {sessionsLoading && workspaceSessions.length === 0 ? (
+                            <div className="ms-6 flex flex-col gap-1 py-1" aria-hidden="true">
+                              <Skeleton className="h-3 w-2/3" />
+                              <Skeleton className="h-3 w-1/2" />
+                            </div>
+                          ) : workspaceSessions.length === 0 ? (
+                            <p className="px-6 py-1.5 text-code font-mono text-ink-secondary">
+                              No sessions yet
+                            </p>
+                          ) : (
+                            <ul className="ms-3 flex flex-col gap-0.5 border-s border-line ps-2">
+                              {workspaceSessions.map((session) => {
+                                const isCurrent = session.id === activeSession?.id;
+
+                                return (
+                                  <li key={session.id}>
+                                    <button
+                                      type="button"
+                                      aria-current={isCurrent ? 'true' : undefined}
+                                      onClick={() =>
+                                        closeDrawerAnd(() => {
+                                          if (session.workspace_id) {
+                                            selectWorkspace(session.workspace_id);
+                                          }
+                                          selectSession(session.id);
+                                        })
+                                      }
+                                      className={cn(
+                                        'flex w-full flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
+                                        isCurrent
+                                          ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
+                                          : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+                                      )}
+                                      title={session.title}
+                                    >
+                                      <span dir="auto" className="truncate text-ui">
+                                        {session.title}
+                                      </span>
+                                      <span
+                                        dir="ltr"
+                                        className="truncate font-mono text-code text-ink-secondary"
+                                      >
+                                        {formatRelativeTime(session.last_activity_at)}
+                                      </span>
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </details>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
           ) : (
-            <ul className="flex flex-col gap-0.5">
-              {visibleWorkspaces.map((workspace) => {
-                const isActive = workspace.id === activeWorkspace?.id;
-                const workspaceSessions = sessionsByWorkspace.get(workspace.id) ?? [];
+            <>
+              <p className="label-micro px-1 py-2">Chat Sessions</p>
+              {sessionsLoading && chatSessions.length === 0 ? (
+                <div className="flex flex-col gap-1.5 px-1" aria-hidden="true">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-4 w-2/3" />
+                </div>
+              ) : visibleChatSessions.length === 0 ? (
+                <p className="px-1 py-3 text-ui text-ink-secondary">
+                  {chatSessions.length === 0
+                    ? 'No chat sessions yet.'
+                    : 'No chats match that search.'}
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-0.5">
+                  {visibleChatSessions.map((session) => {
+                    const isCurrent = session.id === activeSession?.id;
+                    const modelLabel = session.model_id.split('/').pop() ?? session.model_id;
 
-                return (
-                  <li key={workspace.id}>
-                    <details
-                      className="group"
-                      open={isActive || (needle.length > 0 && workspaceSessions.length > 0)}
-                    >
-                      <summary
-                        className={cn(
-                          'flex cursor-pointer list-none items-center gap-1.5 rounded-md px-1.5 py-1.5 text-ui transition-colors duration-150 hover:bg-surface',
-                          isActive ? 'text-ink font-medium' : 'text-ink-secondary hover:text-ink',
-                        )}
-                      >
-                        <CaretDown
-                          aria-hidden="true"
-                          className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
-                        />
+                    return (
+                      <li key={session.id}>
                         <button
                           type="button"
-                          onClick={() => closeDrawerAnd(() => selectWorkspace(workspace.id))}
-                          className="min-w-0 flex-1 truncate text-start"
-                          title={workspace.repo_url}
+                          aria-current={isCurrent ? 'true' : undefined}
+                          onClick={() => closeDrawerAnd(() => selectSession(session.id))}
+                          className={cn(
+                            'flex w-full flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
+                            isCurrent
+                              ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
+                              : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
+                          )}
+                          title={session.title}
                         >
-                          {workspace.name}
-                        </button>
-                        {workspace.has_plan_md ? (
-                          <span dir="ltr" className="font-mono text-micro text-royal-text">
-                            plan
+                          <span dir="auto" className="truncate text-ui">
+                            {session.title}
                           </span>
-                        ) : null}
-                      </summary>
-
-                      {sessionsLoading && workspaceSessions.length === 0 ? (
-                        <div className="ms-6 flex flex-col gap-1 py-1" aria-hidden="true">
-                          <Skeleton className="h-3 w-2/3" />
-                          <Skeleton className="h-3 w-1/2" />
-                        </div>
-                      ) : workspaceSessions.length === 0 ? (
-                        <p className="px-6 py-1.5 text-code font-mono text-ink-secondary">
-                          No sessions yet
-                        </p>
-                      ) : (
-                        <ul className="ms-3 flex flex-col gap-0.5 border-s border-line ps-2">
-                          {workspaceSessions.map((session) => {
-                            const isCurrent = session.id === activeSession?.id;
-
-                            return (
-                              <li key={session.id}>
-                                <button
-                                  type="button"
-                                  aria-current={isCurrent ? 'true' : undefined}
-                                  onClick={() =>
-                                    closeDrawerAnd(() => {
-                                      selectWorkspace(session.workspace_id);
-                                      selectSession(session.id);
-                                    })
-                                  }
-                                  className={cn(
-                                    'flex w-full flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
-                                    isCurrent
-                                      ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
-                                      : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
-                                  )}
-                                  title={session.title}
-                                >
-                                  <span dir="auto" className="truncate text-ui">
-                                    {session.title}
-                                  </span>
-                                  <span
-                                    dir="ltr"
-                                    className="truncate font-mono text-code text-ink-secondary"
-                                  >
-                                    {formatRelativeTime(session.last_activity_at)}
-                                  </span>
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </details>
-                  </li>
-                );
-              })}
-            </ul>
+                          <span className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                            <span
+                              dir="ltr"
+                              className="truncate font-mono text-code text-ink-secondary"
+                            >
+                              {formatRelativeTime(session.last_activity_at)}
+                            </span>
+                            <span className="max-w-[90px] truncate rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                              {modelLabel}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
           )}
         </div>
 

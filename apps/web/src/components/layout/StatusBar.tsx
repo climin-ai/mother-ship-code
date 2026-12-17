@@ -13,11 +13,21 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * Toggleable from Settings → Preferences.
  */
 export function StatusBar() {
-  const { activeWorkspace, system, healthy, healthLoading, drawer, setDrawer, openSettings } =
-    useWorkspaceStore();
+  const {
+    activeWorkspace,
+    appMode,
+    system,
+    healthy,
+    healthLoading,
+    drawer,
+    setDrawer,
+    openSettings,
+  } = useWorkspaceStore();
   const { activeSession, streaming, tokensPerSecond, liveMode, livePermissionMode } =
     useSessionStore();
   const { diff, diffLoaded, diffLoading, diffError } = useInspectorStore();
+  const isChatMode = appMode === 'chat';
+  const codeStatusLabel = streaming ? 'session streaming' : 'ready';
 
   const effectiveMode = liveMode ?? activeSession?.mode ?? null;
   const effectivePermission = livePermissionMode ?? activeSession?.permission_mode ?? null;
@@ -56,42 +66,48 @@ export function StatusBar() {
               streaming ? 'bg-emerald-text' : 'bg-ink-secondary',
             )}
           />
-          <span className="text-ink-secondary">{streaming ? 'session streaming' : 'ready'}</span>
+          <span className="text-ink-secondary">
+            {isChatMode ? (streaming ? 'live' : 'ready') : codeStatusLabel}
+          </span>
         </span>
 
         <span className="min-w-0 truncate" title={activeWorkspace?.repo_url}>
-          {activeWorkspace
-            ? `${activeWorkspace.slug}@${activeWorkspace.default_branch}`
-            : 'No open workspace'}
+          {isChatMode
+            ? 'Chat Mode (no repo)'
+            : activeWorkspace
+              ? `${activeWorkspace.slug}@${activeWorkspace.default_branch}`
+              : 'No open workspace'}
         </span>
 
-        <button
-          type="button"
-          onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
-          aria-label={
-            !activeWorkspace
-              ? 'Open VPS Files'
-              : diffError
-                ? 'Open VPS Files (diff unavailable)'
-                : diffReady && diff
-                  ? `Open VPS Files (${diff.files_changed} changed files)`
-                  : 'Open VPS Files (diff loading)'
-          }
-          title={diffError ? diffError : undefined}
-          className="shrink-0 rounded px-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {changedLabel}
-        </button>
+        {!isChatMode ? (
+          <button
+            type="button"
+            onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
+            aria-label={
+              !activeWorkspace
+                ? 'Open VPS Files'
+                : diffError
+                  ? 'Open VPS Files (diff unavailable)'
+                  : diffReady && diff
+                    ? `Open VPS Files (${diff.files_changed} changed files)`
+                    : 'Open VPS Files (diff loading)'
+            }
+            title={diffError ? diffError : undefined}
+            className="shrink-0 rounded px-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {changedLabel}
+          </button>
+        ) : null}
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-2">
-        {shellLabel ? (
+        {!isChatMode && shellLabel ? (
           <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex" title={shellTitle}>
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-text" />
             <span className="text-ink-secondary">{shellLabel}</span>
           </span>
         ) : null}
-        {effectivePermission ? (
+        {!isChatMode && effectivePermission ? (
           <span className="hidden shrink-0 text-ink-secondary md:inline">
             {PERMISSION_MODE_LABELS[effectivePermission]}
           </span>

@@ -27,6 +27,7 @@ function session(overrides: Partial<SessionDto> = {}): SessionDto {
   return {
     id: 'sess-1',
     workspace_id: 'ws-1',
+    kind: 'code',
     provider_id: 'prov_fireworks',
     title: 'Test',
     model_id: 'auto',

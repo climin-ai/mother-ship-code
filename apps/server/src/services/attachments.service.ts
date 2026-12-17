@@ -190,7 +190,7 @@ export function toAttachmentMetadata(row: AttachmentRow): AttachmentMetadata {
 }
 
 /** Resolve an active session and assert the optional workspace pin matches. */
-function requireActiveSession(sessionId: string, workspaceId?: string): string {
+function requireActiveSession(sessionId: string, workspaceId?: string | null): string | null {
   const session = findActiveSession(sessionId);
 
   if (!session) {
@@ -198,7 +198,11 @@ function requireActiveSession(sessionId: string, workspaceId?: string): string {
     throw new ApiError('NOT_FOUND', 'Session not found');
   }
 
-  if (workspaceId !== undefined && workspaceId !== session.workspace_id) {
+  if (session.kind === 'chat') {
+    if (workspaceId !== undefined && workspaceId !== null) {
+      throw new ApiError('NOT_FOUND', 'Session not found');
+    }
+  } else if (workspaceId !== undefined && workspaceId !== session.workspace_id) {
     // A workspace that does not own the session is indistinguishable from a
     // missing one — never confirm the session exists to a mismatched caller.
     throw new ApiError('NOT_FOUND', 'Session not found');
@@ -399,7 +403,7 @@ export async function normalizeImage(
 
 export interface CreateAttachmentInput {
   session_id: string;
-  workspace_id?: string;
+  workspace_id?: string | null;
   original_name: string;
   media_type: string;
   kind: AttachmentKind;

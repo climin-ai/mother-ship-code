@@ -5614,3 +5614,78 @@ Served the production build from `apps/server` at `http://127.0.0.1:4398` with s
 
 * **Total automated tests:** **1,029** (507 web + 445 server + 77 E2E); added 6 web tests and 2 server tests for the new UI/API metadata and attribution contracts.
 * All changes remain unstaged and uncommitted for review; no application dependencies, configuration, infrastructure or operator files were modified. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 69. Login right-column copy update (17 Dec 2026)
+
+### Implemented
+* Updated `apps/web/src/pages/LoginPage.tsx` right-column header to `Welcome to Mothership Code`, added the tagline `Find your vibe. Ship your code.`, added `Super user sign in`, and kept the mono host domain subtitle beneath it.
+* Changed the password field label from `Admin Password` to `Super Password`.
+* Kept all authentication logic, `Sign In` button, loading/error states, left showcase globe, Fireworks Nexus trademark note, zero fake OAuth and zero `text-white` invariants unchanged.
+* Updated `g8-ui.test.ts` login assertions and `DESIGN.md` §6.1 copy spec.
+
+### Browser verification (isolated production build)
+Served the production build behind `apps/server` at `http://127.0.0.1:4399` with synthetic local config; headless Helium/Chromium:
+
+* **1440×900 Dark:** all four strings found, visible and within the viewport; `scrollWidth = innerWidth = 1440`; no horizontal overflow.
+* **1440×900 Light:** all four strings found, visible and within the viewport; `scrollWidth = innerWidth = 1440`; no horizontal overflow.
+* **390×844 Dark:** all four strings found, visible and within the viewport; `scrollWidth = innerWidth = 390`; no horizontal overflow.
+* **Real password login:** submitted the isolated admin password through the form; authenticated shell/sidebar and Settings control rendered, password input removed, no overflow.
+* **Runtime/CSP:** 0 unexpected console errors, 0 JavaScript exceptions, 0 CSP violations, 0 failed requests; 5 expected anonymous `GET /api/v1/auth/me` 401 responses during public login loads.
+* **Screenshots:** `/tmp/opencode/login-copy/shots/login-1440-dark.png`, `login-1440-light.png`, `login-390-dark.png`, `login-authenticated-shell.png`.
+* **Evidence:** `/tmp/opencode/login-copy/results.json`, `verify.log`, `setup.sh`, `verify.mjs`, `cdp-lib.mjs`.
+
+### Verification (final, sequential)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | **507 web passed (38 files) + 445 server passed (28 files)** |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed (1 file)** |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+* **Total automated tests:** **1,029** (507 web + 445 server + 77 E2E).
+* All changes remain unstaged and uncommitted for review; no dependencies, configuration, infrastructure or operator files were modified. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 70. Slice G9 — Dual-Mode Workspace, docked Document Canvas and Markdown export (17 Dec 2026)
+
+### Implemented
+* **Shared contract:** added `SESSION_KINDS` / `sessionKindSchema` / `SessionKind`, extended `SESSION_MODES` with `chat` (`chat: 'Chat'`), kept `CODE_SESSION_MODES` for the Code composer, updated `sessionCreateSchema` with `kind: 'code' | 'chat'` (`code` requires `workspace_id`; `chat` forbids a workspace), made `SessionDto.workspace_id` nullable with `kind`, and allowed `workspace_id` omitted/null in `chatRequestSchema`.
+* **SQLite migration `013_dual_mode_chat_sessions`:** idempotently rebuilds `sessions` and `attachments` with foreign keys paused outside the transaction and re-enabled in `finally`; adds `sessions.kind`, nullable `sessions.workspace_id` and nullable `attachments.workspace_id`, widens `sessions.mode` CHECK to include `'chat'`, copies existing rows as `kind = 'code'`, recreates `idx_sessions_workspace_active`, `idx_sessions_title`, `idx_sessions_kind_activity`, `idx_attachments_session_created` and `idx_attachments_status_updated`, and checks `PRAGMA foreign_key_check`.
+* **Queries/routes/services:** session listing accepts `kind` (`code` | `chat`, invalid returns `400`); `POST /api/v1/sessions` creates repo-free Chat Mode sessions with `workspace_id: null`, `mode: 'chat'`, `permission_mode: 'read_only'`, `title: 'New chat'`; `PATCH` locks Chat Mode to `chat`/`read_only` and rejects widening; `POST /api/v1/chat` rejects Chat Mode workspace targeting (`400`) and `/next`/coding modes (`409`), resolves F4 attachments with a null workspace, auto-titles `New session`/`New chat`, and calls the toolless chat prompt; `/compact` skips workspace lookup/diff for Chat Mode and copies `kind: 'chat'`, `workspace_id: null`, `mode: 'chat'`, `permission_mode: 'read_only'`; attachment ownership handles nullable Chat workspace IDs.
+* **Chat agent:** added `buildChatSystemPrompt()` (explicitly no repository/workspace tools; clean Markdown authoring including `- [ ] **Title**` PLAN slices); `runAgentTurn` accepts `workspace: null`, omits `tools`/`stopWhen`, skips `readRepoInstructions` and `buildToolSet`, and preserves run metrics, reasoning effort, `sendReasoning`, abort finalisation and F4 text/vision attachments.
+* **Frontend shell:** persisted `appMode` (`mothership.appMode`), extended drawers with `document`, derived `codeSessions`/`chatSessions`, added repo-free `createChatSession()`, synced selection/mode without workspace refresh overwriting Chat Mode, added LeftSidebar Code/Chat switcher below Automations, `+ New chat`/Chat Sessions list, Chat Mode StatusBar/TopBar states, `ChatModeWelcome`, `Export .md` transcript download, docked `DocumentDrawer` (`440px` on `lg+`), per-session Document Canvas drafts with safe `.md` filenames, and `Send to Document` on assistant replies and Markdown code blocks. Chat Mode composer hides coding mode/permission controls, disables `@`/`#`/`!`, offers only `/compact`/`/clear`, and keeps attachments/provider/model/effort/send.
+* Updated `PRD.md`, `ARCHITECTURE.md`, `DESIGN.md`, `docs/DATABASE.md`, `docs/API.md`, `PLAN.md` (G9 `[x]`, R3 still `[ ]`), migration/e2e tests, `chat-export.test.ts`, and `g9-ui.test.ts`.
+
+### Isolated production browser verification (`NODE_ENV=production`)
+Booted the production build behind `apps/server` at `http://127.0.0.1:4400` with an isolated SQLite/workspaces directory and a local mock OpenAI-compatible SSE provider at `http://127.0.0.1:4401` (no live `/workspaces`, production DB or external provider touched).
+
+* **Zero-repository start:** Code Mode loaded with no repositories; the Code Mode / Chat Mode switcher rendered directly below `Automations /next`, and Chat Mode activated with `Start New Chat`.
+* **Chat session/composer:** `+ New chat` created a Chat session; placeholder `Message the model…`, hint `/ commands · attach files or images`, no Build/Plan/Ask mode dropdown, no `VPS permission mode` selector, no `Workspace Jail`, no `@ files`/`# skills`/`! shell` hints, no `Changed files`/`DiffViewerCard`, and Document/Export controls present.
+* **Live turn:** mock SSE stream showed the live activity indicator, updated `ContextRing` to `Context usage 1.1%`, recorded `324 tok/s` in the footer (`ready Chat Mode (no repo) 324 tok/s API OK Settings / About`), rendered user + assistant turns, and kept sticky auto-scroll at bottom (`bottomDistance: 0`, `scrollTop: 247`, `scrollHeight: 905`, `clientHeight: 658`).
+* **Document Canvas:** assistant `Send to Document` opened the docked drawer (`position: static`, `width: 440px`, `height: 828px`, no overflow); `Preview` ↔ `Edit` worked; `PLAN.md` preset selected; footer `Copy` showed `Copied ✓`; Document `Export .md` downloaded `PLAN.md` (2,523 bytes).
+* **Transcript export:** SubHeader `Export chat as Markdown` downloaded `Draft a PLAN.md for G9.md` (2,734 bytes) containing `Mode: Chat Mode`, `## You`, `## Mothership`, the user prompt and assistant response.
+* **Responsive Dark/Light:** `1440×900` Dark/Light and `390×844` Dark/Light all had `scrollWidth === innerWidth` (1440/390) both before and with the Document Canvas open; 0 unexpected console errors, 0 exceptions, 0 CSP violations, 0 failed requests (2 expected anonymous `GET /api/v1/auth/me` 401 entries).
+* **Code Mode regression:** after adding an isolated local repo/code-session fixture, Code Mode rendered `Build`, `Workspace Jail`, `Toggle VPS files drawer`, `Changed files`/DiffViewerCard, `g9-code` and `G9 Code session`.
+* **Screenshots:** `/tmp/opencode/g9/shots/chat-mode-empty-1440-dark.png`, `chat-mode-response-1440-dark.png`, `chat-mode-1440-dark.png`, `chat-mode-1440-light.png`, `chat-mode-390-dark.png`, `chat-mode-390-light.png`, `code-mode-repo-1440-dark.png`.
+* **Evidence:** `/tmp/opencode/g9/results.json`, `verify.log`, `setup.sh`, `mock-provider.mjs`, `seed-code.mjs`, `verify.mjs`, `downloads/PLAN.md`, `downloads/Draft a PLAN.md for G9.md`. Temporary app/mock servers were stopped and the headless browser closed.
+
+### Verification (final, sequential)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` (exit 1; cache left untouched) |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | **523 web passed (40 files) + 447 server passed (28 files)** |
+| `pnpm --filter @mothership/server test:e2e` | **79 passed (1 file)** |
+| `pnpm -r build` | clean; production output includes `apps/web/dist/theme.js` |
+| `git diff --check` | clean |
+
+* **Total automated tests:** **1,049** (523 web + 447 server + 79 E2E).
+* All changes remain unstaged and uncommitted for review; no new npm packages, configuration, infrastructure or operator files were modified. `PLAN.md` G9 is marked `[x]`; **R3 remains unchecked**.

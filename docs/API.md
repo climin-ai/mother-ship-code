@@ -488,10 +488,10 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 4. Accept any trimmed, non-empty model ID for any provider (built-in or custom), including IDs discovered from `GET /api/v1/providers/:id/models` or configured in the UI. `MODEL_CATALOGS` in `packages/shared/src/provider.schema.ts` supplies verified defaults and explicit `supportsVision` opt-ins, not an allowlist. SQLite stores only the provider default. Save the resolved provider and model together.
 
 #### `GET /api/v1/sessions`
-* **Purpose:** List active chat sessions, filterable by `workspace_id` and search query `q` (Left Sidebar).
+* **Purpose:** List active Code Mode or Chat Mode sessions, filterable by `workspace_id`, `kind` (`code` | `chat`) and search query `q` (Left Sidebar).
 * **Auth Required:** Yes (`admin`)
 * **Request Headers:** `Cookie: mothership_session=<jwt>`
-* **Query Params:** `?workspace_id=ws_mothership&q=&sort=last_activity_at&order=desc&limit=20&offset=0`
+* **Query Params:** `?kind=chat&workspace_id=ws_mothership&q=&sort=last_activity_at&order=desc&limit=20&offset=0`
 * **Success Response (`200 OK`):**
   ```json
   {
@@ -499,6 +499,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
       {
         "id": "sess_init_01",
         "workspace_id": "ws_mothership",
+        "kind": "code",
         "provider_id": "prov_fireworks",
         "title": "vps-sandbox-audit",
         "model_id": "auto",
@@ -508,21 +509,36 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
         "total_tokens": 578785,
         "total_cost_usd": null,
         "last_activity_at": "2026-12-14T11:30:00.000Z"
+      },
+      {
+        "id": "sess_chat_01",
+        "workspace_id": null,
+        "kind": "chat",
+        "provider_id": "prov_fireworks",
+        "title": "Draft a PLAN.md",
+        "model_id": "auto",
+        "mode": "chat",
+        "reasoning_effort": "max",
+        "permission_mode": "read_only",
+        "total_tokens": 0,
+        "total_cost_usd": null,
+        "last_activity_at": "2026-12-17T12:00:00.000Z"
       }
     ],
-    "pagination": { "total": 1, "limit": 20, "offset": 0, "has_more": false }
+    "pagination": { "total": 2, "limit": 20, "offset": 0, "has_more": false }
   }
   ```
-* **Error Responses:** `401 UNAUTHORIZED`, `500 INTERNAL_ERROR`.
+* **Error Responses:** `400 VALIDATION_ERROR` (invalid `kind`), `401 UNAUTHORIZED`, `500 INTERNAL_ERROR`.
 
 #### `POST /api/v1/sessions`
-* **Purpose:** Create a new chat session under a workspace (`New session` button). Apply §3.4 model selection. An omitted `model_id` uses `provider.default_model`.
+* **Purpose:** Create a Code Mode session under a workspace (`kind: "code"`, default) or a repo-free Chat Mode session (`kind: "chat"`, `workspace_id` omitted/`null`). Apply §3.4 model selection. An omitted `model_id` uses `provider.default_model`. Chat Mode defaults to `mode: "chat"`, `permission_mode: "read_only"` and `title: "New chat"`.
 * **Auth Required:** Yes (`admin`)
 * **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
-* **Request Body:**
+* **Request Body (Code Mode):**
   ```json
   {
     "workspace_id": "ws_mothership",
+    "kind": "code",
     "provider_id": "prov_fireworks",
     "title": "New session",
     "model_id": "auto",
@@ -531,7 +547,17 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
     "permission_mode": "workspace_jail"
   }
   ```
-* **Success Response (`201 Created`):** Returns the created session object.
+* **Request Body (Chat Mode):**
+  ```json
+  {
+    "kind": "chat",
+    "provider_id": "prov_fireworks",
+    "model_id": "auto",
+    "reasoning_effort": "max"
+  }
+  ```
+* **Validation:** `kind: "code"` requires a non-empty `workspace_id` and refuses `mode: "chat"`; `kind: "chat"` forbids a non-null `workspace_id` and locks mode to `chat` and permission to `read_only`.
+* **Success Response (`201 Created`):** Returns the created session object, including `kind` and nullable `workspace_id`.
 * **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND` (workspace/provider not found).
 
 #### `GET /api/v1/sessions/:id`
@@ -541,7 +567,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Success Response (`200 OK`):**
   ```json
   {
-    "session": { "id": "sess_init_01", "title": "vps-sandbox-audit", "provider_id": "prov_fireworks", "model_id": "auto", "total_tokens": 578785, "total_cost_usd": null, "cache_read_tokens": 4400 },
+    "session": { "id": "sess_init_01", "workspace_id": "ws_mothership", "kind": "code", "title": "vps-sandbox-audit", "provider_id": "prov_fireworks", "model_id": "auto", "total_tokens": 578785, "total_cost_usd": null, "cache_read_tokens": 4400 },
     "messages": [
       { "id": "550e8400-e29b-41d4-a716-446655440003", "role": "user", "content": "/next", "created_at": "2026-12-14T11:25:00.000Z" }
     ],
@@ -559,7 +585,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Cost:** `sessions.total_cost_usd` and `runs.cost_usd` are `NOT NULL DEFAULT 0.0`, so the stored value cannot distinguish "not calculated" from "free". Report `cost_usd` as `null` with `cost_status: "unavailable"` while no price table exists, and render that as unavailable — never as `$0.00`. A genuine zero is reported as `0` with `cost_status: "known"`. Full pricing calculations remain deferred. `GET /api/v1/sessions/:id/export` uses the same run shape.
 
 #### `PATCH /api/v1/sessions/:id`
-* **Purpose:** Rename a session or update `mode`, `provider_id`, `model_id`, `reasoning_effort` or `permission_mode`. Apply §3.4 model selection. Changing `provider_id` alone selects the new provider's `default_model`.
+* **Purpose:** Rename a session or update `mode`, `provider_id`, `model_id`, `reasoning_effort` or `permission_mode`. Apply §3.4 model selection. Changing `provider_id` alone selects the new provider's `default_model`. Chat Mode sessions are locked to `mode: "chat"` and `permission_mode: "read_only"`; attempts to widen them return `409 CONFLICT`. Code sessions refuse `mode: "chat"` with `400 VALIDATION_ERROR`.
 * **Auth Required:** Yes (`admin`)
 * **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
 * **Request Body:**
@@ -567,10 +593,10 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
   { "title": "fix-sandbox-timeout", "permission_mode": "read_only" }
   ```
 * **Success Response (`200 OK`):** Returns updated session object.
-* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND`, `409 CONFLICT` (Chat Mode mode/permission widening).
 
 #### `POST /api/v1/sessions/:id/compact`
-* **Purpose:** Summarize a session's conversation and workspace diff into a fresh continuation session (Option A `/compact` handoff). The continuation session inherits `workspace_id`, `provider_id`, `model_id`, `mode`, `reasoning_effort` and `permission_mode`, is titled `Compact: <original title>` (capped), and starts with an `assistant` message containing the Markdown handoff summary.
+* **Purpose:** Summarize a session's conversation and (for Code Mode) workspace diff into a fresh continuation session (Option A `/compact` handoff). Code Mode continuations inherit `workspace_id`, `provider_id`, `model_id`, `mode`, `reasoning_effort` and `permission_mode`. Chat Mode continuations skip workspace lookup/diff and copy `kind: "chat"`, `workspace_id: null`, `mode: "chat"` and `permission_mode: "read_only"`. The continuation is titled `Compact: <original title>` (capped) and starts with an `assistant` message containing the Markdown handoff summary.
 * **Auth Required:** Yes (`admin`). This is a state-mutating request and passes through the same `sameOriginGuard` CSRF check as `POST /api/v1/sessions`.
 * **Request Headers:** `Cookie: mothership_session=<jwt>`, same-origin `Origin`/`Host`.
 * **Request Body:** None.
@@ -602,12 +628,14 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 ### 3.5 Chat / Agent Execution Resource *(Maps to `messages`, `runs`, `tool_calls`, `sessions`)*
 
 #### `POST /api/v1/chat`
-* **Purpose:** Execute a streaming autonomous agent turn using `@ai-sdk/openai-compatible` and the 6 sandboxed tools. Persists messages, run metrics (`tok/s`, tokens, cost), and `tool_calls` to SQLite.
+* **Purpose:** Execute a streaming autonomous Code Mode agent turn using `@ai-sdk/openai-compatible` and the 6 sandboxed tools, or a repo-free toolless Chat Mode turn. Persists messages, run metrics (`tok/s`, tokens, cost), and (Code Mode) `tool_calls` to SQLite.
 * **Auth Required:** Yes (`admin`)
 * **Request Headers:** `Content-Type: application/json`, `Cookie: mothership_session=<jwt>`
 * **Messages:** Send `messages` as the `UIMessage[]` from `@ai-sdk/react`. Each item requires a string `id`, a `role` (`user`, `assistant` or `system`) and an array of typed `parts`. Text parts have `type: "text"` and a string `text`. Preserve supported non-text parts for replay.
 * **Validation:** `apps/server/src/agent/orchestrator.ts` validates incoming `UIMessage[]` and their parts. Reject malformed messages, including legacy `{ role, content }` entries, with `400 VALIDATION_ERROR` before streaming. Await `convertToModelMessages()` on the validated array, then pass the converted messages to `streamText()`.
-* **Request Body:**
+* **Chat Mode (`sessions.kind = "chat"`):** Omit `workspace_id` or send `null`; a non-null `workspace_id` returns `400 VALIDATION_ERROR` (`Chat sessions cannot target a workspace`). `/next` or any mode other than `chat` returns `409 CONFLICT` (`/next and repository coding modes require Code Mode with a cloned repository.`). Chat Mode passes `workspace: null`, `tools: undefined`, `mode: "chat"`, `permission_mode: "read_only"` and the static `buildChatSystemPrompt()`, while retaining streaming text/reasoning, `tok/s`, `ContextRing`, `/compact`, reasoning effort and F4 normalized text + vision attachments. First-turn auto-titling accepts `New session` or `New chat`.
+* **Code Mode (`sessions.kind = "code"`):** Requires a `workspace_id` matching the session's workspace; `/next` and permission checks are unchanged.
+* **Request Body (Code Mode):**
   ```json
   {
     "session_id": "sess_init_01",
@@ -627,16 +655,36 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
     ]
   }
   ```
+* **Request Body (Chat Mode):**
+  ```json
+  {
+    "session_id": "sess_chat_01",
+    "provider_id": "prov_fireworks",
+    "model_id": "auto",
+    "mode": "chat",
+    "reasoning_effort": "max",
+    "messages": [
+      {
+        "id": "turn-1",
+        "role": "user",
+        "parts": [{ "type": "text", "text": "Draft a PLAN.md" }]
+      }
+    ]
+  }
+  ```
 * **Success Response (`200 OK` — Streaming):**
   * **Headers:** `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `x-vercel-ai-ui-message-stream: v1`
-  * **Body:** Vercel AI SDK `UIMessage` stream chunks (text deltas, tool-call invocations for `list_files`/`read_file`/`write_file`/`search_code`/`run_command`/`git_diff`, tool results, approval requests (§3.6), and final usage/telemetry metadata).
-* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`, `429 RATE_LIMITED`, `502 UPSTREAM_ERROR`.
+  * **Body:** Vercel AI SDK `UIMessage` stream chunks (text deltas, reasoning, Code Mode tool-call invocations for `list_files`/`read_file`/`write_file`/`search_code`/`run_command`/`git_diff`, tool results, approval requests (§3.6), and final usage/telemetry metadata).
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`, `409 CONFLICT` (Chat Mode `/next` or coding mode), `429 RATE_LIMITED`, `502 UPSTREAM_ERROR`.
 
 ### 3.5.1 Chat attachments (F0)
 
 Four admin-only endpoints back the attachment MVP. Bytes are stored per session
 outside `/workspaces/<slug>`; the metadata row is `attachments`
-(`docs/DATABASE.md` §2.8).
+(`docs/DATABASE.md` §2.8). Code Mode attachments carry a non-null `workspace_id`;
+Chat Mode attachments store `workspace_id = NULL` and are owned through their
+repo-free chat session, with the same F3 normalization, F4 vision/text rules,
+quotas and F7 cleanup.
 
 **MVP limits**
 
@@ -668,7 +716,7 @@ DOCX, XLSX, video, archives and folders are deferred.
 
 #### `POST /api/v1/sessions/:id/attachments`
 * **Purpose:** Upload one attachment to a session.
-* **Auth Required:** Yes (`admin`). The session must exist and belong to an active workspace.
+* **Auth Required:** Yes (`admin`). The session must exist and belong to an active Code workspace or be an active repo-free Chat Mode session.
 * **Request Headers:** `Content-Type: multipart/form-data`, `Cookie: mothership_session=<jwt>`, same-origin `Origin`/`Host`.
 * **Request Body:** `file` (the upload) and optional `kind` (`text` | `image`).
 * **Success Response (`201 Created`):**
@@ -714,8 +762,8 @@ and PR shipping); the other three follow the `120 / minute` default.
 * A user message may carry attachment references as
   `{ "type": "data-attachment", "data": { "id": "att_01", "kind": "text", "media_type": "text/markdown", "original_name": "PLAN.md" } }`
   alongside its text part. The server resolves each `id` **within the same
-  session and workspace**; an unknown, foreign or not-`ready` id fails with
-  `400 VALIDATION_ERROR`.
+  session and mode ownership** (Code workspace or repo-free Chat session); an
+  unknown, foreign or not-`ready` id fails with `400 VALIDATION_ERROR`.
 * External URLs are never accepted, fetched or forwarded.
 * Text attachments are converted into bounded context. Images become SDK file
   parts only when the selected model is vision-capable. F4 adds an optional

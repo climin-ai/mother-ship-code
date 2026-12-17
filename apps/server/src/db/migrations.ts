@@ -220,6 +220,12 @@ const MIGRATIONS: readonly { id: string; sql: string }[] = [
          AND model_id = 'accounts/fireworks/models/deepseek-v3p1';
     `,
   },
+  {
+    // G9: dual-mode sessions. Implemented below with a guarded table rebuild
+    // because SQLite cannot drop NOT NULL or widen a CHECK in place.
+    id: '013_dual_mode_chat_sessions',
+    sql: '',
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATIONS.map((migration) => migration.id);
@@ -241,6 +247,129 @@ function addColumnIfMissing(db: Db, table: string, column: string, definition: s
   db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
 
+interface TableInfoRow {
+  name?: string;
+  notnull?: number;
+}
+
+/**
+ * G9 — dual-mode workspace migration.
+ *
+ * SQLite cannot drop `NOT NULL` or widen a `CHECK` constraint in place, so
+ * `sessions` and `attachments` are rebuilt atomically with foreign keys paused
+ * outside the transaction. The guard makes re-running on an already-migrated
+ * database a clean no-op.
+ */
+function migrateDualModeChatSessions(db: Db): void {
+  const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all() as TableInfoRow[];
+  const attachmentColumns = db.prepare('PRAGMA table_info(attachments)').all() as TableInfoRow[];
+
+  const sessionKind = sessionColumns.find((column) => column.name === 'kind');
+  const sessionWorkspace = sessionColumns.find((column) => column.name === 'workspace_id');
+  const attachmentWorkspace = attachmentColumns.find((column) => column.name === 'workspace_id');
+
+  if (
+    sessionKind &&
+    sessionWorkspace &&
+    sessionWorkspace.notnull === 0 &&
+    attachmentWorkspace &&
+    attachmentWorkspace.notnull === 0
+  ) {
+    return;
+  }
+
+  db.pragma('foreign_keys = OFF');
+  try {
+    const rebuild = db.transaction(() => {
+      db.exec(`
+        CREATE TABLE sessions_new (
+          id                TEXT PRIMARY KEY,
+          workspace_id      TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+          provider_id       TEXT REFERENCES providers(id) ON DELETE SET NULL,
+          title             TEXT NOT NULL DEFAULT 'New session',
+          model_id          TEXT NOT NULL,
+          kind              TEXT NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'chat')),
+          mode              TEXT NOT NULL DEFAULT 'build'
+                              CHECK (mode IN ('build', 'plan', 'next', 'ask', 'chat')),
+          reasoning_effort  TEXT NOT NULL DEFAULT 'max'
+                              CHECK (reasoning_effort IN ('default', 'minimal', 'low', 'medium', 'high', 'max')),
+          permission_mode   TEXT NOT NULL DEFAULT 'workspace_jail'
+                              CHECK (permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd')),
+          total_tokens      INTEGER NOT NULL DEFAULT 0 CHECK (total_tokens >= 0),
+          total_cost_usd    REAL NOT NULL DEFAULT 0.0 CHECK (total_cost_usd >= 0.0),
+          last_activity_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          deleted_at        TEXT DEFAULT NULL
+        );
+
+        INSERT INTO sessions_new
+          (id, workspace_id, provider_id, title, model_id, kind, mode, reasoning_effort,
+           permission_mode, total_tokens, total_cost_usd, last_activity_at, created_at,
+           updated_at, deleted_at)
+        SELECT
+          id, workspace_id, provider_id, title, model_id, 'code', mode, reasoning_effort,
+          permission_mode, total_tokens, total_cost_usd, last_activity_at, created_at,
+          updated_at, deleted_at
+        FROM sessions;
+
+        DROP TABLE sessions;
+        ALTER TABLE sessions_new RENAME TO sessions;
+
+        CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active
+          ON sessions(workspace_id, deleted_at, last_activity_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_sessions_title
+          ON sessions(title) WHERE deleted_at IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_sessions_kind_activity
+          ON sessions(kind, last_activity_at DESC);
+
+        CREATE TABLE attachments_new (
+          id            TEXT PRIMARY KEY,
+          session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+          workspace_id  TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+          original_name TEXT NOT NULL,
+          media_type    TEXT NOT NULL,
+          size_bytes    INTEGER NOT NULL CHECK (size_bytes >= 0),
+          kind          TEXT NOT NULL CHECK (kind IN ('text', 'image')),
+          storage_key   TEXT NOT NULL,
+          derived_json  TEXT DEFAULT NULL,
+          status        TEXT NOT NULL DEFAULT 'processing'
+                        CHECK (status IN ('processing', 'ready', 'failed')),
+          created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        );
+
+        INSERT INTO attachments_new
+          (id, session_id, workspace_id, original_name, media_type, size_bytes, kind,
+           storage_key, derived_json, status, created_at, updated_at)
+        SELECT
+          id, session_id, workspace_id, original_name, media_type, size_bytes, kind,
+          storage_key, derived_json, status, created_at, updated_at
+        FROM attachments;
+
+        DROP TABLE attachments;
+        ALTER TABLE attachments_new RENAME TO attachments;
+
+        CREATE INDEX IF NOT EXISTS idx_attachments_session_created
+          ON attachments(session_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_attachments_status_updated
+          ON attachments(status, updated_at);
+      `);
+
+      const violations = db.prepare('PRAGMA foreign_key_check').all() as Array<
+        Record<string, unknown>
+      >;
+      if (violations.length > 0) {
+        throw new Error('Migration 013 failed foreign_key_check');
+      }
+    });
+
+    rebuild();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+}
+
 export function runMigrations(db: Db): void {
   const apply = db.transaction(() => {
     for (const migration of MIGRATIONS) {
@@ -253,6 +382,7 @@ export function runMigrations(db: Db): void {
   });
 
   apply();
+  migrateDualModeChatSessions(db);
 }
 
 /**

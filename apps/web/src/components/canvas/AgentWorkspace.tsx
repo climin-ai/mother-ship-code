@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, type UIMessage } from 'ai';
 import { ArrowDown } from '@phosphor-icons/react';
-import type { AttachmentMetadata, PermissionMode, SessionMode } from '@mothership/shared';
+import type {
+  AttachmentMetadata,
+  PermissionMode,
+  ReasoningEffort,
+  SessionMode,
+} from '@mothership/shared';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { hasScrollableOverflow, isNearBottom } from '@/lib/auto-scroll';
@@ -60,7 +65,11 @@ function toUIMessage(row: {
   return { id: row.id, role: row.role, parts: [{ type: 'text', text: row.content }] };
 }
 
-export function AgentWorkspace() {
+export function AgentWorkspace({
+  onSendToDocument,
+}: {
+  onSendToDocument?: (markdown: string) => void;
+} = {}) {
   const { activeSession } = useSessionStore();
   const sessionId = activeSession?.id ?? null;
 
@@ -150,6 +159,7 @@ export function AgentWorkspace() {
       initialMessages={history?.messages ?? []}
       attachments={sessionAttachments}
       onAttachmentsChange={setSessionAttachments}
+      onSendToDocument={onSendToDocument}
     />
   );
 }
@@ -158,10 +168,12 @@ function AgentCanvas({
   initialMessages,
   attachments: sessionAttachments,
   onAttachmentsChange: setSessionAttachments,
+  onSendToDocument,
 }: {
   initialMessages: UIMessage[];
   attachments: AttachmentMetadata[];
   onAttachmentsChange: (next: React.SetStateAction<AttachmentMetadata[]>) => void;
+  onSendToDocument?: (markdown: string) => void;
 }) {
   const { activeWorkspace, system, setDrawer } = useWorkspaceStore();
   const {
@@ -171,8 +183,10 @@ function AgentCanvas({
     reasoningEffort,
     openProviderModal,
     setTokensPerSecond,
+    setActiveMessages,
     refreshSessions,
     createSession,
+    createChatSession,
     compactSession,
     queuedPrompt,
     queuedPromptSessionId,
@@ -186,12 +200,17 @@ function AgentCanvas({
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
 
   const [input, setInput] = useState('');
-  const [mode, setMode] = useState<SessionMode>(activeSession?.mode ?? 'build');
+  const isChatMode = activeSession?.kind === 'chat';
+  const [mode, setMode] = useState<SessionMode>(
+    isChatMode ? 'chat' : (activeSession?.mode ?? 'build'),
+  );
   /**
    * D1-R2: start from the session's stored permission, not the workspace default,
    * so reopening a read-only session cannot silently widen it.
    */
-  const initialPermission = initialPermissionMode(activeSession, activeWorkspace);
+  const initialPermission = isChatMode
+    ? 'read_only'
+    : initialPermissionMode(activeSession, activeWorkspace);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(initialPermission);
   const [permissionPending, setPermissionPending] = useState(false);
 
@@ -428,23 +447,31 @@ function AgentCanvas({
    * The transport is built once, so per-request context is read from a ref that
    * always holds the latest selection.
    */
-  const contextRef = useRef({
+  const contextRef = useRef<{
+    session_id: string;
+    workspace_id: string | undefined;
+    provider_id: string | null;
+    model_id: string | null;
+    mode: SessionMode;
+    permission_mode: PermissionMode;
+    reasoning_effort: ReasoningEffort;
+  }>({
     session_id: activeSession?.id ?? '',
-    workspace_id: activeWorkspace?.id ?? '',
+    workspace_id: isChatMode ? undefined : (activeWorkspace?.id ?? ''),
     provider_id: selectedProvider?.id ?? null,
     model_id: selectedModelId,
-    mode,
-    permission_mode: confirmedPermissionRef.current,
+    mode: isChatMode ? 'chat' : mode,
+    permission_mode: isChatMode ? 'read_only' : confirmedPermissionRef.current,
     reasoning_effort: reasoningEffort,
   });
 
   contextRef.current = {
     session_id: activeSession?.id ?? '',
-    workspace_id: activeWorkspace?.id ?? '',
+    workspace_id: isChatMode ? undefined : (activeWorkspace?.id ?? ''),
     provider_id: selectedProvider?.id ?? null,
     model_id: selectedModelId,
-    mode,
-    permission_mode: confirmedPermissionRef.current,
+    mode: isChatMode ? 'chat' : mode,
+    permission_mode: isChatMode ? 'read_only' : confirmedPermissionRef.current,
     reasoning_effort: reasoningEffort,
   };
 
@@ -486,6 +513,10 @@ function AgentCanvas({
   });
 
   const streaming = status === 'streaming' || status === 'submitted';
+
+  useEffect(() => {
+    setActiveMessages(messages as UIMessage[]);
+  }, [messages, setActiveMessages]);
 
   /**
    * G8 — smart sticky auto-scroll for the chat canvas.
@@ -687,8 +718,12 @@ function AgentCanvas({
 
         // A finished run may have edited files, spent tokens, and named the
         // session from its first prompt, so the sidebar, review card and
-        // telemetry drawer all need fresh data.
-        await Promise.all([refreshDiff(), refreshTelemetry(), refreshSessions()]);
+        // telemetry drawer all need fresh data. Chat Mode has no repository diff.
+        await Promise.all([
+          ...(isChatMode ? [] : [refreshDiff()]),
+          refreshTelemetry(),
+          refreshSessions(),
+        ]);
       } catch {
         // Telemetry is advisory; a failed refresh must not disturb the thread.
       }
@@ -700,6 +735,7 @@ function AgentCanvas({
   }, [
     status,
     activeSession?.id,
+    isChatMode,
     setTokensPerSecond,
     refreshDiff,
     refreshTelemetry,
@@ -732,7 +768,7 @@ function AgentCanvas({
 
       if (!hasContent) return;
 
-      const shellError = shellSubmissionError(text, shell);
+      const shellError = isChatMode ? null : shellSubmissionError(text, shell);
       if (shellError) {
         setError(shellError);
         return;
@@ -776,6 +812,7 @@ function AgentCanvas({
       selectedProvider,
       selectedModelId,
       permissionPending,
+      isChatMode,
       sendMessage,
       scrollToBottom,
       scheduleScrollToBottom,
@@ -826,11 +863,15 @@ function AgentCanvas({
               attachments={sessionAttachments}
               shellAvailable={shell.available}
               shellLabel={shell.label}
+              chatMode={isChatMode}
+              onSendToDocument={isChatMode ? onSendToDocument : undefined}
             />
 
-            <div className={cn('mx-auto w-full px-6 pb-4 sm:px-8', timelineMaxWidth)}>
-              <DiffViewerCard />
-            </div>
+            {!isChatMode ? (
+              <div className={cn('mx-auto w-full px-6 pb-4 sm:px-8', timelineMaxWidth)}>
+                <DiffViewerCard />
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -860,6 +901,7 @@ function AgentCanvas({
         disabled={disabled}
         mode={mode}
         onModeChange={setMode}
+        chatMode={isChatMode}
         permissionMode={permissionMode}
         onPermissionChange={changePermissionMode}
         permissionDisabled={permissionPending}
@@ -872,7 +914,7 @@ function AgentCanvas({
         runCommandEnabled={system ? system.run_command_enabled : null}
         onOpenFilesDrawer={() => setDrawer('files')}
         onNewSession={() => {
-          void createSession();
+          void (isChatMode ? createChatSession() : createSession());
         }}
         onCompact={() => void handleCompact()}
         compacting={compacting}

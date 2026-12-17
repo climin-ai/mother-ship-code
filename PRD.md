@@ -35,6 +35,7 @@
    * **Storage:** session-scoped under `${DATA_DIR}/attachments/<session_id>/<attachment_id>/`, outside `/workspaces/<slug>`, so attachments never enter a Git diff or a pull request.
    * **Vision:** each model declares whether it accepts images. Unknown models default to **vision disabled** until configured or verified; attaching an image to a text-only model returns an explanation rather than a failed request.
    * **An attached `PLAN.md` is reference material only.** It never replaces the repository's `PLAN.md`, never modifies the workspace and never triggers `/next`.
+8. **Dual-Mode Workspace (Code Mode + Chat Mode):** Code Mode (`kind: 'code'`) keeps the cloned repository, 6 sandboxed tools, Diff/PR workflow and `VPS Projects` tree. Chat Mode (`kind: 'chat'`, `workspace_id = null`) is a repo-free unlocked chat canvas with no workspace tools (`tools: undefined`) that keeps live `tok/s`, `ContextRing`, `/compact`, reasoning effort and F4 normalized text + vision attachments. Chat Mode includes a docked Markdown Document Canvas (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md`, Preview/Edit, Copy/Export `.md`) and direct `.md` chat transcript export.
 
 ### Out of Scope (Cut for v1.0)
 * Full browser LSP / autocomplete code editor (the agent writes code; the UI focuses on live execution, diffs, and verification).
@@ -76,7 +77,7 @@ mother-ship-code/
 
 ## 4. Agent Tools & VPS Safety Specification
 
-The agent is strictly limited to **6 core tools** with shared Zod validation and server-side safety guards. Attachments do **not** add a seventh tool: uploaded text and images reach the model through the message pipeline, not through a tool call:
+The agent is strictly limited to **6 core tools** with shared Zod validation and server-side safety guards. Attachments do **not** add a seventh tool: uploaded text and images reach the model through the message pipeline, not through a tool call. Chat Mode sessions have no repository workspace and receive **no workspace tools** (`tools: undefined`), while still supporting F4 normalized text + vision attachments:
 
 | Tool | JSON Parameters | Safety & Sandbox Rules |
 | :--- | :--- | :--- |
@@ -115,16 +116,17 @@ Never expose the application database, credentials or private service data to to
 * **Secondary Royal Accents:** Royal Dark Blue (`#15233d` / `#254173` / `#7ba7f0`) for tool badges, permissions, and `/next` tags; muted emerald (`#0f2920` / `#34d399`) for passing checks and live speed; muted amber (`#2b1e0a` / `#f59e0b`) for file edits.
 
 ### 5 Layout Zones
-1. **Top Horizontal Workspace Tab Bar:** Multi-workspace tabs (each mapped to a cloned repo on the VPS), `+ Clone Repo` button, VPS SSD status indicator, and live `tok/s` pill.
-2. **Left Collapsible Sidebar (`240px`):** Home, live session search, `Automations / PLAN.md`, `New session`, and all VPS projects with nested chat sessions.
-3. **Full-Width Agent Execution Canvas:** Centered streaming feed showing live `Read File`, `Search Code`, `Shell` (collapsible stdout/stderr), `Edit File`, structured summaries, and collapsible `Changed files` unified diff cards with a **Commit & Open PR** button.
+1. **Top Horizontal Workspace Tab Bar:** Multi-workspace tabs (each mapped to a cloned repo on the VPS), `+ Clone Repo` button, VPS SSD status indicator, and live `tok/s` pill. Chat Mode quietly shows a `Chat Mode · no repo` indicator instead of repo tabs while keeping `+ Clone Repo` pinned.
+2. **Left Collapsible Sidebar (`240px`):** Home, live session search, `Automations / PLAN.md`, a **Code Mode / Chat Mode** switcher directly below Automations, `New session` + `VPS Projects` tree in Code Mode (filtered to Code sessions), or `+ New chat` + flat `Chat Sessions` list in Chat Mode (works with zero cloned repositories; relative timestamps and compact model badge).
+3. **Full-Width Agent Execution Canvas:** Centered streaming feed showing live `Read File`, `Search Code`, `Shell` (collapsible stdout/stderr), `Edit File`, structured summaries, and collapsible `Changed files` unified diff cards with a **Commit & Open PR** button in Code Mode. Chat Mode shows the unlocked repo-free `ChatWelcome` / streaming chat with no `DiffViewerCard`, plus a docked **Document Canvas** drawer (`Preview` / `Edit`, presets `PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md`, `Copy`, `Export .md`, `Clear`) and `Send to Document` on assistant replies and Markdown code blocks.
 4. **On-Demand Slide-Over Right Drawers:**
    * **Context & Telemetry Inspector:** Circular token usage ring, context %, provider/model, cache tokens, session cost, raw message log, and JSON export.
-   * **VPS Files & `PLAN.md` Drawer:** Changed files list and `/next` slice queue trigger.
+   * **VPS Files & `PLAN.md` Drawer:** Changed files list and `/next` slice queue trigger (Code Mode).
+   * **Document Canvas (`440px` docked on `lg+`):** Markdown preview/edit workspace with safe `.md` filename presets and download.
 5. **Floating Bottom Composer:**
-   * Context chips bar (`@file`, `#skill`, `/command`).
-   * Prompt textarea supporting `/` commands, `@` context files, `#` skills, and `!` shell commands.
-   * Bottom toolbar: `+` quick-action menu, Mode selector (`Build`, `Plan`, `Run /next`, `Ask`), searchable **Provider & Model + Reasoning Effort** modal, **VPS SSD Permission** selector, and Cherry Red Send/Stop button.
+   * Context chips bar (`@file`, `#skill`, `/command`) in Code Mode; attachment chips in both modes.
+   * Prompt textarea supporting `/` commands, `@` context files, `#` skills, and `!` shell commands in Code Mode. Chat Mode hides coding modes/permissions, disables `@`/`#`/`!`, offers only `/compact` and `/clear`, and uses `Message the model…` with `/ commands · attach files or images`.
+   * Bottom toolbar: `+` quick-action menu, Mode selector (`Build`, `Plan`, `Run /next`, `Ask`), searchable **Provider & Model + Reasoning Effort** modal, **VPS SSD Permission** selector, and Cherry Red Send/Stop button. Chat Mode keeps Attach files, Provider/Model/Reasoning trigger and Send/Stop while hiding the coding mode dropdown and Permission selector.
 
 ---
 

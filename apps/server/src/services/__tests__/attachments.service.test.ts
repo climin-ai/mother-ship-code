@@ -98,6 +98,7 @@ beforeAll(async () => {
     insertSession({
       id,
       workspace_id: workspace,
+      kind: 'code',
       provider_id: 'prov_fireworks',
       title: 'attachment test',
       model_id: 'accounts/fireworks/models/deepseek-v3p1',
@@ -219,6 +220,7 @@ describe('F1 migration 011_create_attachments', () => {
     insertSession({
       id: doomedSession,
       workspace_id: doomedWorkspace,
+      kind: 'code',
       provider_id: 'prov_fireworks',
       title: 'doomed',
       model_id: 'accounts/fireworks/models/deepseek-v3p1',

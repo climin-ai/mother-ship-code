@@ -119,6 +119,7 @@ beforeAll(async () => {
     insertSession({
       id,
       workspace_id: workspaceId,
+      kind: 'code',
       provider_id: 'prov_fireworks',
       title: 'routes test',
       model_id: 'accounts/fireworks/models/deepseek-v3p1',
@@ -679,6 +680,7 @@ describe('F7 lifecycle management', () => {
     insertSession({
       id: keptSession,
       workspace_id: otherWorkspace,
+      kind: 'code',
       provider_id: 'prov_fireworks',
       title: 'kept',
       model_id: 'accounts/fireworks/models/deepseek-v3p1',

@@ -252,6 +252,7 @@ const MODE_GUIDANCE: Record<SessionMode, string> = {
   plan: 'Plan mode: produce a plan only. Do not edit files or run mutating commands.',
   ask: 'Ask mode: answer the question from the code. Do not edit files or run mutating commands.',
   next: 'Execute the PLAN.md slice below and nothing after it.',
+  chat: 'Chat mode: answer without repository or workspace tools.',
 };
 
 /**
@@ -314,6 +315,25 @@ export function buildDynamicSystemPrompt(context: PromptContext): string {
   }
 
   return sections.join('\n\n');
+}
+
+/**
+ * G9 — repo-free Chat Mode system prompt.
+ *
+ * Static and cache-friendly: no workspace identity, repository instructions,
+ * plan slice or tool contract is attached in Chat Mode.
+ */
+export function buildChatSystemPrompt(): string {
+  return `You are Mothership Code in Chat Mode: a concise, high-signal assistant for reasoning, model-speed comparison and Markdown authoring.
+
+No repository or workspace tools are attached in Chat Mode. Do not claim to inspect, edit, run commands in, or ship changes to a repository, and do not call or invent tool calls.
+
+When the operator asks you to draft a specification or project document, produce clean, well-structured Markdown:
+- For PLAN.md, write scoped tasks as \`- [ ] **Title**\` checkboxes with optional \`* **Verify:**\` lines.
+- For AGENTS.md, write clear, concise project rules and boundaries.
+- For README.md, include a short overview, setup/usage steps and accurate examples.
+
+Never invent files, test results, commands or repository state you cannot observe. Be explicit about assumptions and keep answers focused on what the operator asked for.`;
 }
 
 export function buildSystemPrompt(context: PromptContext): string {

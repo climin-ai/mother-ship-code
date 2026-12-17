@@ -34,6 +34,10 @@ interface AgentFeedProps {
   shellAvailable?: boolean;
   /** Effective shell label for honest unavailable copy. */
   shellLabel?: string;
+  /** G9: repo-free Chat Mode presentation and quick starts. */
+  chatMode?: boolean;
+  /** G9: send assistant text or a Markdown code block to the Document Canvas. */
+  onSendToDocument?: (markdown: string) => void;
 }
 
 const QUICK_STARTS = [
@@ -45,6 +49,21 @@ const QUICK_STARTS = [
   {
     label: 'Review the diff',
     prompt: 'Review the current uncommitted changes and summarise the risk.',
+  },
+];
+
+const CHAT_QUICK_STARTS = [
+  {
+    label: 'Draft a PLAN.md',
+    prompt: 'Draft a concise PLAN.md with scoped - [ ] **Title** slices for a new project.',
+  },
+  {
+    label: 'Draft an AGENTS.md',
+    prompt: 'Draft a concise AGENTS.md with project rules, boundaries and verification steps.',
+  },
+  {
+    label: 'Compare reasoning',
+    prompt: 'Compare how you would reason through a tricky engineering trade-off step by step.',
   },
 ];
 
@@ -64,32 +83,40 @@ export function AgentFeed({
   attachments = [],
   shellAvailable = true,
   shellLabel,
+  chatMode = false,
+  onSendToDocument,
 }: AgentFeedProps) {
   const attachmentIndex = indexAttachments(attachments);
   const visibleMessages = visibleFeedMessages(messages);
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const activity = deriveAgentActivity(status, messages);
-  const quickStarts = shellAvailable
-    ? QUICK_STARTS
-    : QUICK_STARTS.map((item) =>
-        item.label === 'Run the tests'
-          ? {
-              label: 'Review the tests',
-              prompt: `Review the project test suite and report what to run locally. Shell execution is unavailable in this session${shellLabel ? ` (${shellLabel})` : ''}.`,
-            }
-          : item,
-      );
+  const quickStarts = chatMode
+    ? CHAT_QUICK_STARTS
+    : shellAvailable
+      ? QUICK_STARTS
+      : QUICK_STARTS.map((item) =>
+          item.label === 'Run the tests'
+            ? {
+                label: 'Review the tests',
+                prompt: `Review the project test suite and report what to run locally. Shell execution is unavailable in this session${shellLabel ? ` (${shellLabel})` : ''}.`,
+              }
+            : item,
+        );
   if (visibleMessages.length === 0) {
     return (
       <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col gap-2 p-6">
-            <h1 className="text-page-title text-ink">No prompts yet</h1>
+            <h1 className="text-page-title text-ink">
+              {chatMode ? 'Start a repo-free chat' : 'No prompts yet'}
+            </h1>
             <p className="mt-2 max-w-md text-body text-ink-secondary">
-              {shellAvailable
-                ? 'Ask the agent to read, edit or test this repository. Every tool call is audited.'
-                : 'Ask the agent to read or review this repository. Every tool call is audited.'}
+              {chatMode
+                ? 'Chat with the selected model without cloning a repository. Test speed and reasoning, or draft Markdown documents.'
+                : shellAvailable
+                  ? 'Ask the agent to read, edit or test this repository. Every tool call is audited.'
+                  : 'Ask the agent to read or review this repository. Every tool call is audited.'}
             </p>
 
             {onQuickStart ? (
@@ -160,7 +187,11 @@ export function AgentFeed({
 
                   if (!isUser) {
                     return (
-                      <AssistantMessageText key={`${message.id}-text-${index}`} text={part.text} />
+                      <AssistantMessageText
+                        key={`${message.id}-text-${index}`}
+                        text={part.text}
+                        onSendToDocument={onSendToDocument}
+                      />
                     );
                   }
 
@@ -298,7 +329,13 @@ function ReadOnlyToolGroup({ parts }: { parts: UIMessage['parts'] }) {
 
 const COLLAPSE_THRESHOLD = 1200;
 
-function AssistantMessageText({ text }: { text: string }) {
+function AssistantMessageText({
+  text,
+  onSendToDocument,
+}: {
+  text: string;
+  onSendToDocument?: (markdown: string) => void;
+}) {
   const preferences = usePreferences();
   const [expanded, setExpanded] = useState(false);
   const isLong = text.length > COLLAPSE_THRESHOLD;
@@ -307,7 +344,22 @@ function AssistantMessageText({ text }: { text: string }) {
 
   return (
     <>
-      <MarkdownText text={shown} className="text-body text-ink" />
+      <MarkdownText
+        text={shown}
+        className="text-body text-ink"
+        onSendToDocument={onSendToDocument}
+      />
+      {onSendToDocument ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSendToDocument(text)}
+            className="w-fit rounded-md border border-line bg-card px-2 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Send to Document
+          </button>
+        </div>
+      ) : null}
       {preferences.collapseLongMessages && isLong ? (
         <button
           type="button"

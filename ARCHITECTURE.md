@@ -143,6 +143,8 @@ mother-ship-code/
             │   ├── composer-menus.ts # G2: @file mention lifecycle (completed suppression, Unicode/spaces) and / slash-command helpers
             │   ├── provider-form.ts  # G2: + Add Provider validation and slug derivation
             │   ├── model-filters.ts  # G4: All/Free/Paid model filtering and counts
+            │   ├── chat-export.ts    # G9: .md transcript serializer + safe download helper
+            │   ├── document-draft.ts # G9: Document Canvas draft state, presets and safe filenames
             │   └── utils.ts          # cn() class merger and formatters (tokens, cost, tok/s)
             ├── store/
             │   ├── workspace-store.tsx # Lightweight React Context for active tabs, drawers, modals, settings
@@ -155,26 +157,28 @@ mother-ship-code/
                 ├── ui/               # shadcn/ui primitives styled strictly to DESIGN.md
                 │   └── globe.tsx     # G8: cobe WebGL globe (drag rotation, global markers, reduced-motion/no-WebGL guards)
                 ├── layout/
-                │   ├── TopWorkspaceBar.tsx   # Horizontal repo tabs, + Clone Repo, tok/s pill
-                │   ├── StatusBar.tsx          # G5: 28px IDE status bar (live, branch, changed, shell, tok/s)
-                │   ├── LeftSidebar.tsx       # G8: resizable persisted sidebar (180–380px) + mobile off-canvas drawer
-                │   └── WorkspaceSubHeader.tsx# Breadcrumb, ... menu, Context Ring, Extensions, Files
+                │   ├── TopWorkspaceBar.tsx   # Horizontal repo tabs, + Clone Repo, tok/s pill; Chat Mode badge
+                │   ├── StatusBar.tsx          # G5: 28px IDE status bar (live, branch, changed, shell, tok/s); Chat Mode status
+                │   ├── LeftSidebar.tsx       # G8/G9: resizable persisted sidebar, Code/Chat switcher, projects or flat chats
+                │   └── WorkspaceSubHeader.tsx# Breadcrumb, ... menu, Context Ring, Export .md, Document/Files toggles, Setup Provider
                 ├── canvas/
-                │   ├── AgentFeed.tsx         # Streaming feed; G8 wider centred timeline + activity indicator wiring
+                │   ├── ChatModeWelcome.tsx   # G9: repo-free Chat Mode quick-start landing
+                │   ├── AgentFeed.tsx         # Streaming feed; G8 activity + G9 Chat Mode quick starts and Send to Document
                 │   ├── AgentActivityIndicator.tsx # G8: animated orbital/3-bar Thinking…/Working…/Writing… strip
-                │   ├── AgentWorkspace.tsx    # Chat controller, composer, streaming + G8 sticky auto-scroll & in-flow Jump to latest control
-                │   ├── MarkdownText.tsx      # Safe Markdown; G5 line-numbered syntax-tinted code blocks
+                │   ├── AgentWorkspace.tsx    # Chat controller, composer, streaming + G8 sticky auto-scroll; G9 toolless Chat Mode
+                │   ├── MarkdownText.tsx      # Safe Markdown; G5 code blocks + G9 Send to Document
                 │   ├── WorkspaceDetails.tsx  # Repo summary, PAT, PLAN, PR history, Product Tour, Remove Repo
                 │   ├── AttachmentCard.tsx    # F0: persistent attachment cards in the feed
                 │   ├── ToolCallCard.tsx      # Read/Search pills, collapsible Shell & Edit File cards
-                │   └── DiffViewerCard.tsx    # Collapsible Changed files + unified diff + Open PR
+                │   └── DiffViewerCard.tsx    # Collapsible Changed files + unified diff + Open PR (Code Mode only)
                 ├── composer/
                 │   ├── FloatingComposer.tsx  # Context chips, prompt textarea, bottom toolbar
                 │   ├── AttachmentBar.tsx     # F0: picker, drop target, chips, progress, errors
                 │   └── PermissionSelector.tsx# 4-tier VPS SSD permission popover
                 ├── drawers/
-                │   ├── SlideOverDrawer.tsx   # G8: overlay below lg, inline-docked flex panel at lg+ (340/360px)
+                │   ├── SlideOverDrawer.tsx   # G8/G9: overlay below lg, inline-docked flex panel at lg+ (340/360/440px)
                 │   ├── ContextDrawer.tsx     # Telemetry grid, raw message log, Export JSON
+                │   ├── DocumentDrawer.tsx    # G9: docked Markdown Document Canvas (Preview/Edit, presets, Copy/Export/Clear)
                 │   └── VpsFilesDrawer.tsx    # G5 file tree + read-only preview, changed files, PLAN.md /next
                 ├── settings/
                 │   └── SettingsDialog.tsx    # G5: full-pane Settings & About workspace
@@ -266,6 +270,12 @@ Exclusions and limits:
 * Server and reverse proxy (Caddy) enforce matching upload limits; the proxy limit is the outer bound and the service re-checks every file.
 * An uploaded `PLAN.md` is inert reference material: it never replaces the repository file, never modifies the workspace and never triggers `/next`.
 
+### 3.2.2 Dual-Mode Workspace (Code Mode + Chat Mode)
+* **Code Mode (`sessions.kind = 'code'`)** keeps the existing repository contract: non-null `workspace_id`, the 6 sandboxed tools, Diff/PR workflow, `VPS Projects`, and `/next` plan execution.
+* **Chat Mode (`sessions.kind = 'chat'`, `workspace_id = NULL`)** is repo-free and toolless: `POST /api/v1/chat` rejects a non-null `workspace_id` (`400 VALIDATION_ERROR`) and rejects `/next` or non-`chat` modes (`409 CONFLICT`), then calls `runAgentTurn` with `workspace: null`, `tools: undefined`, `mode: 'chat'`, `permission_mode: 'read_only'` and `buildChatSystemPrompt()`. It keeps streaming text, reasoning, live `tok/s`, `ContextRing`, `/compact`, reasoning effort and F4 normalized text + vision attachments.
+* **Persistence:** migration `013_dual_mode_chat_sessions` rebuilds `sessions` and `attachments` so `sessions.workspace_id` and `attachments.workspace_id` are nullable, adds `sessions.kind` (`code` | `chat`) and adds `'chat'` to the `sessions.mode` CHECK. Existing rows copy as `kind = 'code'`; chat attachments store `workspace_id = NULL` and are owned through the chat session.
+* **Frontend:** `workspace-store` persists `appMode` (`mothership.appMode`), `session-store` derives `codeSessions`/`chatSessions` and creates chat sessions without a workspace, `LeftSidebar` exposes the Code Mode / Chat Mode switcher below Automations, and `WorkspacePage` renders `ChatModeWelcome` or the toolless chat canvas plus the docked `DocumentDrawer` (`440px` on `lg+`). `WorkspaceSubHeader` exports the live transcript as `.md`; assistant replies and Markdown code blocks can `Send to Document` into per-session persisted drafts (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md`).
+
 ### 3.3 Diff & Pull Request Flow
 1. **Browser → Hono (`GET /api/v1/workspaces/:id/diff`):** Previews staged, unstaged and eligible new files inside `/workspaces/<slug>` against HEAD and returns unified hunks for the inline `DiffViewerCard`. The HTTP preview is capped at 250 KB. Collapse `pnpm-lock.yaml`, `package-lock.json`, `Cargo.lock` and other known lockfiles before measuring the preview. Keep their entries and counts visible. Build `snapshot_id` from the workspace, HEAD, complete reviewed file list and full content hashes before collapsing any hunks. The 50 KB `git_diff` limit applies only to the LLM tool.
 2. **Browser → Hono (`POST /api/v1/workspaces/:id/pr`):** Revalidates every path and hash, including collapsed lockfiles, rejects stale or incomplete reviews with `409 CONFLICT`, then creates a feature branch, stages and commits only that snapshot, pushes using the decrypted GitHub PAT, and calls the GitHub REST API (`POST /repos/{owner}/{repo}/pulls`) to return the live PR URL.
@@ -278,7 +288,7 @@ Exclusions and limits:
 ### 4.1 Frontend State Management (Keep It Simple)
 Avoid Redux or heavy global state libraries. Split state cleanly into three buckets:
 * **Streaming Chat State:** Owned entirely by `@ai-sdk/react`'s `useChat()` hook (messages, tool-call statuses, `status: 'streaming' | 'ready' | 'error'`, and `stop()`).
-* **UI Shell State:** A single lightweight React Context (`workspace-store.tsx`) managing the non-destructive open tab strip (`openWorkspaceIds`), active `workspaceId`/`sessionId`, health state from `GET /api/v1/health` + `GET /api/v1/system`, sidebar collapse, active slide-over drawer (`context` | `files` | `null`), selected provider/model/effort, and VPS permission mode. `session-store.tsx` scopes queued drawer prompts to the session that created them, publishes the live composer mode/permission for shell status, and paginates providers/sessions via `collectPaginated`. Workspace reconciliation tracks known vs intentionally closed ids so refresh never reopens closed tabs; a genuinely new repository discovered while all tabs were closed becomes active, while an existing active selection stays stable. Health/list/system requests each use latest-request tokens (`lib/latest-request.ts` `applyLatestSettled`), offline marks capability unknown (fail closed), and reconnect rechecks health + system without allowing stale responses to win.
+* **UI Shell State:** A single lightweight React Context (`workspace-store.tsx`) managing the non-destructive open tab strip (`openWorkspaceIds`), active `workspaceId`/`sessionId`, health state from `GET /api/v1/health` + `GET /api/v1/system`, sidebar collapse, active slide-over drawer (`context` | `files` | `document` | `null`), persisted `appMode` (`code` | `chat`, `mothership.appMode`), selected provider/model/effort, and VPS permission mode. `session-store.tsx` derives `codeSessions`/`chatSessions`, supports repo-free `createChatSession()`, and publishes the active live messages for `.md` export; `lib/document-draft.ts` persists per-session Document Canvas drafts in guarded localStorage. `session-store.tsx` scopes queued drawer prompts to the session that created them, publishes the live composer mode/permission for shell status, and paginates providers/sessions via `collectPaginated`. Workspace reconciliation tracks known vs intentionally closed ids so refresh never reopens closed tabs; a genuinely new repository discovered while all tabs were closed becomes active, while an existing active selection stays stable. Health/list/system requests each use latest-request tokens (`lib/latest-request.ts` `applyLatestSettled`), offline marks capability unknown (fail closed), and reconnect rechecks health + system without allowing stale responses to win.
 * **Server Data:** Simple typed `fetch` helpers in `apps/web/src/lib/api.ts` with local React state (workspaces list, sessions list, `PLAN.md` slices, git diff). `collectPaginated` reads every page, and `inspector-store.tsx` tracks per-resource request sequences, workspace/session scope and loaded flags so stale or failed diff/plan/files/telemetry responses are never shown as empty success; `refreshDiff()` also rejects a current response whose `workspace_id` does not match the requested workspace before publishing `diff`/`diffLoaded`, returning a retryable error state instead; it tracks a monotonic `diffRequestId`, exposes an optional `onRequestStart(requestId)` callback and returns `{ diff, error, requestId, current }` so consumers can bind transient outcomes to the exact shared request and ignore superseded responses (`current: false`). `App.tsx` classifies only a genuine `401` as anonymous and shows a retryable connectivity error for offline/server failures during auth restoration. `lib/diff-review.ts` binds shipping/discard to the reviewed snapshot and classifies fresh-review outcomes (`error`/`clean`/`truncated`/`incomplete`/`complete`); `DiffViewerCard` binds its transient fresh-review state to `diffRequestId` so any newer independent preview refresh immediately hides stale outcomes without touching recovery identity/warnings or enabling actions; `lib/ship-recovery.ts` persists retryable/terminal/incomplete-rollback recovery with its explanation and merge rules (terminal conflicts keep identity without a replayable payload; incomplete rollback is a distinct checkout-safety state that never fabricates identity or permits retry/payload; fresh verified complete review supersedes them); `lib/composer-menus.ts` owns active/completed mention lifecycle, edit-range reconciliation for completed mentions (`TextEditRange` from explicit selection or `inferTextEdit()` textarea input type/data/caret, preserving unaffected independently completed identical mentions), `selectFileMention()` (reconciles existing ranges before appending/deduplicating the new selection), and slash-command filtering; `lib/escape-stack.ts` + `hooks/use-escape-key.ts` coordinate prioritized topmost Escape while yielding to visible native/UI-SDK dialogs and menus; `lib/focus.ts` contains tabbable/visible helpers.
 
 ### 4.2 Error-Handling Strategy

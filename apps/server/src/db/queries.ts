@@ -4,6 +4,7 @@ import type {
   PermissionMode,
   ProviderDto,
   SessionDto,
+  SessionKind,
   SessionMode,
   WorkspaceDto,
 } from '@mothership/shared';
@@ -48,7 +49,8 @@ export interface WorkspaceRow {
 
 export interface SessionRow {
   id: string;
-  workspace_id: string;
+  workspace_id: string | null;
+  kind: SessionKind;
   provider_id: string | null;
   title: string;
   model_id: string;
@@ -99,6 +101,7 @@ export function toSessionDto(row: SessionRow): SessionDto {
   return {
     id: row.id,
     workspace_id: row.workspace_id,
+    kind: row.kind,
     provider_id: row.provider_id,
     title: row.title,
     model_id: row.model_id,
@@ -395,6 +398,7 @@ export function softDeleteWorkspace(id: string): boolean {
 
 export interface SessionListOptions {
   workspace_id?: string;
+  kind?: SessionKind;
   q?: string;
   limit: number;
   offset: number;
@@ -403,35 +407,51 @@ export interface SessionListOptions {
 export function listSessions(options: SessionListOptions): SessionRow[] {
   const like = options.q ? `%${options.q.toLowerCase()}%` : null;
   const workspaceId = options.workspace_id ?? null;
+  const kind = options.kind ?? null;
 
   return getDb()
     .prepare<
-      [string | null, string | null, string | null, string | null, number, number],
+      [
+        string | null,
+        string | null,
+        string | null,
+        string | null,
+        string | null,
+        string | null,
+        number,
+        number,
+      ],
       SessionRow
     >(
       `SELECT * FROM sessions
        WHERE deleted_at IS NULL
          AND (? IS NULL OR workspace_id = ?)
+         AND (? IS NULL OR kind = ?)
          AND (? IS NULL OR lower(title) LIKE ?)
        ORDER BY last_activity_at DESC
        LIMIT ? OFFSET ?`,
     )
-    .all(workspaceId, workspaceId, like, like, options.limit, options.offset);
+    .all(workspaceId, workspaceId, kind, kind, like, like, options.limit, options.offset);
 }
 
-export function countSessions(workspaceId?: string, q?: string): number {
+export function countSessions(workspaceId?: string, q?: string, kind?: SessionKind): number {
   const like = q ? `%${q.toLowerCase()}%` : null;
   const workspace = workspaceId ?? null;
+  const sessionKind = kind ?? null;
 
   return (
     getDb()
-      .prepare<[string | null, string | null, string | null, string | null], { total: number }>(
+      .prepare<
+        [string | null, string | null, string | null, string | null, string | null, string | null],
+        { total: number }
+      >(
         `SELECT COUNT(*) AS total FROM sessions
          WHERE deleted_at IS NULL
            AND (? IS NULL OR workspace_id = ?)
+           AND (? IS NULL OR kind = ?)
            AND (? IS NULL OR lower(title) LIKE ?)`,
       )
-      .get(workspace, workspace, like, like)?.total ?? 0
+      .get(workspace, workspace, sessionKind, sessionKind, like, like)?.total ?? 0
   );
 }
 
@@ -443,7 +463,8 @@ export function findSessionById(id: string): SessionRow | undefined {
 
 export interface InsertSessionInput {
   id: string;
-  workspace_id: string;
+  workspace_id: string | null;
+  kind: SessionKind;
   provider_id: string | null;
   title: string;
   model_id: string;
@@ -456,10 +477,10 @@ export function insertSession(input: InsertSessionInput): void {
   getDb()
     .prepare(
       `INSERT INTO sessions
-         (id, workspace_id, provider_id, title, model_id, mode, reasoning_effort,
+         (id, workspace_id, provider_id, title, model_id, kind, mode, reasoning_effort,
           permission_mode, created_at, updated_at, last_activity_at)
        VALUES
-         (@id, @workspace_id, @provider_id, @title, @model_id, @mode, @reasoning_effort,
+         (@id, @workspace_id, @provider_id, @title, @model_id, @kind, @mode, @reasoning_effort,
           @permission_mode, ${NOW}, ${NOW}, ${NOW})`,
     )
     .run(input);
@@ -982,7 +1003,7 @@ export function countPullRequests(workspaceId: string): number {
 export interface AttachmentRow {
   id: string;
   session_id: string;
-  workspace_id: string;
+  workspace_id: string | null;
   original_name: string;
   media_type: string;
   size_bytes: number;
@@ -998,7 +1019,7 @@ export interface AttachmentRow {
 export interface InsertAttachmentInput {
   id: string;
   session_id: string;
-  workspace_id: string;
+  workspace_id: string | null;
   original_name: string;
   media_type: string;
   size_bytes: number;
@@ -1031,10 +1052,13 @@ export function findAttachmentOwned(id: string): AttachmentRow | null {
     .prepare(
       `SELECT a.* FROM attachments a
          JOIN sessions s ON s.id = a.session_id
-         JOIN workspaces w ON w.id = a.workspace_id
+         LEFT JOIN workspaces w ON w.id = a.workspace_id
         WHERE a.id = ?
           AND s.deleted_at IS NULL
-          AND w.deleted_at IS NULL
+          AND (
+            (s.kind = 'chat' AND s.workspace_id IS NULL AND a.workspace_id IS NULL)
+            OR (s.kind = 'code' AND w.id IS NOT NULL AND w.deleted_at IS NULL)
+          )
         LIMIT 1`,
     )
     .get(id) as AttachmentRow | undefined;
@@ -1048,11 +1072,14 @@ export function findAttachmentInSession(sessionId: string, id: string): Attachme
     .prepare(
       `SELECT a.* FROM attachments a
          JOIN sessions s ON s.id = a.session_id
-         JOIN workspaces w ON w.id = a.workspace_id
+         LEFT JOIN workspaces w ON w.id = a.workspace_id
         WHERE a.id = ?
           AND a.session_id = ?
           AND s.deleted_at IS NULL
-          AND w.deleted_at IS NULL
+          AND (
+            (s.kind = 'chat' AND s.workspace_id IS NULL AND a.workspace_id IS NULL)
+            OR (s.kind = 'code' AND w.id IS NOT NULL AND w.deleted_at IS NULL)
+          )
         LIMIT 1`,
     )
     .get(id, sessionId) as AttachmentRow | undefined;
@@ -1065,10 +1092,13 @@ export function listAttachmentsForSession(sessionId: string): AttachmentRow[] {
     .prepare(
       `SELECT a.* FROM attachments a
          JOIN sessions s ON s.id = a.session_id
-         JOIN workspaces w ON w.id = a.workspace_id
+         LEFT JOIN workspaces w ON w.id = a.workspace_id
         WHERE a.session_id = ?
           AND s.deleted_at IS NULL
-          AND w.deleted_at IS NULL
+          AND (
+            (s.kind = 'chat' AND s.workspace_id IS NULL AND a.workspace_id IS NULL)
+            OR (s.kind = 'code' AND w.id IS NOT NULL AND w.deleted_at IS NULL)
+          )
         ORDER BY a.created_at ASC, a.rowid ASC`,
     )
     .all(sessionId) as AttachmentRow[];
@@ -1103,10 +1133,13 @@ export function sumAttachmentBytesForSession(sessionId: string): number {
       .prepare<[string], { total: number }>(
         `SELECT COALESCE(SUM(a.size_bytes), 0) AS total FROM attachments a
            JOIN sessions s ON s.id = a.session_id
-           JOIN workspaces w ON w.id = a.workspace_id
+           LEFT JOIN workspaces w ON w.id = a.workspace_id
           WHERE a.session_id = ?
             AND s.deleted_at IS NULL
-            AND w.deleted_at IS NULL`,
+            AND (
+              (s.kind = 'chat' AND s.workspace_id IS NULL AND a.workspace_id IS NULL)
+              OR (s.kind = 'code' AND w.id IS NOT NULL AND w.deleted_at IS NULL)
+            )`,
       )
       .get(sessionId)?.total ?? 0
   );
@@ -1116,18 +1149,23 @@ export function deleteAttachmentRow(id: string): boolean {
   return getDb().prepare('DELETE FROM attachments WHERE id = ?').run(id).changes > 0;
 }
 
-/** F1: does this session exist, and is it inside an active workspace? */
-export function findActiveSession(sessionId: string): { id: string; workspace_id: string } | null {
+/** F1: does this session exist, and is it active in Code or Chat mode? */
+export function findActiveSession(
+  sessionId: string,
+): { id: string; workspace_id: string | null; kind: SessionKind } | null {
   const row = getDb()
     .prepare(
-      `SELECT s.id, s.workspace_id FROM sessions s
-         JOIN workspaces w ON w.id = s.workspace_id
+      `SELECT s.id, s.workspace_id, s.kind FROM sessions s
+         LEFT JOIN workspaces w ON w.id = s.workspace_id
         WHERE s.id = ?
           AND s.deleted_at IS NULL
-          AND w.deleted_at IS NULL
+          AND (
+            (s.kind = 'chat' AND s.workspace_id IS NULL)
+            OR (s.kind = 'code' AND w.id IS NOT NULL AND w.deleted_at IS NULL)
+          )
         LIMIT 1`,
     )
-    .get(sessionId) as { id: string; workspace_id: string } | undefined;
+    .get(sessionId) as { id: string; workspace_id: string | null; kind: SessionKind } | undefined;
 
   return row ?? null;
 }

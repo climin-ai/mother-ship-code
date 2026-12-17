@@ -68,16 +68,17 @@ Stores GitHub repositories cloned onto the VPS SSD inside `/workspaces/<slug>`.
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp. |
 
 ### 2.3 `sessions`
-Stores chat/coding sessions nested under a workspace (shown in the left sidebar).
+Stores Code Mode coding sessions nested under a workspace and repo-free Chat Mode sessions (`workspace_id = NULL`) in the left sidebar.
 
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Unique session ID. |
-| `workspace_id` | `TEXT` | `NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE` | Parent cloned repository workspace. |
+| `workspace_id` | `TEXT` | `REFERENCES workspaces(id) ON DELETE CASCADE` (nullable) | Parent cloned repository workspace for Code Mode; `NULL` for Chat Mode. |
+| `kind` | `TEXT` | `NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'chat'))` | Workspace mode: cloned repo + tools (`code`) or repo-free toolless chat (`chat`). |
 | `provider_id` | `TEXT` | `REFERENCES providers(id) ON DELETE SET NULL` | Last selected provider for this session. |
-| `title` | `TEXT` | `NOT NULL DEFAULT 'New session'` | Editable session title (e.g., `vps-sandbox-audit`). |
+| `title` | `TEXT` | `NOT NULL DEFAULT 'New session'` | Editable session title (e.g., `vps-sandbox-audit`; Chat Mode defaults to `New chat`). |
 | `model_id` | `TEXT` | `NOT NULL` | Active model identifier. |
-| `mode` | `TEXT` | `NOT NULL DEFAULT 'build' CHECK (mode IN ('build', 'plan', 'next', 'ask'))` | Active composer mode. |
+| `mode` | `TEXT` | `NOT NULL DEFAULT 'build' CHECK (mode IN ('build', 'plan', 'next', 'ask', 'chat'))` | Active composer mode (`chat` is reserved for Chat Mode sessions). |
 | `reasoning_effort` | `TEXT` | `NOT NULL DEFAULT 'max' CHECK (reasoning_effort IN ('default', 'minimal', 'low', 'medium', 'high', 'max'))` | Selected reasoning effort level. |
 | `permission_mode` | `TEXT` | `NOT NULL DEFAULT 'workspace_jail' CHECK (permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd'))` | Active VPS SSD permission mode. |
 | `total_tokens` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (total_tokens >= 0)` | Cumulative tokens used in this session for reporting, separate from the current context window. |
@@ -184,7 +185,7 @@ metadata record.
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Server-generated attachment ID. |
 | `session_id` | `TEXT` | `NOT NULL REFERENCES sessions(id) ON DELETE CASCADE` | Owning session. |
-| `workspace_id` | `TEXT` | `NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE` | Owning workspace. |
+| `workspace_id` | `TEXT` | `REFERENCES workspaces(id) ON DELETE CASCADE` (nullable) | Owning workspace for Code Mode; `NULL` for Chat Mode sessions. |
 | `original_name` | `TEXT` | `NOT NULL` | Sanitized display name (no path separators, bounded length). |
 | `media_type` | `TEXT` | `NOT NULL` | Validated MIME type (from magic bytes, not the extension alone). |
 | `size_bytes` | `INTEGER` | `NOT NULL CHECK (size_bytes >= 0)` | Uploaded size in bytes. |
@@ -225,11 +226,12 @@ metadata record.
 
 ## 3. Relationships
 
-`attachments` is a child of both `sessions` and `workspaces`: every attachment
-belongs to exactly one session inside exactly one workspace, and both foreign
-keys cascade on delete.
+`attachments` is a child of `sessions` and optionally `workspaces`: every
+attachment belongs to exactly one session; Code Mode attachments also carry a
+non-null `workspace_id`, while Chat Mode attachments store `workspace_id = NULL`
+and are owned through their chat session. Both foreign keys cascade on delete.
 
-* **`workspaces` → `sessions` (One-to-Many):** One cloned GitHub workspace can have many independent chat sessions; soft deletes follow §1. Physical deletes cascade to sessions.
+* **`workspaces` → `sessions` (One-to-Many, Code Mode):** One cloned GitHub workspace can have many independent Code sessions; soft deletes follow §1. Physical deletes cascade to sessions. Chat Mode sessions have no workspace (`workspace_id = NULL`).
 * **`providers` → `sessions` (One-to-Many):** One API provider can be referenced by many sessions; soft deletion explicitly clears active references. Physical deletion sets `sessions.provider_id` to `NULL` so history is preserved.
 * **`sessions` → `messages` (One-to-Many):** One session contains an ordered timeline of many messages.
 * **`sessions` → `runs` (One-to-Many):** One session executes many streaming agent runs.
@@ -380,6 +382,8 @@ erDiagram
   session's attachment list, newest first.
 * `idx_attachments_status_updated ON attachments(status, updated_at)` — recovery
   of interrupted `processing` rows and the abandoned-upload sweep.
+* `idx_sessions_kind_activity ON sessions(kind, last_activity_at DESC)` — G9
+  Code/Chat session listing, including repo-free Chat Mode sessions.
 
 
 At most one active provider can be the default. When switching defaults, clear the previous active flag and set the new one in the same transaction. Soft-deleted rows do not count. The other indexes support the sidebar, message replay, telemetry and workspace PR history.
@@ -392,6 +396,9 @@ CREATE INDEX IF NOT EXISTS idx_workspaces_active ON workspaces(deleted_at, updat
 
 -- Active sessions per workspace sorted by recent activity (Left Sidebar accordion)
 CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active ON sessions(workspace_id, deleted_at, last_activity_at DESC);
+
+-- G9: Chat Mode session list sorted by recent activity
+CREATE INDEX IF NOT EXISTS idx_sessions_kind_activity ON sessions(kind, last_activity_at DESC);
 
 -- Fast session title search in Left Sidebar
 CREATE INDEX IF NOT EXISTS idx_sessions_title ON sessions(title) WHERE deleted_at IS NULL;
@@ -437,6 +444,7 @@ Migrations run synchronously and idempotently (`CREATE TABLE IF NOT EXISTS`) on 
 9. `009_…` / `010_add_pr_snapshot_id` — the D5 shipping recovery migrations (already in `apps/server/src/db/migrations.ts`)
 10. `011_create_attachments` — F0: `attachments` table plus its two indexes (`CREATE TABLE IF NOT EXISTS`, so re-running is a no-op)
 11. `012_default_fireworks_nexus_auto` — R2: moves `prov_fireworks.default_model` and `prov_fireworks` sessions still on `accounts/fireworks/models/deepseek-v3p1` to `auto`; explicit catalog choices and other providers are untouched (`WHERE` guards make it idempotent)
+12. `013_dual_mode_chat_sessions` — G9: idempotently rebuilds `sessions` and `attachments` (foreign keys paused outside the transaction) so `sessions.workspace_id` and `attachments.workspace_id` are nullable, adds `sessions.kind` (`code` | `chat`), widens `sessions.mode` to include `'chat'`, copies existing rows as `kind = 'code'`, recreates `idx_sessions_workspace_active`, `idx_sessions_title`, `idx_sessions_kind_activity`, `idx_attachments_session_created` and `idx_attachments_status_updated`, and verifies `PRAGMA foreign_key_check` before committing.
 
 ### Sample Seed Data (First Boot)
 For the optional development workspace, `apps/server/src/db/migrations.ts` resolves `workspaces.local_path` from `${WORKSPACES_DIR}/<slug>` and binds the canonical result as `@local_path`. The configured root defaults to `/workspaces`.

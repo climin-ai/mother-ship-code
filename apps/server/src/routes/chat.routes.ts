@@ -8,6 +8,7 @@ import {
   type PermissionMode,
   type PlanSlice,
   type ReasoningEffort,
+  type SessionMode,
 } from '@mothership/shared';
 import { requireAdmin } from '../auth/middleware.js';
 import {
@@ -17,6 +18,7 @@ import {
   findWorkspaceById,
   touchSession,
   updateSession,
+  type WorkspaceRow,
 } from '../db/queries.js';
 import { resolveApproval } from '../agent/approvals.js';
 import { runAgentTurn } from '../agent/orchestrator.js';
@@ -66,7 +68,7 @@ interface ResolvedAttachment {
 function resolveChatAttachments(
   messages: UIMessage[],
   sessionId: string,
-  workspaceId: string,
+  workspaceId: string | null,
 ): Map<string, ResolvedAttachment> {
   const resolved = new Map<string, ResolvedAttachment>();
 
@@ -180,15 +182,6 @@ export function createChatRoutes(): Hono {
       throw new ApiError('NOT_FOUND', 'Session not found', { field: 'session_id' });
     }
 
-    const workspace = findWorkspaceById(body.workspace_id);
-    if (!workspace) {
-      throw new ApiError('NOT_FOUND', 'Workspace not found', { field: 'workspace_id' });
-    }
-
-    if (session.workspace_id !== workspace.id) {
-      throw new ApiError('VALIDATION_ERROR', 'Session does not belong to this workspace');
-    }
-
     const provider = body.provider_id
       ? findProviderById(body.provider_id)
       : session.provider_id
@@ -206,56 +199,101 @@ export function createChatRoutes(): Hono {
       providerChanged: provider.id !== session.provider_id,
     });
 
-    const permissionMode: PermissionMode = body.permission_mode ?? session.permission_mode;
-    // A6: the composer's mode, resolved server-side.
-    const mode = body.mode ?? session.mode;
-
     const uiMessages = body.messages as unknown as UIMessage[];
-
-    /**
-     * D1: `/next` is a command, not prose. It counts only when the latest user
-     * message is exactly `/next` — the Files drawer and the composer send the
-     * same text, so both behave identically — and only in a write-capable mode.
-     */
-    const nextCommand = isNextCommand(finalUserTurnText(uiMessages));
-    const wantsSlice = mode === 'next' || nextCommand;
-
-    if (nextCommand && (mode === 'ask' || mode === 'plan')) {
-      // Ask and Plan are read-only at the tool layer. Refuse here, before the
-      // model is called, so `/next` can never become a permission escalation.
-      throw new ApiError(
-        'CONFLICT',
-        `${mode === 'ask' ? 'Ask' : 'Plan'} mode is read-only, so /next will not run a task. Switch the composer to Build (or Run /next) and send /next again.`,
-        { mode },
-      );
-    }
-
-    /**
-     * The slice is resolved from the repository here and is the only task the
-     * model is told to execute. A client cannot supply or override it.
-     */
+    const isChat = session.kind === 'chat';
+    let workspace: WorkspaceRow | null = null;
+    let mode: SessionMode;
+    let permissionMode: PermissionMode;
     let planSlice: PlanSlice | null = null;
 
-    if (wantsSlice) {
-      const plan = readPlan(workspace.local_path);
+    if (isChat) {
+      if (body.workspace_id !== undefined && body.workspace_id !== null) {
+        throw new ApiError('VALIDATION_ERROR', 'Chat sessions cannot target a workspace', {
+          field: 'workspace_id',
+        });
+      }
 
-      if (!plan.has_plan_md) {
+      const nextCommand = isNextCommand(finalUserTurnText(uiMessages));
+      const requestedMode = body.mode ?? session.mode;
+
+      if (nextCommand || requestedMode !== 'chat') {
         throw new ApiError(
           'CONFLICT',
-          'This repository has no PLAN.md with runnable tasks at its root, so there is no next task to run.',
-          { has_plan_md: false },
+          '/next and repository coding modes require Code Mode with a cloned repository.',
         );
       }
 
-      if (!plan.next_slice) {
+      if (body.permission_mode !== undefined && body.permission_mode !== 'read_only') {
+        throw new ApiError('CONFLICT', 'Chat sessions are locked to read-only permissions.', {
+          field: 'permission_mode',
+        });
+      }
+
+      mode = 'chat';
+      permissionMode = 'read_only';
+    } else {
+      if (!body.workspace_id) {
+        throw new ApiError('VALIDATION_ERROR', 'Code sessions require a workspace_id', {
+          field: 'workspace_id',
+        });
+      }
+
+      workspace = findWorkspaceById(body.workspace_id) ?? null;
+      if (!workspace) {
+        throw new ApiError('NOT_FOUND', 'Workspace not found', { field: 'workspace_id' });
+      }
+
+      if (session.workspace_id !== workspace.id) {
+        throw new ApiError('VALIDATION_ERROR', 'Session does not belong to this workspace');
+      }
+
+      permissionMode = body.permission_mode ?? session.permission_mode;
+      // A6: the composer's mode, resolved server-side.
+      mode = body.mode ?? session.mode;
+
+      /**
+       * D1: `/next` is a command, not prose. It counts only when the latest user
+       * message is exactly `/next` — the Files drawer and the composer send the
+       * same text, so both behave identically — and only in a write-capable mode.
+       */
+      const nextCommand = isNextCommand(finalUserTurnText(uiMessages));
+      const wantsSlice = mode === 'next' || nextCommand;
+
+      if (nextCommand && (mode === 'ask' || mode === 'plan')) {
+        // Ask and Plan are read-only at the tool layer. Refuse here, before the
+        // model is called, so `/next` can never become a permission escalation.
         throw new ApiError(
           'CONFLICT',
-          `Every task in PLAN.md is already complete (${plan.completed_count}/${plan.total_count}), so there is no next task to run.`,
-          { completed_count: plan.completed_count, total_count: plan.total_count },
+          `${mode === 'ask' ? 'Ask' : 'Plan'} mode is read-only, so /next will not run a task. Switch the composer to Build (or Run /next) and send /next again.`,
+          { mode },
         );
       }
 
-      planSlice = plan.next_slice;
+      /**
+       * The slice is resolved from the repository here and is the only task the
+       * model is told to execute. A client cannot supply or override it.
+       */
+      if (wantsSlice) {
+        const plan = readPlan(workspace.local_path);
+
+        if (!plan.has_plan_md) {
+          throw new ApiError(
+            'CONFLICT',
+            'This repository has no PLAN.md with runnable tasks at its root, so there is no next task to run.',
+            { has_plan_md: false },
+          );
+        }
+
+        if (!plan.next_slice) {
+          throw new ApiError(
+            'CONFLICT',
+            `Every task in PLAN.md is already complete (${plan.completed_count}/${plan.total_count}), so there is no next task to run.`,
+            { completed_count: plan.completed_count, total_count: plan.total_count },
+          );
+        }
+
+        planSlice = plan.next_slice;
+      }
     }
 
     // A4: the composer's selection, falling back to the session's stored value.
@@ -300,11 +338,15 @@ export function createChatRoutes(): Hono {
      * synchronous `400 VALIDATION_ERROR`, and a rejected request must leave the
      * session record — title and `last_activity_at` — untouched.
      */
-    const resolvedAttachments = resolveChatAttachments(uiMessages, session.id, workspace.id);
+    const resolvedAttachments = resolveChatAttachments(
+      uiMessages,
+      session.id,
+      workspace?.id ?? null,
+    );
 
     // A default title tells the operator nothing; name the thread from its first
-    // prompt instead of leaving several identical "New session" rows.
-    if (session.title === 'New session') {
+    // prompt instead of leaving several identical default rows.
+    if (session.title === 'New session' || session.title === 'New chat') {
       const firstPrompt = body.messages
         .filter((message) => message.role === 'user')
         .flatMap((message) => message.parts)

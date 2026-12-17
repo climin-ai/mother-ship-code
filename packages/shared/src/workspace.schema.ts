@@ -39,7 +39,13 @@ export const DEFAULT_AVAILABLE_PERMISSION_MODES: readonly PermissionMode[] = [
   'read_only',
 ];
 
-export const SESSION_MODES = ['build', 'plan', 'next', 'ask'] as const;
+export const SESSION_KINDS = ['code', 'chat'] as const;
+export const sessionKindSchema = z.enum(SESSION_KINDS);
+export type SessionKind = z.infer<typeof sessionKindSchema>;
+
+export const CODE_SESSION_MODES = ['build', 'plan', 'next', 'ask'] as const;
+
+export const SESSION_MODES = ['build', 'plan', 'next', 'ask', 'chat'] as const;
 export const sessionModeSchema = z.enum(SESSION_MODES);
 export type SessionMode = z.infer<typeof sessionModeSchema>;
 
@@ -48,6 +54,7 @@ export const SESSION_MODE_LABELS: Record<SessionMode, string> = {
   plan: 'Plan',
   next: 'Run /next',
   ask: 'Ask',
+  chat: 'Chat',
 };
 
 /** Git branch names are validated with Git's own rules (docs/AUTH_SECURITY.md §5). */
@@ -122,7 +129,8 @@ export interface WorkspaceDto {
 
 export const sessionCreateSchema = z
   .object({
-    workspace_id: z.string().min(1),
+    workspace_id: z.string().min(1).optional().nullable(),
+    kind: sessionKindSchema.default('code'),
     provider_id: z.string().min(1).optional(),
     title: z.string().trim().min(1).max(120).optional(),
     model_id: z.string().trim().min(1).optional(),
@@ -130,7 +138,23 @@ export const sessionCreateSchema = z
     reasoning_effort: z.enum(['default', 'minimal', 'low', 'medium', 'high', 'max']).optional(),
     permission_mode: permissionModeSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.kind === 'code' && !value.workspace_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['workspace_id'],
+        message: 'Code sessions require a workspace_id',
+      });
+    }
+    if (value.kind === 'chat' && value.workspace_id !== undefined && value.workspace_id !== null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['workspace_id'],
+        message: 'Chat sessions cannot target a workspace',
+      });
+    }
+  });
 
 export const sessionUpdateSchema = z
   .object({
@@ -145,7 +169,8 @@ export const sessionUpdateSchema = z
 
 export interface SessionDto {
   id: string;
-  workspace_id: string;
+  workspace_id: string | null;
+  kind: SessionKind;
   provider_id: string | null;
   title: string;
   model_id: string;

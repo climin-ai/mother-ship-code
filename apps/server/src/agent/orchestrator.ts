@@ -39,7 +39,12 @@ import {
 } from '../db/queries.js';
 import { createApproval, discardRunApprovals } from './approvals.js';
 import { config } from '../config.js';
-import { buildSystemPrompt, runCommandToolDescription, shellAvailability } from './prompts.js';
+import {
+  buildChatSystemPrompt,
+  buildSystemPrompt,
+  runCommandToolDescription,
+  shellAvailability,
+} from './prompts.js';
 import { pruneModelMessages } from './prune.js';
 import { createUsageMeter, type UsageTotals } from './usage.js';
 import { redactForLog } from '../lib/redact.js';
@@ -66,7 +71,7 @@ import {
  */
 export interface RunAgentTurnInput {
   session: SessionRow;
-  workspace: WorkspaceRow;
+  workspace: WorkspaceRow | null;
   provider: ProviderRow;
   modelId: string;
   permissionMode: PermissionMode;
@@ -444,15 +449,19 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
    * A6: `ask` and `plan` are read-only regardless of the permission selector.
    * The selector is a preference; the mode is a contract.
    */
+  const workspace = input.workspace;
+  const isChatMode = input.session.kind === 'chat' || workspace === null;
   const readOnlyMode = input.mode === 'ask' || input.mode === 'plan';
 
-  const ctx: SandboxContext = {
-    workspaceRoot: input.workspace.local_path,
-    workspaceSlug: input.workspace.slug,
-    mode: readOnlyMode ? 'read_only' : input.permissionMode,
-    // A5: Stop must reach the tools, not just the stream.
-    abortSignal: input.abortSignal,
-  };
+  const ctx: SandboxContext | null = workspace
+    ? {
+        workspaceRoot: workspace.local_path,
+        workspaceSlug: workspace.slug,
+        mode: readOnlyMode ? 'read_only' : input.permissionMode,
+        // A5: Stop must reach the tools, not just the stream.
+        abortSignal: input.abortSignal,
+      }
+    : null;
 
   /**
    * A3: shell and tool time is not model time. Accumulating it here keeps a long
@@ -478,14 +487,17 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     permissionMode: input.permissionMode,
   });
 
-  const tools = buildToolSet({
-    ctx,
-    runId,
-    sessionId: input.session.id,
-    writer: input.writer,
-    timing: toolTiming,
-    runCommandDescription: runCommandToolDescription(shell, commandTimeoutSeconds),
-  });
+  const tools =
+    !isChatMode && ctx
+      ? buildToolSet({
+          ctx,
+          runId,
+          sessionId: input.session.id,
+          writer: input.writer,
+          timing: toolTiming,
+          runCommandDescription: runCommandToolDescription(shell, commandTimeoutSeconds),
+        })
+      : undefined;
   const reasoningOption = toProviderReasoningEffort(input.reasoningEffort);
   /**
    * F4: build the model-facing copy of the conversation.
@@ -508,7 +520,9 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   const modelMessages = await convertToModelMessages(prunedUiMessages);
 
   // G7.4: bounded root AGENTS.md; invalid/missing files safely return null.
-  const repoInstructions = await readRepoInstructions(input.workspace.local_path);
+  // Chat Mode has no repository, so it skips repository instructions entirely.
+  const repoInstructions =
+    !isChatMode && workspace ? await readRepoInstructions(workspace.local_path) : null;
 
   /**
    * D6: completed-step usage. `streamText` only reports `totalUsage` once the
@@ -570,21 +584,24 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     { once: true },
   );
 
+  const systemPrompt = isChatMode
+    ? buildChatSystemPrompt()
+    : buildSystemPrompt({
+        workspaceName: workspace?.name ?? 'workspace',
+        defaultBranch: workspace?.default_branch ?? 'main',
+        permissionMode: readOnlyMode ? 'read_only' : input.permissionMode,
+        planSlice: input.planSlice ?? null,
+        mode: input.mode,
+        repoInstructions,
+        runCommandEnabled: config.runCommandEnabled,
+        commandTimeoutSeconds,
+      });
+
   const result = streamText({
     model: compatible(input.modelId),
-    system: buildSystemPrompt({
-      workspaceName: input.workspace.name,
-      defaultBranch: input.workspace.default_branch,
-      permissionMode: readOnlyMode ? 'read_only' : input.permissionMode,
-      planSlice: input.planSlice ?? null,
-      mode: input.mode,
-      repoInstructions,
-      runCommandEnabled: config.runCommandEnabled,
-      commandTimeoutSeconds,
-    }),
+    system: systemPrompt,
     messages: modelMessages,
-    tools,
-    stopWhen: stepCountIs(25),
+    ...(isChatMode || !tools ? {} : { tools, stopWhen: stepCountIs(25) }),
     abortSignal: input.abortSignal,
     // A4: without this the selector in ModelProviderModal was cosmetic.
     ...(reasoningOption

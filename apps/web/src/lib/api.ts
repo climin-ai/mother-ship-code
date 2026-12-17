@@ -7,6 +7,7 @@ import type {
   ProviderDto,
   ProviderModelOption,
   SessionDto,
+  SessionKind,
   WorkspaceDto,
 } from '@mothership/shared';
 
@@ -125,13 +126,25 @@ export interface UpdateWorkspaceInput {
 }
 
 export interface CreateSessionInput {
-  workspace_id: string;
+  workspace_id?: string | null;
+  kind?: SessionKind;
   provider_id?: string;
   title?: string;
   model_id?: string;
   mode?: SessionDto['mode'];
   reasoning_effort?: string;
   permission_mode?: PermissionMode;
+}
+
+export interface ChatRequestBody {
+  session_id: string;
+  workspace_id?: string | null;
+  provider_id?: string | null;
+  model_id?: string | null;
+  mode?: SessionDto['mode'];
+  reasoning_effort?: string;
+  permission_mode?: PermissionMode;
+  messages: unknown[];
 }
 
 export interface SystemInfo {
@@ -352,9 +365,18 @@ export const api = {
   },
 
   sessions: {
-    list: (query: { workspace_id?: string; q?: string; limit?: number; offset?: number } = {}) => {
+    list: (
+      query: {
+        workspace_id?: string;
+        kind?: SessionKind;
+        q?: string;
+        limit?: number;
+        offset?: number;
+      } = {},
+    ) => {
       const params = new URLSearchParams();
       if (query.workspace_id) params.set('workspace_id', query.workspace_id);
+      if (query.kind) params.set('kind', query.kind);
       if (query.q) params.set('q', query.q);
       if (query.limit !== undefined) params.set('limit', String(query.limit));
       if (query.offset !== undefined) params.set('offset', String(query.offset));

@@ -15,10 +15,13 @@ import { WorkspaceDetails } from '@/components/canvas/WorkspaceDetails';
 import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { ModelProviderModal } from '@/components/modals/ModelProviderModal';
 import { ContextDrawer } from '@/components/drawers/ContextDrawer';
+import { DocumentDrawer } from '@/components/drawers/DocumentDrawer';
 import { VpsFilesDrawer } from '@/components/drawers/VpsFilesDrawer';
+import { ChatModeWelcome } from '@/components/canvas/ChatModeWelcome';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { usePreferences } from '@/lib/preferences';
+import { useDocumentDraft } from '@/lib/document-draft';
 import { WelcomeTourDialog } from '@/components/modals/WelcomeTourDialog';
 import { isWelcomeTourDismissed } from '@/lib/welcome-tour';
 
@@ -34,15 +37,23 @@ interface WorkspacePageProps {
  * session is active and the repository summary when none is selected.
  */
 function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; domain: string }) {
-  const { activeWorkspace, loading, error, refresh, drawer, setDrawer, openCloneModal } =
+  const { activeWorkspace, appMode, loading, error, refresh, drawer, setDrawer, openCloneModal } =
     useWorkspaceStore();
   const { activeSession, streaming, tokensPerSecond, setQueuedPrompt } = useSessionStore();
   const preferences = usePreferences();
+  const { draft: documentDraft, setDraft: setDocumentDraft } = useDocumentDraft(
+    activeSession?.id ?? null,
+  );
   const [tourOpen, setTourOpen] = useState(
     () => preferences.showWelcomeTour && !isWelcomeTourDismissed(),
   );
   const tourReturnFocusRef = useRef<HTMLElement | null>(null);
   const tourFromSettingsRef = useRef(false);
+
+  function sendToDocument(markdown: string): void {
+    setDocumentDraft((current) => ({ ...current, content: markdown, view: 'preview' }));
+    setDrawer('document');
+  }
 
   function openTourFromDetails(trigger?: HTMLElement): void {
     tourReturnFocusRef.current = trigger ?? null;
@@ -74,7 +85,15 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
         <main className="@container/canvas flex min-w-0 flex-1 flex-col overflow-hidden">
           <WorkspaceSubHeader />
 
-          {loading ? (
+          {appMode === 'chat' ? (
+            activeSession?.kind === 'chat' ? (
+              <ErrorBoundary key={activeSession.id} scope="The conversation view">
+                <AgentWorkspace onSendToDocument={sendToDocument} />
+              </ErrorBoundary>
+            ) : (
+              <ChatModeWelcome />
+            )
+          ) : loading ? (
             <div className="flex flex-1 items-center justify-center gap-2 text-ui text-ink-secondary">
               <CircleNotch aria-hidden="true" className="h-4 w-4 animate-spin" />
               <span role="status">Loading workspaces…</span>
@@ -118,6 +137,12 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
           open={drawer === 'files'}
           onClose={() => setDrawer(null)}
           onExecuteNextSlice={(prompt) => setQueuedPrompt(prompt)}
+        />
+        <DocumentDrawer
+          open={drawer === 'document'}
+          onClose={() => setDrawer(null)}
+          draft={documentDraft}
+          onDraftChange={setDocumentDraft}
         />
       </div>
 

@@ -25,13 +25,16 @@ import {
  * open workspace tabs, the active workspace, sidebar collapse, the slide-over
  * drawer and the clone modal. Server data stays plain typed fetches.
  */
-export type DrawerKind = 'context' | 'files' | null;
+export type AppMode = 'code' | 'chat';
+export type DrawerKind = 'context' | 'files' | 'document' | null;
 
 interface WorkspaceStoreValue {
   workspaces: WorkspaceDto[];
   /** Non-destructive open tab strip; closed repositories stay in `workspaces`. */
   openWorkspaceIds: string[];
   activeWorkspace: WorkspaceDto | null;
+  appMode: AppMode;
+  setAppMode: (mode: AppMode) => void;
   system: SystemInfo | null;
   healthy: boolean;
   healthLoading: boolean;
@@ -76,6 +79,14 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [openWorkspaceIds, setOpenWorkspaceIds] = useState<string[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [appMode, setAppModeState] = useState<AppMode>(() => {
+    if (typeof window === 'undefined') return 'code';
+    try {
+      return window.localStorage.getItem('mothership.appMode') === 'chat' ? 'chat' : 'code';
+    } catch {
+      return 'code';
+    }
+  });
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [healthy, setHealthy] = useState(false);
   const [healthLoading, setHealthLoading] = useState(true);
@@ -115,6 +126,20 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
   const openSettings = useCallback((trigger?: HTMLElement | null) => {
     setSettingsTrigger(trigger ?? null);
     setSettingsOpen(true);
+  }, []);
+
+  const setAppMode = useCallback((mode: AppMode) => {
+    setAppModeState(mode);
+    try {
+      if (typeof window !== 'undefined') window.localStorage.setItem('mothership.appMode', mode);
+    } catch {
+      // Storage can be unavailable (private mode/quota); mode still works in memory.
+    }
+    setDrawer((current) => {
+      if (mode === 'chat' && current === 'files') return null;
+      if (mode === 'code' && current === 'document') return null;
+      return current;
+    });
   }, []);
 
   const handleFailure = useCallback(
@@ -346,6 +371,8 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       workspaces,
       openWorkspaceIds,
       activeWorkspace,
+      appMode,
+      setAppMode,
       system,
       healthy,
       healthLoading,
@@ -378,6 +405,8 @@ export function WorkspaceProvider({ children, onUnauthorized }: WorkspaceProvide
       workspaces,
       openWorkspaceIds,
       activeWorkspace,
+      appMode,
+      setAppMode,
       system,
       healthy,
       healthLoading,

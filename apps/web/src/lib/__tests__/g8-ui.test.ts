@@ -61,12 +61,13 @@ describe('G8 Option A split-screen login', () => {
     expect(login).toContain('text-[#F2F4F7]');
     expect(login).toContain('border-b border-line pb-3 font-mono text-micro text-[#F2F4F7]');
     expect(login).toContain("SHOWCASE_FEATURES.join(' · ')");
-    expect(login).toContain('Operator sign in');
+    expect(login).toContain('Welcome to Mothership Code');
+    expect(login).toContain('Find your vibe. Ship your code.');
+    expect(login).toContain('Super user sign in');
     expect(login).toContain('text-page-title');
     expect(login).toContain('sm:text-3xl');
     expect(login).not.toContain('text-[26px]');
     expect(login).not.toContain('lg:text-[44px]');
-    expect(login).not.toContain('Welcome to Mothership Code');
     expect(login).not.toContain('login-float');
     expect(login.match(/<MothershipMark/g)?.length).toBe(1);
     expect(login).toContain('h-[280px] w-[280px] max-w-full sm:h-[360px] sm:w-[360px]');
@@ -78,8 +79,8 @@ describe('G8 Option A split-screen login', () => {
 
   it('keeps the real single-admin password form with no fake OAuth and no text-white', () => {
     const login = source('pages/LoginPage.tsx');
-    expect(login).toContain('Operator sign in');
-    expect(login).toContain('Admin Password');
+    expect(login).toContain('Super user sign in');
+    expect(login).toContain('Super Password');
     expect(login).toContain('Enter the admin password to continue.');
     expect(login).toContain('Incorrect password. Try again.');
     expect(login).toContain('Too many attempts. Wait a few minutes and try again.');
