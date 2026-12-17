@@ -3,15 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { GLOBE_CONFIG, Globe } from '../../components/ui/globe';
 
 describe('G8 cobe login globe', () => {
-  it('tunes the obsidian-and-cherry palette and global infrastructure markers', () => {
-    expect(GLOBE_CONFIG.dark).toBe(1);
-    expect(GLOBE_CONFIG.diffuse).toBe(1.2);
+  it('tunes the bright silver-white palette and global infrastructure markers', () => {
+    expect(GLOBE_CONFIG.dark).toBe(0);
+    expect(GLOBE_CONFIG.diffuse).toBe(0.4);
     expect(GLOBE_CONFIG.mapSamples).toBe(16000);
-    expect(GLOBE_CONFIG.mapBrightness).toBe(6);
+    expect(GLOBE_CONFIG.mapBrightness).toBe(1.2);
     expect(GLOBE_CONFIG.theta).toBe(0.25);
-    expect(GLOBE_CONFIG.baseColor).toEqual([0.16, 0.12, 0.14]);
-    expect(GLOBE_CONFIG.markerColor).toEqual([0.91, 0.35, 0.46]);
-    expect(GLOBE_CONFIG.glowColor).toEqual([0.32, 0.08, 0.14]);
+    expect(GLOBE_CONFIG.baseColor).toEqual([0.96, 0.97, 0.99]);
+    expect(GLOBE_CONFIG.markerColor).toEqual([0.98, 0.39, 0.16]);
+    expect(GLOBE_CONFIG.glowColor).toEqual([0.92, 0.94, 0.98]);
     expect(GLOBE_CONFIG.markers?.map((marker) => marker.id)).toEqual([
       'tokyo',
       'mumbai',

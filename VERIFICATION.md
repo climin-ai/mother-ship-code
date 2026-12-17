@@ -4499,3 +4499,143 @@ temporary processes/ports were stopped after the run.
 
 PLAN.md: G8 checked; R3 remains unchecked. All globe-upgrade changes are
 unstaged and uncommitted for review.
+
+---
+
+## 54. G8 — Smart sticky auto-scroll for the chat canvas (17 Dec 2026)
+
+### Implemented
+* Added `apps/web/src/lib/auto-scroll.ts` with `AUTO_SCROLL_THRESHOLD_PX = 80`,
+  `ScrollMetrics`, `distanceFromBottom`, `isNearBottom` and
+  `hasScrollableOverflow`.
+* Updated `AgentWorkspace.tsx`: the existing
+  `min-h-0 min-w-0 w-full flex-1 overflow-y-auto` scroll container now carries
+  `scrollContainerRef` inside a
+  `relative flex min-h-0 min-w-0 w-full flex-1 flex-col` wrapper, with
+  `scrollContentRef` around `<AgentFeed />` + `<DiffViewerCard />`.
+  `autoFollowRef` stays engaged by default, `programmaticScrollRef` (plus a
+  target-top guard and smooth-scroll state) prevents programmatic frames from
+  being mistaken for user scroll-up, and `ResizeObserver` on the content tracks
+  streaming text, tool cards, activity indicator, image previews and final diff
+  refresh. Session load resets and scrolls to the bottom; prompt submit /
+  `status === 'submitted'` re-engages follow and jumps immediately; every
+  message/status update coalesces through `requestAnimationFrame`; a post-paint
+  frame runs when `streaming | submitted` settles to `ready | error`. User
+  scrolling more than `80px` from the bottom disengages follow and shows the
+  centered solid **Jump to latest** pill (`aria-label="Scroll to latest
+  response"`, `ArrowDown` from `@phosphor-icons/react`, `bottom-3 start-1/2
+  -translate-x-1/2 rtl:translate-x-1/2 z-10`, smooth scroll unless reduced
+  motion); returning within `80px` or clicking the pill re-engages follow.
+* Updated `DESIGN.md` §6.2 and `ARCHITECTURE.md` §2 (`auto-scroll.ts` +
+  `AgentWorkspace` sticky auto-scroll / pill).
+* Added `apps/web/src/lib/__tests__/auto-scroll.test.ts` (7 tests: pure
+  distance/threshold/overflow math and `AgentWorkspace` source contracts
+  preserving the scroll container, `ResizeObserver`, reduced motion,
+  `Scroll to latest response`, `ArrowDown`, no `lucide-react` and no forbidden
+  visual tokens/opacity modifiers).
+
+### Isolated browser verification
+Fresh production build served by `apps/server` on `127.0.0.1:4350` with temp
+SQLite/workspaces, a local mock OpenAI-compatible SSE provider on `:4351`
+streaming 55 lines chunk-by-chunk (70 ms cadence), and headless Helium on `:4353`.
+All temporary processes/ports were stopped afterwards.
+
+* **Streaming follow (1440×900):** 45 samples while streaming; maximum distance
+  from bottom while auto-following was `30px` (inside the `80px` threshold);
+  last streaming sample `distance 0`, `overflowPx 1280`.
+* **Scroll up mid-stream:** setting `scrollTop = 0` during streaming left
+  `scrollTop = 0` after 300 ms and after a further 450 ms of growth (`distance
+  590`, `activityPhase: writing`), with the **Jump to latest** pill visible
+  (`jumpVisible: true`) — no snap-back.
+* **Jump back:** clicking the pill re-engaged follow (`distance 30`, jump pill
+  hidden, re-engaged in `102ms`) and tracking continued through completion.
+* **Final settle (1440×900):** `scrollHeight 1870`, `scrollTop 1206`,
+  `clientHeight 664`, distance `0px` (`<= 4px`); jump pill hidden;
+  `scrollWidth = innerWidth = 1440`, no document overflow.
+* **Mobile 390×844 (session reload):** `scrollHeight 4334`, `scrollTop 3766`,
+  `clientHeight 568`, distance `0px`; `scrollWidth = innerWidth = 390`, no
+  document overflow.
+* **Console / CSP:** 0 runtime console errors, 0 JS exceptions, 0 CSP
+  violations; only expected anonymous `GET /api/v1/auth/me` 401 network log
+  entries while loading `/login`.
+* **Screenshots** (`/tmp/opencode/auto-scroll/shots/`):
+  `auto-scroll-jump-pill.png`, `auto-scroll-complete-1440.png`,
+  `auto-scroll-mobile-390.png`.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **358 web passed** (31 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `git diff --check` | clean |
+
+PLAN.md: R3 remains unchecked. All sticky auto-scroll changes are unstaged and
+uncommitted for review.
+
+---
+
+## 55. G8 — Silver-white Login globe and glowing `Code` wordmark (17 Dec 2026)
+
+### Implemented
+* Updated `GLOBE_CONFIG` in `apps/web/src/components/ui/globe.tsx` to the bright
+  silver-white palette (`dark: 0`, `diffuse: 0.4`, `mapSamples: 16000`,
+  `mapBrightness: 1.2`, `baseColor [0.96, 0.97, 0.99]`, `glowColor
+  [0.92, 0.94, 0.98]`, `markerColor [0.98, 0.39, 0.16]` coral-orange) while
+  keeping strict types, 8 global markers, pointer drag, `ResizeObserver`,
+  reduced-motion, WebGL guard and cleanup intact.
+* Added `.login-code-wordmark` + `@keyframes login-code-shimmer` in `index.css`
+  (Login-only showcase section): `#fdf2f4` / `#e2e8f0` / silver gradient text
+  with `background-clip: text`, pulsing silver `drop-shadow`, and inclusion in
+  the `prefers-reduced-motion: reduce` `animation: none !important` list.
+* Updated `LoginPage.tsx`: centered `Code` wordmark above the globe and resized
+  the globe wrapper to `280px` mobile / `360px` `sm` / `400px` `lg`
+  (`relative mx-auto flex shrink-0 items-center justify-center h-[280px]
+  w-[280px] max-w-full sm:h-[360px] sm:w-[360px] lg:h-[400px] lg:w-[400px]`),
+  with `lg:px-10 lg:py-8` showcase padding so the larger centerpiece + headline
+  + 5 feature chips fit without clipping.
+* Updated `globe.test.tsx` and `g8-ui.test.ts` for the silver palette, `Code`
+  wordmark/keyframes, `>Code<` and the `400px` desktop wrapper; updated
+  `DESIGN.md` §6.1. Existing unstaged auto-scroll files were left untouched.
+
+### Isolated browser verification
+Fresh production build served by `apps/server` on `127.0.0.1:4360` with temp
+SQLite/workspaces and headless Helium on `:4363` with SwiftShader WebGL.
+
+* **1440×900 Dark:** globe canvas `400×400` at `176..576` (`top 146.3..546.3`),
+  opacity `1`, WebGL `true`; showcase `688×836`, `scrollHeight = clientHeight =
+  834` (no clipping/overflow); `Code` wordmark `177.2×72` at top `106.3`,
+  animation `login-code-shimmer`, `background-clip: text`, active drop-shadow
+  filter; canvas/wordmark/headline/all 5 feature chips inside the showcase
+  (last chip bottom `835.0`); `scrollWidth = innerWidth = 1440`; dark logo
+  visible.
+* **1440×900 Light:** identical geometry/containment (last chip bottom `834.7`),
+  light logo visible, `scrollWidth = innerWidth = 1440`, no overflow.
+* **390×844 Dark (mobile emulation):** globe canvas `280×280` at `55..335`
+  (`top 101..381`), opacity `1`; wordmark `118.1×48` at top `77`; showcase
+  `358×557` with `scrollHeight = clientHeight = 555`; `scrollWidth = innerWidth
+  = 390`, no horizontal overflow.
+* **Console / CSP:** 0 runtime console errors, 0 JS exceptions, 0 CSP
+  violations; only expected anonymous `GET /api/v1/auth/me` 401 network log
+  entries while loading `/login`.
+* **Screenshots** (`/tmp/opencode/g8-globe-silver/shots/`):
+  `login-dark-1440.png`, `login-light-1440.png`, `login-dark-390.png`.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **358 web passed** (31 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `git diff --check` | clean |
+
+PLAN.md: R3 remains unchecked. All silver-globe changes and existing auto-scroll
+changes are unstaged and uncommitted for review.

@@ -6,24 +6,24 @@ const DEVICE_PIXEL_RATIO =
   typeof window === 'undefined' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
 
 /**
- * G8 — cobe globe tuned for the obsidian-and-cherry Option A Login showcase.
+ * G8 — cobe globe tuned for the Option A Login showcase.
  *
- * The palette maps the matte charcoal surface, cherry marker accent and deep
- * cherry glow from DESIGN.md; markers highlight the global infrastructure nodes.
+ * Bright silver-white sphere with a soft silver glow and vivid coral-orange
+ * markers so it stands out cleanly against the deep cherry showcase mesh.
  */
 export const GLOBE_CONFIG: COBEOptions = {
   width: 0,
   height: 0,
   phi: 0,
-  dark: 1,
-  diffuse: 1.2,
+  dark: 0,
+  diffuse: 0.4,
   mapSamples: 16000,
-  mapBrightness: 6,
+  mapBrightness: 1.2,
   theta: 0.25,
   devicePixelRatio: DEVICE_PIXEL_RATIO,
-  baseColor: [0.16, 0.12, 0.14],
-  markerColor: [0.91, 0.35, 0.46],
-  glowColor: [0.32, 0.08, 0.14],
+  baseColor: [0.96, 0.97, 0.99],
+  markerColor: [0.98, 0.39, 0.16],
+  glowColor: [0.92, 0.94, 0.98],
   markers: [
     { id: 'tokyo', location: [35.6762, 139.6503], size: 0.06 },
     { id: 'mumbai', location: [19.076, 72.8777], size: 0.06 },

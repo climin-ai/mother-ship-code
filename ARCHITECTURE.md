@@ -135,6 +135,7 @@ mother-ship-code/
             │   ├── welcome-tour.ts   # First-login tour dismissal persistence (localStorage)
             │   ├── preferences.ts    # G5/G8: persisted preferences incl. sidebarWidth clamp (180–380) + timelineWidthClass
             │   ├── agent-activity.ts # G8: derive Thinking…/Working…/Writing… from useChat status + trailing parts
+            │   ├── auto-scroll.ts    # G8: pure bottom-distance/threshold helpers for sticky canvas auto-scroll
             │   ├── code-highlight.ts # G5: zero-dependency syntax tokenizer for code blocks
             │   ├── file-tree.ts      # G5: flat workspace file list → collapsible tree
             │   ├── composer-menus.ts # G2: @file mention and / slash-command helpers
@@ -159,7 +160,7 @@ mother-ship-code/
                 ├── canvas/
                 │   ├── AgentFeed.tsx         # Streaming feed; G8 wider centred timeline + activity indicator wiring
                 │   ├── AgentActivityIndicator.tsx # G8: animated orbital/3-bar Thinking…/Working…/Writing… strip
-                │   ├── AgentWorkspace.tsx    # Chat controller, composer, streaming + @path handoff
+                │   ├── AgentWorkspace.tsx    # Chat controller, composer, streaming + G8 sticky auto-scroll & Scroll to latest response pill
                 │   ├── MarkdownText.tsx      # Safe Markdown; G5 line-numbered syntax-tinted code blocks
                 │   ├── WorkspaceDetails.tsx  # Repo summary, PAT, PLAN, PR history, Product Tour, Remove Repo
                 │   ├── AttachmentCard.tsx    # F0: persistent attachment cards in the feed

@@ -50,6 +50,10 @@ describe('G8 Option A split-screen login', () => {
     }
     expect(login).toContain('login-ruler-ticks');
     expect(login).toContain('login-float');
+    expect(login).toContain('login-code-wordmark');
+    expect(login).toContain('>Code<');
+    expect(login).toContain('h-[280px] w-[280px] max-w-full sm:h-[360px] sm:w-[360px]');
+    expect(login).toContain('lg:h-[400px] lg:w-[400px]');
     expect(login).toContain("import { Globe } from '@/components/ui/globe'");
     expect(login).toContain('<Globe className="h-full w-full" />');
     expect(login).not.toContain('login-orbit');
@@ -80,6 +84,9 @@ describe('G8 Option A split-screen login', () => {
     expect(css).toContain('.login-showcase-mesh');
     expect(css).toContain('@keyframes login-mesh-drift');
     expect(css).toContain('@keyframes login-float');
+    expect(css).toContain('.login-code-wordmark');
+    expect(css).toContain('@keyframes login-code-shimmer');
+    expect(css.match(/\.login-code-wordmark/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     expect(css).not.toContain('@keyframes login-orbit');
     expect(css).not.toContain('.login-orbit');
     expect(css).toContain('#111215');
@@ -179,9 +186,12 @@ describe('G8 layout polish contracts', () => {
     expect(globe).toContain('export function Globe');
     expect(globe).toContain('GLOBE_CONFIG');
     expect(globe).toContain('Math.min(window.devicePixelRatio || 1, 2)');
-    expect(globe).toContain('baseColor: [0.16, 0.12, 0.14]');
-    expect(globe).toContain('markerColor: [0.91, 0.35, 0.46]');
-    expect(globe).toContain('glowColor: [0.32, 0.08, 0.14]');
+    expect(globe).toContain('dark: 0');
+    expect(globe).toContain('diffuse: 0.4');
+    expect(globe).toContain('mapBrightness: 1.2');
+    expect(globe).toContain('baseColor: [0.96, 0.97, 0.99]');
+    expect(globe).toContain('markerColor: [0.98, 0.39, 0.16]');
+    expect(globe).toContain('glowColor: [0.92, 0.94, 0.98]');
     expect(globe).toContain('[39.04, -77.49]');
     expect(globe).toContain('aria-label="Interactive global infrastructure globe"');
     expect(globe).toContain('getContext(');

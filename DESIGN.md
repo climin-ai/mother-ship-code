@@ -439,14 +439,19 @@ Responsive two-column split (`grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2
    motion), decorative horizontal ruler ticks on both edges, `MothershipMark` +
    `Mothership Code` lockup, and an interactive 3D WebGL `cobe` globe
    (`Globe` in `apps/web/src/components/ui/globe.tsx`, replacing the temporary
-   orbital icon box) sized responsively (`h-56 w-56` mobile, `sm:h-72 sm:w-72`,
-   `lg:h-80 lg:w-80`) between the lockup and headline. The globe uses the
-   obsidian/cherry palette (`baseColor [0.16, 0.12, 0.14]`, `markerColor
-   [0.91, 0.35, 0.46]`, `glowColor [0.32, 0.08, 0.14]`), crisp global node
-   markers (Tokyo, Mumbai, N. Virginia, Frankfurt, Singapore, São Paulo, London,
-   Sydney), horizontal pointer-drag rotation, paused idle spin under
-   `prefers-reduced-motion: reduce` with manual drag still active, and a guarded
-   no-WebGL fallback. Below it: display headline `Ship code from any browser`,
+   orbital icon box) sized responsively (`280px` mobile, `360px` `sm`, `400px`
+   `lg`) between the lockup and headline. A bold, shimmering `"Code"` display
+   wordmark (`.login-code-wordmark` + `@keyframes login-code-shimmer`, bright
+   `#fdf2f4` / `#e2e8f0` silver-white gradient text with a soft drop-glow,
+   paused under reduced motion) sits centered above the globe rim. The globe
+   uses the bright silver-white palette (`dark: 0`, `diffuse: 0.4`,
+   `mapBrightness: 1.2`, `baseColor [0.96, 0.97, 0.99]`, `glowColor
+   [0.92, 0.94, 0.98]`) with vivid coral-orange markers (`markerColor
+   [0.98, 0.39, 0.16]`), crisp global node markers (Tokyo, Mumbai, N. Virginia,
+   Frankfurt, Singapore, São Paulo, London, Sydney), horizontal pointer-drag
+   rotation, paused idle spin under `prefers-reduced-motion: reduce` with manual
+   drag still active, and a guarded no-WebGL fallback. Below it: display headline
+   `Ship code from any browser`,
    subtitle `Self-hosted AI coding workspace on your VPS with path-jailed tools,
    Nexus Auto vision, and one-click GitHub PRs.`,
    and a cluster of crisp solid feature tiles (`Workspace Jail`,
@@ -467,7 +472,7 @@ Responsive two-column split (`grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2
 Strict 5-zone full-viewport (`h-screen w-screen overflow-hidden`) shell:
 1. **Top Horizontal Workspace Tab Bar (`44px`):** Sidebar toggle, brand mark, VPS SSD indicator from `GET /api/v1/system`, horizontally scrollable repo tabs with close (`×`), `+ Clone Repo` trigger, and a `tok/s` readout shown only while streaming.
 2. **Left Resizable Collapsible Sidebar (`240px` default, `180–380px`):** `Home`, live `Search sessions...`, `Automations` with a quiet `/next` label, `New session` button (`border-line bg-surface hover:border-line-strong hover:bg-elevated`), a `VPS Projects` accordion with nested chat sessions (active `Home`/session rows use `bg-elevated font-medium text-ink border-s-2 border-cherry`; active project summaries use `text-ink font-medium`; `plan` is quiet mono `text-royal-text`), and a footer with the `/workspaces` mount path plus a `Docker OK` status dot. A desktop-only trailing-edge separator (`role="separator"`, `180..380`) resizes and persists the width with RTL-aware pointer drag, keyboard arrows (`±16px`, `Home`/`End`) and double-click reset to `240px`; below `lg` the sidebar remains an off-canvas drawer.
-3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed centred at `max-w-[960px]` (**Comfortable**) or `max-w-[1200px]` (**Wide**) with symmetric `px-6 sm:px-8` spacing, quiet read-only tool rows, collapsed grouped exploration batches (hairline `<details>`, summary + preview, expandable to `border-t border-line` rows), collapsible Shell cards, `Edit File` badges, summaries, long assistant messages collapsed with `Show full message` when the preference is on, and collapsible `Changed files` diff cards (auto-expanded per preference) with a **Commit & Open PR** button. While `useChat()` is `submitted`/`streaming`, a solid `AgentActivityIndicator` strip at the bottom of the feed derives `Thinking…` / `Working…` / `Writing…` from the trailing assistant parts (with the running tool verb and an animated orbital + 3-bar telemetry pulse, royal for thinking/working and cherry for writing, paused under reduced motion) and vanishes when the run completes. WorkspaceDetails adds **Remove Repo** with the purge confirmation.
+3. **Full-Width Agent Execution Canvas (`flex-1`):** Sub-header (`44px`) with the project/session breadcrumb, `...` session actions menu, the circular Context Usage Ring, and the VPS Files drawer toggle. Below it a scrollable feed centred at `max-w-[960px]` (**Comfortable**) or `max-w-[1200px]` (**Wide**) with symmetric `px-6 sm:px-8` spacing, quiet read-only tool rows, collapsed grouped exploration batches (hairline `<details>`, summary + preview, expandable to `border-t border-line` rows), collapsible Shell cards, `Edit File` badges, summaries, long assistant messages collapsed with `Show full message` when the preference is on, and collapsible `Changed files` diff cards (auto-expanded per preference) with a **Commit & Open PR** button. While `useChat()` is `submitted`/`streaming`, a solid `AgentActivityIndicator` strip at the bottom of the feed derives `Thinking…` / `Working…` / `Writing…` from the trailing assistant parts (with the running tool verb and an animated orbital + 3-bar telemetry pulse, royal for thinking/working and cherry for writing, paused under reduced motion) and vanishes when the run completes. **G8 smart sticky auto-scroll** (`apps/web/src/lib/auto-scroll.ts`): the canvas stays pinned to the bottom during streaming tokens, tool-card/activity growth and the post-completion diff refresh (via coalesced `requestAnimationFrame` + `ResizeObserver`), lands at the bottom after the run settles, and disengages when the operator scrolls more than `80px` from the bottom. While disengaged above a scrollable conversation, a centered solid floating pill (`bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2`, `rounded-full border border-line bg-surface px-3 py-1.5 text-ui text-ink shadow-popover`, `ArrowDown` icon, `aria-label="Scroll to latest response"`) jumps back to the bottom (smooth unless reduced motion) and re-engages follow. WorkspaceDetails adds **Remove Repo** with the purge confirmation.
 4. **On-Demand Right Drawers (docked `lg+`, overlay below `lg`):**
    * **Context & Telemetry Inspector (`360px`):** metric grid, raw message log, `Export JSON`, and **Compact** action (spinner while summarizing into a continuation session).
    * **VPS Files & `PLAN.md` Drawer (`340px`):** collapsible workspace file tree (5 levels) with read-only line-numbered preview, `Copy`, `Insert @path in prompt`, `Changed on VPS` list, `Attachments` (quiet `Loading attachments…` line) and the `/next` slice queue — all four sections separated by `border-t border-line pt-3` hairlines, with the queue on a neutral `mt-4 rounded-lg border border-line bg-card p-3` card (never a royal surface).

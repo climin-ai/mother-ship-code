@@ -205,6 +205,24 @@
   }
 }
 
+@keyframes login-code-shimmer {
+  0% {
+    background-position: 100% 50%;
+    filter: drop-shadow(0 0 8px rgba(242, 244, 247, 0.35))
+      drop-shadow(0 0 18px rgba(226, 232, 240, 0.18));
+  }
+  50% {
+    background-position: 0% 50%;
+    filter: drop-shadow(0 0 12px rgba(253, 242, 244, 0.65))
+      drop-shadow(0 0 26px rgba(226, 232, 240, 0.32));
+  }
+  100% {
+    background-position: 100% 50%;
+    filter: drop-shadow(0 0 8px rgba(242, 244, 247, 0.35))
+      drop-shadow(0 0 18px rgba(226, 232, 240, 0.18));
+  }
+}
+
 .agent-activity-orbit {
   animation: agent-activity-orbit 1.8s linear infinite;
 }
@@ -239,6 +257,25 @@
 
 .login-float {
   animation: login-float 5s ease-in-out infinite;
+}
+
+.login-code-wordmark {
+  display: inline-block;
+  background-image: linear-gradient(
+    110deg,
+    #a3aab4 0%,
+    #f2f4f7 35%,
+    #fdf2f4 50%,
+    #e2e8f0 65%,
+    #a3aab4 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 8px rgba(242, 244, 247, 0.35))
+    drop-shadow(0 0 18px rgba(226, 232, 240, 0.18));
+  animation: login-code-shimmer 4.5s ease-in-out infinite;
 }
 
 .login-ruler-ticks {
@@ -473,7 +510,8 @@
   .agent-activity-bar,
   .agent-activity-beacon,
   .login-showcase-mesh,
-  .login-float {
+  .login-float,
+  .login-code-wordmark {
     animation: none !important;
   }
 }

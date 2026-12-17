@@ -24,6 +24,9 @@ const SHOWCASE_FEATURES = [
   '@file & /compact',
 ];
 
+const CODE_WORDMARK_CLASS =
+  'login-code-wordmark pointer-events-none select-none text-center text-5xl font-bold tracking-tight sm:text-6xl lg:text-7xl';
+
 /**
  * Single-admin login screen (DESIGN.md §6.1, G8 Option A).
  *
@@ -82,7 +85,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
     <main className="grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2 lg:p-8">
       <section
         aria-label="Mothership Code showcase"
-        className="login-showcase-mesh relative flex min-h-[240px] flex-col overflow-hidden rounded-2xl border border-cherry-border p-5 sm:p-8 lg:min-h-0 lg:p-10"
+        className="login-showcase-mesh relative flex min-h-[240px] flex-col overflow-hidden rounded-2xl border border-cherry-border p-5 sm:p-8 lg:min-h-0 lg:px-10 lg:py-8"
       >
         {/* Decorative horizontal ruler ticks along both edges. */}
         <div
@@ -99,8 +102,13 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
           <span className="text-ui font-semibold text-primary-foreground">Mothership Code</span>
         </div>
 
-        <div className="relative z-10 mx-auto my-2 flex h-56 w-56 shrink-0 items-center justify-center sm:h-72 sm:w-72 lg:my-auto lg:h-80 lg:w-80">
-          <Globe className="h-full w-full" />
+        <div className="relative z-10 my-2 flex flex-col items-center justify-center lg:my-auto">
+          <div aria-hidden="true" className="-mb-6 sm:-mb-8">
+            <span className={CODE_WORDMARK_CLASS}>Code</span>
+          </div>
+          <div className="relative mx-auto flex shrink-0 items-center justify-center h-[280px] w-[280px] max-w-full sm:h-[360px] sm:w-[360px] lg:h-[400px] lg:w-[400px]">
+            <Globe className="h-full w-full" />
+          </div>
         </div>
 
         <div className="relative z-10 mt-5 max-w-xl lg:mt-auto">
