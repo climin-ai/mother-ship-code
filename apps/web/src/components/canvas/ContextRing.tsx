@@ -11,10 +11,13 @@ export function ContextRing({
   percent,
   onClick,
   expanded,
+  labelClassName,
 }: {
   percent: number | null;
   onClick: () => void;
   expanded: boolean;
+  /** Optional responsive class for the percentage readout. */
+  labelClassName?: string;
 }) {
   const radius = 9;
   const circumference = 2 * Math.PI * radius;
@@ -57,7 +60,7 @@ export function ContextRing({
           )}
         />
       </svg>
-      <span className="font-mono text-micro text-ink-secondary">
+      <span className={cn('font-mono text-micro text-ink-secondary', labelClassName)}>
         {percent === null ? '—' : `${percent.toFixed(1)}%`}
       </span>
     </button>

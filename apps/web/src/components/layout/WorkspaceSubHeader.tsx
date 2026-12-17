@@ -43,12 +43,21 @@ export function WorkspaceSubHeader() {
   } = useSessionStore();
 
   const [renaming, setRenaming] = useState(false);
+  const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const titleId = useId();
+
+  useEffect(() => {
+    setRenaming(false);
+    setRenameTargetId(null);
+    setDraftTitle('');
+    setConfirmOpen(false);
+    setDeleting(false);
+  }, [activeSession?.id]);
 
   useEffect(() => {
     if (!renaming) return;
@@ -58,21 +67,29 @@ export function WorkspaceSubHeader() {
 
   function startRename(): void {
     if (!activeSession) return;
+    setRenameTargetId(activeSession.id);
     setDraftTitle(activeSession.title);
     setRenaming(true);
   }
 
   async function commitRename(): Promise<void> {
-    if (!activeSession) return;
+    const targetId = renameTargetId;
+    if (!activeSession || !targetId || targetId !== activeSession.id) {
+      setRenaming(false);
+      setRenameTargetId(null);
+      return;
+    }
     const trimmed = draftTitle.trim();
 
     if (trimmed.length === 0) {
       setRenaming(false);
+      setRenameTargetId(null);
       return;
     }
 
-    await renameSession(activeSession.id, trimmed);
+    await renameSession(targetId, trimmed);
     setRenaming(false);
+    setRenameTargetId(null);
   }
 
   async function confirmDelete(): Promise<void> {
@@ -89,15 +106,15 @@ export function WorkspaceSubHeader() {
   }
 
   return (
-    <div className="flex h-subheader shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-line bg-canvas px-3">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className="min-w-0 truncate text-ui text-ink-secondary">
+    <div className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-line bg-canvas px-3">
+      <div className="flex min-w-0 flex-1 items-center gap-1 @2xl/canvas:gap-1.5">
+        <span className="max-w-[40%] min-w-0 shrink-0 truncate text-ui text-ink-secondary">
           {activeWorkspace ? activeWorkspace.name : 'No workspace'}
         </span>
 
         {activeSession ? (
           <>
-            <span aria-hidden="true" className="text-ink-muted">
+            <span aria-hidden="true" className="hidden shrink-0 text-ink-muted @xl/canvas:inline">
               /
             </span>
 
@@ -123,13 +140,13 @@ export function WorkspaceSubHeader() {
                   }}
                   onBlur={() => void commitRename()}
                   maxLength={120}
-                  className="min-w-0 rounded-md border border-focusring bg-canvas px-1.5 py-0.5 text-ui text-ink"
+                  className="min-w-0 rounded-md border border-focusring bg-canvas px-1.5 py-0.5 text-ui text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 />
                 <button
                   type="button"
                   aria-label="Save title"
                   onClick={() => void commitRename()}
-                  className="rounded-md p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-secondary hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <Check aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
@@ -137,19 +154,21 @@ export function WorkspaceSubHeader() {
                   type="button"
                   aria-label="Cancel rename"
                   onClick={() => setRenaming(false)}
-                  className="rounded-md p-0.5 text-ink-secondary hover:bg-elevated hover:text-ink"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-secondary hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <X aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
               </span>
             ) : (
-              <span className="truncate text-ui font-medium text-ink">{activeSession.title}</span>
+              <span className="min-w-0 flex-1 truncate text-ui font-medium text-ink">
+                {activeSession.title}
+              </span>
             )}
 
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label="Session actions"
-                className="rounded-md p-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <DotsThree aria-hidden="true" className="h-3.5 w-3.5" />
               </DropdownMenuTrigger>
@@ -178,6 +197,7 @@ export function WorkspaceSubHeader() {
           percent={contextPercent(telemetry)}
           onClick={() => setDrawer(drawer === 'context' ? null : 'context')}
           expanded={drawer === 'context'}
+          labelClassName="hidden @xl/canvas:inline"
         />
 
         <Button
@@ -193,30 +213,30 @@ export function WorkspaceSubHeader() {
           <TreeStructure aria-hidden="true" />
         </Button>
 
-        {/* E3: on a phone the model control keeps the model name and drops the
-            provider and effort labels, so it never pushes past the viewport. */}
+        {/* R28: provider details collapse into a labelled icon trigger based on
+            the available central canvas width, not the full viewport width. */}
         <Button
           variant="ghost"
           onClick={(event) => openProviderModal(event.currentTarget)}
           title="Choose provider, model and reasoning effort"
           aria-label="Choose provider, model and reasoning effort"
-          className="shrink-0"
+          className="h-8 shrink-0 px-2 @2xl/canvas:px-3"
         >
           <Cpu aria-hidden="true" className="shrink-0" />
-          <span className="hidden max-w-[140px] truncate sm:inline">
+          <span className="hidden max-w-[140px] truncate @2xl/canvas:inline">
             {selectedProvider?.name ?? 'No provider'}
           </span>
-          <span className="hidden max-w-[120px] truncate font-mono text-code text-ink sm:inline">
+          <span className="hidden max-w-[120px] truncate font-mono text-code text-ink @2xl/canvas:inline">
             {selectedModelId?.split('/').pop() ?? '—'}
           </span>
-          <span className="hidden font-mono text-code text-ink-secondary sm:inline">
+          <span className="hidden font-mono text-code text-ink-secondary @2xl/canvas:inline">
             {REASONING_EFFORT_LABELS[reasoningEffort]}
           </span>
         </Button>
       </div>
 
       <Dialog open={confirmOpen} onOpenChange={handleDialogChange}>
-        <DialogContent className="flex max-w-sm flex-col gap-4 p-4 sm:max-w-sm">
+        <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm flex-col gap-4 overflow-y-auto p-4 sm:max-w-sm">
           <DialogHeader>
             <DialogTitle className="text-section-title">Delete session?</DialogTitle>
           </DialogHeader>

@@ -350,7 +350,7 @@ describe('E3 review corrections', () => {
     expect(sidebar).toContain('lg:hidden');
     // Escape restores focus to the trigger, which the bar carries.
     expect(sidebar).toContain("getElementById('mobile-sidebar-trigger')");
-    expect(sidebar).toContain('closeMobileSidebar();\n      document.getElementById');
+    expect(sidebar).toMatch(/useEscapeKey\(\s*mobileSidebarOpen/);
   });
 
   it('R1 — keeps the off-screen drawer out of the tab order and the tree', () => {
@@ -585,7 +585,8 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
     expect(composer).toContain('border-border');
     expect(composer).toContain('role="listbox"');
     expect(composer).toContain('focus-visible:outline-2');
-    expect(composer).toContain('shell (disabled)');
+    expect(composer).toContain('shellStateFromCapability');
+    expect(composer).toContain('shell.hint');
     expect(composer).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);
   });
 

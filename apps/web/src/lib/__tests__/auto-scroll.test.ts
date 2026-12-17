@@ -72,9 +72,10 @@ describe('G8 AgentWorkspace sticky auto-scroll contract', () => {
     expect(workspace).toContain('focus-visible:outline-2');
     expect(workspace).toContain('focus-visible:outline-offset-2');
     expect(workspace).toContain('focus-visible:outline-ring');
-    expect(workspace).toContain('start-1/2');
-    expect(workspace).toContain('-translate-x-1/2');
-    expect(workspace).toContain('rtl:translate-x-1/2');
+    // R28: the control lives in normal flow above the composer so it never
+    // overlays active review fields/actions.
+    expect(workspace).toContain('shrink-0 justify-center px-6 pb-1 sm:px-8');
+    expect(workspace).not.toContain('absolute bottom-3 start-1/2');
     expect(workspace).not.toContain('lucide-react');
   });
 

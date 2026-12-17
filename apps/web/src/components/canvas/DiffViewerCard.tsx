@@ -2,8 +2,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CaretRight, Check, CircleNotch, GitPullRequest } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
 import {
+  canShipReview,
+  canStartDiscard,
+  classifyFreshReview,
+  createDiscardBinding,
+  discardInvalidationReason,
+  isCurrentReview,
+  type DiscardBinding,
+  type FreshReviewOutcome,
+  type ReviewState,
+} from '@/lib/diff-review';
+import {
+  canRetryShipRecovery,
   isNetworkFailure,
   isPullRequestUrl,
+  mergeShipRecovery,
+  recoveryTitle,
   shouldClearShipped,
   loadShipRecovery,
   saveShipRecovery,
@@ -26,7 +40,9 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  *
  * The preview is bound to a `snapshot_id`; the server refuses to commit if the
  * working tree changed since the diff was fetched, so what the operator reviewed
- * is exactly what ships.
+ * is exactly what ships. The client mirrors that contract: shipping and discard
+ * are disabled during a refresh/error, and the discard confirmation stays bound
+ * to the exact workspace + snapshot that opened it.
  */
 type DiffLineKind = 'add' | 'del' | 'hunk' | 'meta';
 
@@ -52,7 +68,16 @@ const LINE_CLASS: Record<DiffLineKind, string> = {
 export function DiffViewerCard() {
   const { activeWorkspace } = useWorkspaceStore();
   const { activeSession } = useSessionStore();
-  const { diff, diffLoading, refreshDiff, refreshFiles, refreshPlan } = useInspectorStore();
+  const {
+    diff,
+    diffLoading,
+    diffLoaded,
+    diffError,
+    diffRequestId,
+    refreshDiff,
+    refreshFiles,
+    refreshPlan,
+  } = useInspectorStore();
   const preferences = usePreferences();
 
   const [expanded, setExpanded] = useState(() => preferences.expandDiffViewer);
@@ -61,6 +86,8 @@ export function DiffViewerCard() {
   const [prTitle, setPrTitle] = useState('');
   const [shipping, setShipping] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [discardBinding, setDiscardBinding] = useState<DiscardBinding | null>(null);
+  const [discardInvalidation, setDiscardInvalidation] = useState<string | null>(null);
   const [reverting, setReverting] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +98,18 @@ export function DiffViewerCard() {
    */
   const [recovery, setRecovery] = useState<ShipRecovery | null>(null);
   const [lastPayload, setLastPayload] = useState<ShipPayload | null>(null);
+  /** Persisted explanation shown with a recovery, including terminal conflicts. */
+  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+  /** Explicit fresh-preview state for leaving a non-retryable recovery safely. */
+  const [freshReviewState, setFreshReviewState] = useState<'idle' | 'loading' | FreshReviewOutcome>(
+    'idle',
+  );
+  const [freshReviewDetail, setFreshReviewDetail] = useState<string | null>(null);
+  const [freshReviewRequestId, setFreshReviewRequestId] = useState<number | null>(null);
+  const freshReviewSeqRef = useRef(0);
+  /** The snapshot the current form is bound to; late responses are ignored once it changes. */
+  const currentSnapshotRef = useRef<string | null>(null);
+  currentSnapshotRef.current = diff?.snapshot_id ?? null;
 
   /**
    * D5-R5: recovery is scoped to the workspace that produced it and survives a
@@ -94,6 +133,7 @@ export function DiffViewerCard() {
     recoveryWorkspaceRef.current = workspaceId;
     setRecovery(stored?.recovery ?? null);
     setLastPayload((stored?.payload as ShipPayload | undefined) ?? null);
+    setRecoveryMessage(stored?.message ?? null);
     setHydratedFor(workspaceId);
   }, [workspaceId]);
 
@@ -104,9 +144,15 @@ export function DiffViewerCard() {
     saveShipRecovery(
       window.sessionStorage,
       workspaceId,
-      recovery && lastPayload ? { recovery, payload: lastPayload } : null,
+      recovery
+        ? {
+            recovery,
+            ...(canRetryShipRecovery(recovery) && lastPayload ? { payload: lastPayload } : {}),
+            ...(recoveryMessage ? { message: recoveryMessage } : {}),
+          }
+        : null,
     );
-  }, [recovery, lastPayload, workspaceId, hydratedFor]);
+  }, [recovery, lastPayload, recoveryMessage, workspaceId, hydratedFor]);
 
   // A new review replaces the previous success state, so a second PR can be
   // started from the same mounted card.
@@ -123,15 +169,80 @@ export function DiffViewerCard() {
 
   useEffect(() => {
     setDiscardOpen(false);
+    setDiscardBinding(null);
+    setDiscardInvalidation(null);
     setReverting(false);
     setDiscardError(null);
+    setBranch('');
+    setCommitMessage('');
+    setPrTitle('');
+    setError(null);
+    setShipped(null);
+    shippedSnapshotRef.current = null;
+    freshReviewSeqRef.current += 1;
+    setFreshReviewState('idle');
+    setFreshReviewDetail(null);
+    setFreshReviewRequestId(null);
   }, [workspaceId]);
+
+  // R42: transient fresh-review outcomes are bound to the shared preview
+  // request that produced them. A newer independent refresh supersedes them
+  // immediately without touching recovery identity/warnings or enabling actions.
+  useEffect(() => {
+    if (freshReviewRequestId === null || diffRequestId === freshReviewRequestId) return;
+    setFreshReviewState('idle');
+    setFreshReviewDetail(null);
+    setFreshReviewRequestId(null);
+  }, [diffRequestId, freshReviewRequestId]);
+
+  const freshReviewCurrent =
+    freshReviewRequestId !== null && freshReviewRequestId === diffRequestId;
+  const shownFreshReviewState: 'idle' | 'loading' | FreshReviewOutcome =
+    freshReviewState === 'idle'
+      ? 'idle'
+      : freshReviewState === 'loading' && freshReviewRequestId === null
+        ? 'loading'
+        : freshReviewCurrent
+          ? freshReviewState
+          : 'idle';
+
+  const reviewState: ReviewState = { workspaceId, diff, diffLoading, diffError };
+  const reviewReady = diffLoaded && isCurrentReview(reviewState);
+  const busy = shipping || reverting;
 
   const lines = useMemo(() => (diff?.diff ?? '').split('\n'), [diff?.diff]);
 
   const filesChanged = diff?.files_changed ?? 0;
   const summaryCounts = diffCount(diff?.additions ?? 0, diff?.deletions ?? 0);
-  const canShip = Boolean(diff?.snapshot_id) && !diff?.truncated && branch.trim().length > 0;
+  const recoveryRetryable = canRetryShipRecovery(recovery);
+  const canShip = !recovery && diffLoaded && canShipReview(reviewState, branch, busy);
+  const canDiscard = !recovery && diffLoaded && canStartDiscard(reviewState, busy);
+  const canEditReview = reviewReady && !recovery && !busy;
+
+  // Any refresh, error, snapshot change or workspace change permanently
+  // invalidates an open discard confirmation until the operator reopens it.
+  // Keep the latest invalidation reason visible (e.g. refreshing -> failed).
+  useEffect(() => {
+    if (!discardOpen || !discardBinding) return;
+    if (!diffLoaded && !diffLoading && !diffError) {
+      setDiscardInvalidation(
+        'This review is no longer available. Close this dialog and review again.',
+      );
+      return;
+    }
+    const reason = discardInvalidationReason(discardBinding, reviewState);
+    if (reason && reason !== discardInvalidation) setDiscardInvalidation(reason);
+  }, [
+    discardOpen,
+    discardBinding,
+    discardInvalidation,
+    diffLoaded,
+    diffLoading,
+    diffError,
+    diff,
+    workspaceId,
+    reviewState,
+  ]);
 
   if (!activeWorkspace) return null;
 
@@ -157,7 +268,59 @@ export function DiffViewerCard() {
     );
   }
 
-  if (!diffLoading && filesChanged === 0 && !shipped && !recovery) {
+  if (diffError && !recovery) {
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-crimson-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text"
+      >
+        <span className="min-w-0 break-words">{diffError}</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void refreshDiff()}
+          className="shrink-0"
+        >
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  if (diffLoading && !diff && !recovery) {
+    return (
+      <p
+        role="status"
+        className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
+      >
+        <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+        <span>Loading diff…</span>
+      </p>
+    );
+  }
+
+  if (!diff && !shipped && !recovery) {
+    return (
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
+      >
+        <span>Diff unavailable.</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void refreshDiff()}
+          className="shrink-0"
+        >
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  if (diffLoaded && filesChanged === 0 && !shipped && !recovery) {
     return (
       <p
         dir="auto"
@@ -169,10 +332,20 @@ export function DiffViewerCard() {
   }
 
   async function ship(retryPayload?: ShipPayload): Promise<void> {
-    if (!activeWorkspace || shipping) return;
+    if (!activeWorkspace || busy) return;
 
     // D5-R21: a delayed response must never update another workspace's card.
     const startedFor = activeWorkspace.id;
+    const isRetry = Boolean(retryPayload);
+
+    if (!isRetry) {
+      // Ordinary shipping requires a successful, current, complete review and
+      // no unresolved recovery (terminal conflicts are never replayed).
+      if (recovery || !diffLoaded || !canShipReview(reviewState, branch, false)) return;
+      if (!diff?.snapshot_id) return;
+    } else if (!recovery || !canRetryShipRecovery(recovery) || !lastPayload) {
+      return;
+    }
 
     // A retry re-sends the reviewed snapshot; a first attempt builds it now.
     const payload: ShipPayload | null =
@@ -197,6 +370,12 @@ export function DiffViewerCard() {
       const result = await api.workspaces.createPr(activeWorkspace.id, payload);
 
       if (recoveryWorkspaceRef.current !== startedFor) return;
+      if (!isRetry && currentSnapshotRef.current !== payload.snapshot_id) {
+        // The review moved on while the request was in flight; do not claim the
+        // new snapshot was the one shipped. Refresh to show the server truth.
+        await refreshDiff();
+        return;
+      }
 
       setShipped({ number: result.pr_number, url: result.pr_url });
       // Bind to the snapshot that was actually submitted: during a recovery the
@@ -204,6 +383,11 @@ export function DiffViewerCard() {
       shippedSnapshotRef.current = payload.snapshot_id;
       setRecovery(null);
       setLastPayload(null);
+      setRecoveryMessage(null);
+      setFreshReviewState('idle');
+      setFreshReviewDetail(null);
+      setFreshReviewRequestId(null);
+      setError(null);
       await refreshDiff();
     } catch (caught) {
       if (recoveryWorkspaceRef.current !== startedFor) return;
@@ -215,18 +399,38 @@ export function DiffViewerCard() {
        * recovery the server has already confirmed. Only an API answer changes it.
        */
       if ((isNetworkFailure(caught) || !(caught instanceof ApiClientError)) && recovery) {
-        setError('Could not reach the VPS. The pushed branch is unchanged — retry again.');
+        // The toast is the single live announcement; the recovery panel keeps
+        // its persistent identity and Retry action without repeating the error.
+        setError(null);
         toast.error('Could not reach the VPS. The pushed branch is unchanged — retry again.');
         return;
       }
 
-      // Keep the payload only when the branch is already pushed.
-      setLastPayload(failure.recovery?.retryable ? payload : null);
-      setRecovery(failure.recovery);
-      setError(failure.message);
-      toast.error(failure.message);
+      const nextRecovery = mergeShipRecovery(recovery, failure);
+      // Keep the replayable payload only when the branch is already pushed and
+      // the recovery remains retryable. Terminal conflicts never retain it.
+      setLastPayload(nextRecovery && canRetryShipRecovery(nextRecovery) ? payload : null);
+      setRecovery(nextRecovery);
+      if (nextRecovery) {
+        // Recovery panel owns the persistent explanation; the toast is the
+        // single live announcement and does not repeat the same sentence.
+        setRecoveryMessage(failure.message);
+        setError(null);
+        toast.error(`${recoveryTitle(nextRecovery)}. Open Changed files for recovery details.`);
+      } else {
+        setRecoveryMessage(null);
+        setError(failure.message);
+        toast.error(failure.message);
+      }
+      setFreshReviewState('idle');
+      setFreshReviewDetail(null);
 
-      if (caught instanceof ApiClientError && caught.status === 409 && !failure.recovery) {
+      if (
+        caught instanceof ApiClientError &&
+        caught.status === 409 &&
+        !nextRecovery &&
+        !failure.terminalConflict
+      ) {
         await refreshDiff();
       }
     } finally {
@@ -234,10 +438,119 @@ export function DiffViewerCard() {
     }
   }
 
-  async function discardChanges(): Promise<void> {
-    if (!activeWorkspace || !diff?.snapshot_id || reverting) return;
+  /**
+   * Explicit safe exit from a non-retryable recovery. A fresh preview must be
+   * fetched and verified before ordinary editing/shipping/discarding returns;
+   * a failed or empty preview keeps the recovery explanation and identity.
+   */
+  async function reviewCurrentChanges(): Promise<void> {
+    if (!activeWorkspace || !recovery || canRetryShipRecovery(recovery)) return;
+    if (shownFreshReviewState === 'loading' || shipping || reverting) return;
+
     const startedFor = activeWorkspace.id;
-    const snapshotId = diff.snapshot_id;
+    const sequence = freshReviewSeqRef.current + 1;
+    freshReviewSeqRef.current = sequence;
+    setFreshReviewState('loading');
+    setFreshReviewDetail(null);
+    setFreshReviewRequestId(null);
+    setError(null);
+
+    let startedRequestId: number | null = null;
+    const refreshResult = await refreshDiff({
+      onRequestStart: (requestId) => {
+        startedRequestId = requestId;
+        setFreshReviewRequestId(requestId);
+      },
+    });
+    const fresh = refreshResult.diff;
+    if (recoveryWorkspaceRef.current !== startedFor || freshReviewSeqRef.current !== sequence) {
+      return;
+    }
+    if (!refreshResult.current || startedRequestId === null) {
+      setFreshReviewState('idle');
+      setFreshReviewDetail(null);
+      setFreshReviewRequestId(null);
+      return;
+    }
+
+    const outcome = classifyFreshReview(fresh, startedFor);
+    if (outcome === 'error') {
+      setFreshReviewState('error');
+      setFreshReviewDetail(refreshResult.error ?? 'Could not load the current changes.');
+      setError(null);
+      return;
+    }
+    if (outcome === 'truncated') {
+      setFreshReviewState('truncated');
+      setFreshReviewDetail(null);
+      return;
+    }
+    if (outcome === 'clean') {
+      setFreshReviewState('clean');
+      setFreshReviewDetail(null);
+      return;
+    }
+    if (outcome === 'incomplete') {
+      setFreshReviewState('incomplete');
+      setFreshReviewDetail(null);
+      return;
+    }
+
+    // A complete, non-truncated current preview with a usable snapshot for this
+    // exact workspace supersedes the recovery and restores ordinary controls.
+    if (
+      !fresh ||
+      !isCurrentReview({
+        workspaceId: startedFor,
+        diff: fresh,
+        diffLoading: false,
+        diffError: null,
+      })
+    ) {
+      setFreshReviewState('error');
+      setFreshReviewDetail('Could not verify the current review.');
+      setError(null);
+      return;
+    }
+
+    setRecovery(null);
+    setLastPayload(null);
+    setRecoveryMessage(null);
+    setFreshReviewState('idle');
+    setFreshReviewDetail(null);
+    setFreshReviewRequestId(null);
+    setError(null);
+  }
+
+  function openDiscardDialog(): void {
+    if (!activeWorkspace || !canDiscard) return;
+    const binding = createDiscardBinding(reviewState);
+    if (!binding) return;
+    setDiscardBinding(binding);
+    setDiscardInvalidation(null);
+    setDiscardError(null);
+    setDiscardOpen(true);
+  }
+
+  async function discardChanges(): Promise<void> {
+    const binding = discardBinding;
+    if (!activeWorkspace || !binding || reverting || discardInvalidation) return;
+    if (!diffLoaded) {
+      setDiscardInvalidation(
+        'This review is no longer available. Close this dialog and review again.',
+      );
+      return;
+    }
+    const reason = discardInvalidationReason(binding, reviewState);
+    if (reason) {
+      setDiscardInvalidation(reason);
+      return;
+    }
+
+    // The confirmation is bound to the exact review that opened it; never read
+    // a newer diff snapshot at confirmation time.
+    const startedFor = binding.workspaceId;
+    const snapshotId = binding.snapshotId;
 
     setReverting(true);
     setDiscardError(null);
@@ -248,6 +561,8 @@ export function DiffViewerCard() {
       if (recoveryWorkspaceRef.current !== startedFor) return;
 
       setDiscardOpen(false);
+      setDiscardBinding(null);
+      setDiscardInvalidation(null);
       setBranch('');
       setCommitMessage('');
       setPrTitle('');
@@ -270,7 +585,7 @@ export function DiffViewerCard() {
   return (
     <section
       aria-label="Changed files"
-      className="overflow-hidden rounded-lg border border-line bg-surface"
+      className="@container/diff overflow-hidden rounded-lg border border-line bg-surface"
     >
       <button
         type="button"
@@ -286,11 +601,13 @@ export function DiffViewerCard() {
           )}
         />
         <span className="text-ui font-medium text-ink">Changed files</span>
-        <span className="font-mono text-code text-ink-secondary">{filesChanged}</span>
-        {summaryCounts.added ? (
+        <span className="font-mono text-code text-ink-secondary">
+          {diffLoaded ? filesChanged : '—'}
+        </span>
+        {diffLoaded && summaryCounts.added ? (
           <span className="font-mono text-code text-emerald-text">{summaryCounts.added}</span>
         ) : null}
-        {summaryCounts.removed ? (
+        {diffLoaded && summaryCounts.removed ? (
           <span className="font-mono text-code text-cherry-text">{summaryCounts.removed}</span>
         ) : null}
         <span className="flex-1" />
@@ -301,6 +618,26 @@ export function DiffViewerCard() {
 
       {expanded ? (
         <div className="border-t border-line">
+          {diffError && recovery && shownFreshReviewState !== 'error' ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 border-b border-crimson-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text"
+            >
+              <span className="min-w-0 break-words">
+                Preview refresh failed: {diffError}. Your shipping recovery is preserved.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshDiff()}
+                className="shrink-0"
+              >
+                Retry preview
+              </Button>
+            </div>
+          ) : null}
+
           <ul className="divide-y divide-line">
             {(diff?.files ?? []).map((file) => {
               const counts = diffCount(file.additions, file.deletions);
@@ -345,7 +682,7 @@ export function DiffViewerCard() {
             })}
           </ul>
 
-          {diff?.truncated ? (
+          {diff?.truncated && !(recovery && shownFreshReviewState === 'truncated') ? (
             <p className="border-t border-cherry-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text">
               This review is too large to ship. Reduce the change set and refresh.
             </p>
@@ -374,43 +711,65 @@ export function DiffViewerCard() {
           ) : null}
 
           <div className="flex flex-col gap-2 border-t border-line bg-sidebar px-3 py-2.5">
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 @md/diff:grid-cols-3">
               <input
                 value={branch}
+                disabled={!canEditReview}
                 onChange={(event) => setBranch(event.target.value)}
                 placeholder="feat/branch-name"
                 aria-label="Branch name"
-                className="rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary"
               />
               <input
                 value={commitMessage}
+                disabled={!canEditReview}
                 onChange={(event) => setCommitMessage(event.target.value)}
                 placeholder="Commit message"
                 aria-label="Commit message"
-                className="rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary"
               />
               <input
                 value={prTitle}
+                disabled={!canEditReview}
                 onChange={(event) => setPrTitle(event.target.value)}
                 placeholder="Pull request title"
                 aria-label="Pull request title"
-                className="rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary hover:border-ink"
+                className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar disabled:text-ink-secondary"
               />
             </div>
 
-            {error ? <p className="text-micro text-crimson-text">{error}</p> : null}
+            {error && (!recovery || error !== recoveryMessage) ? (
+              <p className="text-micro text-crimson-text">{error}</p>
+            ) : null}
 
             {recovery ? (
-              <div className="rounded-md border border-amber-border bg-amber-bg px-2.5 py-2 text-ui text-amber-text">
-                <p>
-                  {recovery.stage === 'push' && recovery.retryable
-                    ? 'Push status unknown'
-                    : recovery.stage === 'push'
-                      ? 'Remote branch moved'
-                      : 'Branch pushed'}{' '}
-                  · <span className="font-mono">{recovery.branchName}</span> @{' '}
-                  <span className="font-mono">{recovery.commitSha.slice(0, 7)}</span>
+              <div
+                data-ship-recovery
+                className="rounded-md border border-amber-border bg-amber-bg px-2.5 py-2 text-ui text-amber-text"
+              >
+                <p className="break-words font-medium">
+                  {recoveryTitle(recovery)}
+                  {recovery.branchName ? (
+                    <>
+                      {' '}
+                      · <span className="font-mono break-all">{recovery.branchName}</span>
+                    </>
+                  ) : null}
+                  {recovery.commitSha ? (
+                    <>
+                      {' '}
+                      @ <span className="font-mono break-all">{recovery.commitSha}</span>
+                    </>
+                  ) : null}
                 </p>
+                {recovery.rollbackIncomplete ? (
+                  <p className="mt-1.5 rounded border border-crimson-border bg-crimson-bg px-2 py-1 text-ui text-crimson-text">
+                    {recoveryMessage ??
+                      'Rollback incomplete: the workspace checkout could not be fully restored. Inspect the checkout before continuing.'}
+                  </p>
+                ) : recoveryMessage ? (
+                  <p className="mt-1 break-words text-ui">{recoveryMessage}</p>
+                ) : null}
                 {recovery.prUrl && isPullRequestUrl(recovery.prUrl) ? (
                   <a
                     href={recovery.prUrl}
@@ -421,17 +780,12 @@ export function DiffViewerCard() {
                     Open pull request
                   </a>
                 ) : null}
-                {recovery.rollbackIncomplete ? (
-                  <p className="mt-1 text-ui">
-                    The workspace could not be fully restored — check the checkout.
-                  </p>
-                ) : null}
-                {recovery.retryable ? (
+                {recoveryRetryable ? (
                   <button
                     type="button"
                     onClick={() => void ship(lastPayload ?? undefined)}
-                    disabled={shipping || !lastPayload}
-                    className="mt-1.5 rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={shipping || !lastPayload || reverting}
+                    className="mt-1.5 rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
                   >
                     {shipping
                       ? 'Retrying…'
@@ -441,26 +795,64 @@ export function DiffViewerCard() {
                           ? 'Save shipping record'
                           : 'Retry pull request'}
                   </button>
-                ) : null}
+                ) : (
+                  <div className="mt-1.5 flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void reviewCurrentChanges()}
+                      disabled={shownFreshReviewState === 'loading' || shipping || reverting}
+                      className="w-fit rounded-md border border-amber-border px-2.5 py-1 text-ui font-semibold text-amber-text transition-colors duration-150 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
+                    >
+                      {shownFreshReviewState === 'loading'
+                        ? 'Checking current changes…'
+                        : 'Review current changes'}
+                    </button>
+                    {shownFreshReviewState === 'clean' ? (
+                      <p role="status" className="break-words text-ui">
+                        Working tree is clean — no current changes are available for a new review.
+                        Recovery details are preserved.
+                      </p>
+                    ) : null}
+                    {shownFreshReviewState === 'truncated' ? (
+                      <p role="status" className="break-words text-ui">
+                        The current preview is too large to review completely. Reduce the change set
+                        and refresh before reviewing or shipping.
+                      </p>
+                    ) : null}
+                    {shownFreshReviewState === 'incomplete' ? (
+                      <p role="status" className="break-words text-ui">
+                        The current preview has changes but no usable review snapshot. Refresh and
+                        review the current changes again.
+                      </p>
+                    ) : null}
+                    {shownFreshReviewState === 'error' ? (
+                      <p role="alert" className="break-words text-ui">
+                        {freshReviewDetail ?? 'Could not load the current changes.'} Recovery
+                        details are preserved.
+                      </p>
+                    ) : null}
+                  </div>
+                )}
               </div>
             ) : null}
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-code text-ink-secondary">
-                {diff?.branch ? `on ${diff.branch}` : ''}
+            <div className="flex flex-col gap-2 @sm/diff:flex-row @sm/diff:items-center @sm/diff:justify-between">
+              <span className="min-w-0 break-words font-mono text-code text-ink-secondary">
+                {diff?.branch ? (
+                  <>
+                    on&nbsp;<span className="break-all">{diff.branch}</span>
+                  </>
+                ) : null}
               </span>
 
-              <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center gap-2 @sm/diff:justify-end">
                 {diff?.snapshot_id && !recovery ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={reverting || shipping}
-                    onClick={() => {
-                      setDiscardError(null);
-                      setDiscardOpen(true);
-                    }}
+                    disabled={!canDiscard || reverting || shipping}
+                    onClick={openDiscardDialog}
                   >
                     Discard changes
                   </Button>
@@ -480,8 +872,8 @@ export function DiffViewerCard() {
                   <button
                     type="button"
                     onClick={() => void ship()}
-                    disabled={!canShip || shipping}
-                    className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
+                    disabled={!canShip || shipping || reverting}
+                    className="flex items-center gap-2 rounded-md border border-ink-secondary bg-cherry px-3.5 py-1.5 text-ui font-semibold text-primary-foreground transition-colors duration-150 hover:border-ink hover:bg-cherry-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-secondary"
                   >
                     {shipping ? (
                       <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -500,7 +892,13 @@ export function DiffViewerCard() {
       <Dialog
         open={discardOpen}
         onOpenChange={(next) => {
-          if (!reverting) setDiscardOpen(next);
+          if (reverting) return;
+          setDiscardOpen(next);
+          if (!next) {
+            setDiscardBinding(null);
+            setDiscardInvalidation(null);
+            setDiscardError(null);
+          }
         }}
       >
         <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-4 overflow-y-auto p-4 sm:max-w-md">
@@ -511,10 +909,17 @@ export function DiffViewerCard() {
           <p className="text-body text-ink-secondary">
             This reverts{' '}
             <span className="font-medium text-ink">
-              {filesChanged} {filesChanged === 1 ? 'file' : 'files'}
+              {discardBinding?.filesChanged ?? filesChanged}{' '}
+              {(discardBinding?.filesChanged ?? filesChanged) === 1 ? 'file' : 'files'}
             </span>{' '}
             back to HEAD and removes reviewed untracked files. This cannot be undone.
           </p>
+
+          {discardInvalidation ? (
+            <p role="alert" className="text-micro text-crimson-text">
+              {discardInvalidation}
+            </p>
+          ) : null}
 
           {discardError ? (
             <p role="alert" className="text-micro text-crimson-text">
@@ -527,13 +932,17 @@ export function DiffViewerCard() {
               type="button"
               variant="outline"
               disabled={reverting}
-              onClick={() => setDiscardOpen(false)}
+              onClick={() => {
+                setDiscardOpen(false);
+                setDiscardBinding(null);
+                setDiscardInvalidation(null);
+              }}
             >
               Cancel
             </Button>
             <Button
               type="button"
-              disabled={reverting}
+              disabled={reverting || Boolean(discardInvalidation) || !discardBinding}
               onClick={() => void discardChanges()}
               className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-border hover:text-crimson-text"
             >

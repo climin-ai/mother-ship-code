@@ -218,6 +218,38 @@
   );
 }
 
+/* Composer: one unified input surface; focus indication lives on the outer form. */
+.composer-surface .composer-input {
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.composer-surface .composer-input:focus,
+.composer-surface .composer-input:focus-visible {
+  outline: 0;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.composer-surface:has(.composer-input:focus) {
+  outline-width: 2px;
+  outline-style: solid;
+  outline-color: var(--ring);
+  outline-offset: 2px;
+}
+
+/* Fallback for engines without :has(): keep a visible composer focus ring. */
+@supports not selector(:has(*)) {
+  .composer-surface:focus-within {
+    outline-width: 2px;
+    outline-style: solid;
+    outline-color: var(--ring);
+    outline-offset: 2px;
+  }
+}
+
 /* ── Light ─────────────────────────────────────────────────────────────────── */
 :root {
   --background: #ffffff;

@@ -40,8 +40,13 @@ describe('G2 @file mentions', () => {
     if (!token) return;
 
     const inserted = insertFileMention(value, token, 'src/app.ts');
-    expect(inserted.value).toBe('Please inspect @src/app.ts  today');
-    expect(inserted.caret).toBe('Please inspect @src/app.ts '.length);
+    expect(inserted.value).toBe('Please inspect @src/app.ts today');
+    expect(inserted.caret).toBe('Please inspect @src/app.ts'.length);
+    expect(inserted.completed).toEqual({
+      start: 'Please inspect '.length,
+      end: 'Please inspect @src/app.ts'.length,
+      text: '@src/app.ts',
+    });
   });
 });
 

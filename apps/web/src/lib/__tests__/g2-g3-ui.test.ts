@@ -38,7 +38,7 @@ describe('G2 composer menu contracts', () => {
     expect(composer).toContain('fileCacheRef');
     expect(composer).toContain('findFileMention');
     expect(composer).toContain('filterFileMentions');
-    expect(composer).toContain('insertFileMention');
+    expect(composer).toContain('selectFileMention');
     expect(composer).toContain('findSlashQuery');
     expect(composer).toContain('filterSlashCommands');
     expect(composer).toContain("event.key === 'ArrowDown'");
@@ -53,14 +53,15 @@ describe('G2 composer menu contracts', () => {
     expect(composer).toContain('onCompact');
     expect(composer).toContain('onModeChange');
     expect(composer).toContain('runCommandEnabled');
-    expect(composer).toContain("'shell (disabled)'");
+    expect(composer).toContain('shellStateFromCapability');
     expect(composer).toContain('shellDisabledSubmissionError');
+    expect(composer).toContain('shellSubmissionError');
   });
 
   it('wires workspace id, runCommandEnabled and compact actions from AgentWorkspace', () => {
     const workspace = source('components/canvas/AgentWorkspace.tsx');
     expect(workspace).toContain('workspaceId={activeWorkspace?.id ?? null}');
-    expect(workspace).toContain('runCommandEnabled={system?.run_command_enabled ?? false}');
+    expect(workspace).toContain('runCommandEnabled={system ? system.run_command_enabled : null}');
     expect(workspace).toContain("onOpenFilesDrawer={() => setDrawer('files')}");
     expect(workspace).toContain('compactSession(activeSession.id)');
     expect(workspace).toContain('toast.error');

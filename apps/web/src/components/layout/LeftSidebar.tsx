@@ -26,6 +26,8 @@ import {
   updatePreferences,
   usePreferences,
 } from '@/lib/preferences';
+import { getTabbableElements, isVisibleElement } from '@/lib/focus';
+import { useEscapeKey } from '@/hooks/use-escape-key';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -46,9 +48,12 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     activeWorkspace,
     selectWorkspace,
     healthy,
+    healthLoading,
     sidebarCollapsed,
     mobileSidebarOpen,
     closeMobileSidebar,
+    openMobileSidebar,
+    expandSidebar,
     openSettings,
     openCloneModal,
     drawer,
@@ -74,6 +79,8 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
 
   const [creating, setCreating] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  /** Explicit Ctrl/Cmd+K activation takes priority over initial drawer focus. */
+  const searchFocusRequestedRef = useRef(false);
 
   // G8: clean up a live resize if the sidebar unmounts mid-drag.
   useEffect(() => () => stopResizeRef.current?.(), []);
@@ -136,19 +143,66 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
   }
 
   /** E3-R1: Escape closes the mobile drawer and puts focus back on its trigger. */
-  useEffect(() => {
-    if (!mobileSidebarOpen) return;
-
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
+  useEscapeKey(
+    mobileSidebarOpen,
+    () => {
       closeMobileSidebar();
       document.getElementById('mobile-sidebar-trigger')?.focus();
+      return true;
+    },
+    15,
+  );
+
+  // Modal sidebar focus: receive focus on open, contain Tab, and restore to a
+  // visible trigger when closed by the backdrop or a selection.
+  const mobileSidebarWasOpenRef = useRef(false);
+  useEffect(() => {
+    if (!mobileSidebarOpen) {
+      if (mobileSidebarWasOpenRef.current) {
+        const trigger = document.getElementById('mobile-sidebar-trigger');
+        if (trigger && trigger.getClientRects().length > 0) trigger.focus();
+      }
+      mobileSidebarWasOpenRef.current = false;
+      return;
+    }
+    mobileSidebarWasOpenRef.current = true;
+
+    const frame = requestAnimationFrame(() => {
+      if (searchFocusRequestedRef.current) {
+        searchFocusRequestedRef.current = false;
+        searchRef.current?.focus();
+        return;
+      }
+      const aside = asideRef.current;
+      if (!aside) return;
+      const first = getTabbableElements(aside)[0];
+      first?.focus();
+    });
+
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key !== 'Tab') return;
+      const aside = asideRef.current;
+      if (!aside) return;
+      const focusable = getTabbableElements(aside);
+      if (focusable.length === 0) return;
+      const first = focusable[0] as HTMLElement;
+      const last = focusable[focusable.length - 1] as HTMLElement;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !aside.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !aside.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
     }
 
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileSidebarOpen, closeMobileSidebar]);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileSidebarOpen]);
 
   /** E3-R1: a selection or a new session closes the drawer on a phone. */
   const closeDrawerAnd = (action: () => void): void => {
@@ -156,18 +210,51 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     closeMobileSidebar();
   };
 
-  // DESIGN.md §7 — Ctrl/Cmd+K focuses session search.
+  // When a collapsed desktop sidebar is expanded for Ctrl/Cmd+K, focus search
+  // after the rail has actually become visible.
+  useEffect(() => {
+    if (sidebarCollapsed || !searchFocusRequestedRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      searchFocusRequestedRef.current = false;
+      searchRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sidebarCollapsed]);
+
+  // DESIGN.md §7 — Ctrl/Cmd+K focuses usable session search.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      // Higher-priority modals block search activation; the mobile sidebar
+      // itself does not, because search lives inside it.
+      const blockingDialog = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
+        ),
+      ).find((element) => element.id !== 'mobile-sidebar' && isVisibleElement(element));
+      if (blockingDialog) return;
+
+      event.preventDefault();
+      const mobile =
+        typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1023px)').matches;
+      if (mobile) {
+        if (!mobileSidebarOpen) {
+          searchFocusRequestedRef.current = true;
+          openMobileSidebar();
+        } else {
+          searchRef.current?.focus();
+        }
+      } else if (sidebarCollapsed) {
+        searchFocusRequestedRef.current = true;
+        expandSidebar();
+      } else {
         searchRef.current?.focus();
       }
     }
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [mobileSidebarOpen, sidebarCollapsed, openMobileSidebar, expandSidebar]);
 
   const needle = sessionQuery.trim().toLowerCase();
 
@@ -227,6 +314,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
 
       <aside
         ref={asideRef}
+        id="mobile-sidebar"
         aria-label="Projects and sessions"
         role={mobileSidebarOpen ? 'dialog' : undefined}
         aria-modal={mobileSidebarOpen ? true : undefined}
@@ -248,7 +336,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
           type="button"
           aria-label="Close sidebar"
           onClick={closeMobileSidebar}
-          className="max-lg:sticky max-lg:top-0 max-lg:z-10 self-end rounded p-2 text-ink-secondary hover:bg-surface hover:text-ink lg:hidden"
+          className="inline-flex max-lg:sticky max-lg:top-0 max-lg:z-10 self-end items-center justify-center rounded p-2 text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
         >
           <X aria-hidden="true" className="h-4 w-4" />
         </button>
@@ -435,12 +523,13 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
           <button
             type="button"
             onClick={(event) => {
+              // R30: keep the mobile sidebar open beneath Settings so Escape
+              // closes Settings first and a second Escape closes the sidebar.
               const trigger = event.currentTarget;
-              closeMobileSidebar();
               openSettings(trigger);
             }}
             aria-label="Settings"
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-ui text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <GearSix aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Settings</span>
@@ -457,15 +546,28 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
           </span>
 
           <div className="flex shrink-0 items-center gap-1">
-            <span className="flex items-center gap-1.5 font-mono text-code text-ink-secondary">
+            <span
+              className="flex items-center gap-1.5 font-mono text-code text-ink-secondary"
+              title={
+                healthLoading
+                  ? 'Checking API and Docker health'
+                  : healthy
+                    ? 'API and Docker are healthy'
+                    : 'API or Docker is unavailable'
+              }
+            >
               <span
                 aria-hidden="true"
                 className={cn(
                   'h-1.5 w-1.5 rounded-full',
-                  healthy ? 'bg-emerald-text' : 'bg-crimson-text',
+                  healthLoading
+                    ? 'bg-ink-secondary'
+                    : healthy
+                      ? 'bg-emerald-text'
+                      : 'bg-crimson-text',
                 )}
               />
-              {healthy ? 'Docker OK' : 'Docker DOWN'}
+              {healthLoading ? 'Checking…' : healthy ? 'Docker OK' : 'Docker DOWN'}
             </span>
 
             <button
@@ -473,7 +575,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               onClick={onSignOut}
               aria-label="Sign out"
               title="Sign out"
-              className="rounded p-1 text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <SignOut aria-hidden="true" className="h-3.5 w-3.5" />
             </button>

@@ -35,7 +35,7 @@ function RemoveButton({
       aria-label={`Remove ${name}`}
       onClick={onClick}
       disabled={disabled}
-      className="shrink-0 rounded p-0.5 text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 sm:h-6 sm:w-6"
     >
       <X aria-hidden="true" className="h-3 w-3" />
     </button>
@@ -48,12 +48,18 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
   const busy = drafts.some(
     (draft) => draft.status === 'uploading' || draft.status === 'processing',
   );
+  const failedCount = drafts.filter((draft) => draft.status === 'error').length;
+  const announcement = busy
+    ? 'Attachment upload in progress'
+    : failedCount > 0
+      ? `${failedCount} attachment${failedCount === 1 ? '' : 's'} failed to upload`
+      : 'Attachments ready';
 
   return (
     <div className="flex flex-col gap-1 px-3.5 pb-1 pt-2">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="sr-only" aria-live="polite">
-          {busy ? 'Attachment upload in progress' : 'Attachments ready'}
+          {announcement}
         </span>
 
         {drafts.map((draft) => {
@@ -62,12 +68,17 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
               <div
                 key={draft.localId}
                 role="alert"
-                className="flex min-w-0 max-w-full items-center gap-2 rounded-md border border-error-border bg-error-bg px-2 py-1 text-error-text"
+                className="flex min-w-0 max-w-full items-start gap-2 rounded-md border border-error-border bg-error-bg px-2 py-1 text-error-text"
               >
-                <Paperclip aria-hidden="true" className="h-3 w-3 shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className="block max-w-[160px] truncate text-ui">{draft.name}</span>
-                  <span className="block truncate text-micro">
+                <Paperclip aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
+                <span className="min-w-0 flex-1 text-start">
+                  <span className="block max-w-full break-all text-ui" title={draft.name}>
+                    {draft.name}
+                  </span>
+                  <span
+                    className="block whitespace-normal break-words text-micro"
+                    title={draft.error ?? 'Upload failed'}
+                  >
                     {draft.error ?? 'Upload failed'}
                   </span>
                 </span>
@@ -75,7 +86,7 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
                   type="button"
                   onClick={() => onRetry(draft.localId)}
                   disabled={disabled}
-                  className="shrink-0 text-ui underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex min-h-6 shrink-0 items-center px-1 text-ui underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Retry
                 </button>
@@ -97,7 +108,7 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
               key={draft.localId}
               data-status={draft.status}
               className={cn(
-                'relative flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border border-border bg-elevated px-2 py-1 text-ink',
+                'relative flex min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-elevated px-2 py-1 text-ink',
                 disabled && 'opacity-60',
               )}
             >

@@ -30,6 +30,10 @@ interface AgentFeedProps {
   disabled?: boolean;
   /** F6: the active session's live attachments, for the persistent cards. */
   attachments?: AttachmentMetadata[];
+  /** Whether shell execution is usable in the active deployment/session. */
+  shellAvailable?: boolean;
+  /** Effective shell label for honest unavailable copy. */
+  shellLabel?: string;
 }
 
 const QUICK_STARTS = [
@@ -58,12 +62,24 @@ export function AgentFeed({
   onQuickStart,
   disabled = false,
   attachments = [],
+  shellAvailable = true,
+  shellLabel,
 }: AgentFeedProps) {
   const attachmentIndex = indexAttachments(attachments);
   const visibleMessages = visibleFeedMessages(messages);
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const activity = deriveAgentActivity(status, messages);
+  const quickStarts = shellAvailable
+    ? QUICK_STARTS
+    : QUICK_STARTS.map((item) =>
+        item.label === 'Run the tests'
+          ? {
+              label: 'Review the tests',
+              prompt: `Review the project test suite and report what to run locally. Shell execution is unavailable in this session${shellLabel ? ` (${shellLabel})` : ''}.`,
+            }
+          : item,
+      );
   if (visibleMessages.length === 0) {
     return (
       <div className={cn('mx-auto w-full min-w-0 px-6 py-10 sm:px-8', timelineMaxWidth)}>
@@ -71,12 +87,14 @@ export function AgentFeed({
           <CardContent className="flex flex-col gap-2 p-6">
             <h1 className="text-page-title text-ink">No prompts yet</h1>
             <p className="mt-2 max-w-md text-body text-ink-secondary">
-              Ask the agent to read, edit or test this repository. Every tool call is audited.
+              {shellAvailable
+                ? 'Ask the agent to read, edit or test this repository. Every tool call is audited.'
+                : 'Ask the agent to read or review this repository. Every tool call is audited.'}
             </p>
 
             {onQuickStart ? (
               <div className="mt-2 flex flex-wrap gap-2">
-                {QUICK_STARTS.map((item) => (
+                {quickStarts.map((item) => (
                   <Button
                     key={item.label}
                     type="button"

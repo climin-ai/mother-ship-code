@@ -163,6 +163,8 @@ function CodeBlock({ language, code }: { language: string | null; code: string }
   const preferences = usePreferences();
   const lines = useMemo(() => tokenizeCode(code, language), [code, language]);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const copyLabel = copied ? 'Copied ✓' : 'Copy';
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -173,12 +175,13 @@ function CodeBlock({ language, code }: { language: string | null; code: string }
 
   async function handleCopy(): Promise<void> {
     const ok = await copyTextToClipboard(code);
-    if (!ok) return;
 
-    setCopied(true);
+    setCopied(ok);
+    setCopyFailed(!ok);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       setCopied(false);
+      setCopyFailed(false);
       timerRef.current = null;
     }, 1500);
   }
@@ -195,7 +198,7 @@ function CodeBlock({ language, code }: { language: string | null; code: string }
           onClick={() => void handleCopy()}
           className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          {copied ? 'Copied ✓' : 'Copy'}
+          <span aria-live="polite">{copyFailed ? 'Copy failed' : copyLabel}</span>
         </button>
       </div>
       <pre

@@ -623,8 +623,9 @@ it to `false`.
 - **Agent awareness** (`prompts.ts`): the tool contract swaps the `run_command` line for an
   UNAVAILABLE line and adds rules — no attempts, no claims of having run anything, name the
   outstanding verification command, never mark a task complete on unverified work.
-- **Capability display**: `GET /api/v1/system` returns a safe boolean `run_command_enabled`; the top
-  bar shows a "Shell disabled" chip when it is false. No client-side switch can change it.
+- **Capability display**: `GET /api/v1/system` returns VPS hostname, SSD usage information, and
+  the safe boolean shell capability field `run_command_enabled`; the top bar shows a "Shell disabled"
+  chip when it is false. No client-side switch can change it.
 
 ### Automated coverage
 
@@ -4766,3 +4767,539 @@ headless Helium SwiftShader WebGL; all temporary processes/ports stopped.
 
 PLAN.md: R3 remains unchecked. All `/unslop` and Geist changes are unstaged and
 uncommitted for review.
+
+---
+
+## 58. Composer unified focus surface — remove inner textarea pill (17 Dec 2026)
+
+### Implemented
+* Scoped the correction to the floating composer:
+  * `FloatingComposer.tsx` adds `composer-surface` to the outer `<form>` and
+    `composer-input` to the nested `<Textarea>` (shared `Textarea` primitive
+    left untouched; no `outline-none` utility added).
+  * `index.css` adds composer-specific rules: `.composer-surface .composer-input`
+    removes the independent border/radius/background/box-shadow;
+    `.composer-surface .composer-input:focus` / `:focus-visible` removes the
+    nested outline; `.composer-surface:has(.composer-input:focus)` paints the
+    approved `2px solid var(--ring)` outline with `2px` offset around the whole
+    composer, including validation/error states. Outer `rounded-xl` and
+    `focus-within:border-focusring` retained.
+* Added `apps/web/src/lib/__tests__/composer-focus.test.ts` (3 tests):
+  unified surface/no inner pill, outer accessible focus indication, shared
+  `Textarea` primitive focus behavior intact, toolbar controls independently
+  focusable, no forbidden tokens.
+
+### Browser verification (isolated production build)
+Measured computed styles before/after in Light and Dark, keyboard Tab,
+multiline, mobile 390 and attachment states (`results.json` saved in each
+screenshot folder):
+
+| State | Before | After |
+| :--- | :--- | :--- |
+| Textarea focused radius / border / outline / shadow | `18px` / `0px` / `2px solid` / ring shadow | `0px` / `0px` / `0px none` / `none` |
+| Outer form focused outline | `none` (`3px` width but `outline-style: none`) | `2px solid var(--ring)`, `outline-offset: 2px` |
+| Outer form radius / border | `14px` / `1px` | `14px` / `1px` (unchanged) |
+| Light/Dark unfocused vs focused textarea rect | `left 393..1287`, `top 747..791`, `height 44` | identical (`0` layout shift) |
+| Form rect unfocused vs focused | `left 392..1288`, `top 746..856`, `width 896`, `height 110` | identical (`0` layout shift) |
+| Command hint rect | `top 791..809` | identical (`0` overlap) |
+| Keyboard Tab | textarea focused with inner outline | active `composer-input`; outer `2px solid` ring; next Tab focuses `Attach files` with its own `2px solid` ring (`2px` offset) |
+| Multiline (5 lines) | inner pill around `124px` textarea | `124px` textarea, `172px` outer form, outer ring around full composer |
+| Mobile 390 | inner pill | `scrollWidth = innerWidth = 390`; form `24..366` (`342px`) with outline inside viewport |
+| With attachment (`notes.md`) | inner pill over chip area | chip present, form `height 182`, outer ring wraps attachments + textarea + toolbar |
+* Console/CSP: 0 runtime console errors, 0 JS exceptions, 0 CSP violations;
+  only expected anonymous `GET /api/v1/auth/me` 401 network log entries.
+* **Screenshots** (`/tmp/opencode/composer-focus/before/` and `/after/`):
+  `light-unfocused.png`, `light-clicked-focused.png`, `dark-unfocused.png`,
+  `dark-clicked-focused.png`, `keyboard-tab-focus.png`,
+  `multiline-prompt.png`, `mobile-390.png`, `with-attachments.png` (plus
+  `results.json` in each folder).
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untracked `.impeccable/hook.cache.json` (left untouched); recheck with cache excluded: `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **362 web passed** (32 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `git diff --check` | clean |
+
+PLAN.md: R3 remains unchecked. All composer-focus changes are unstaged and
+uncommitted for review.
+
+---
+
+## 59. Production UI/UX polish and interaction-correctness pass (17 Dec 2026)
+
+### Implemented
+
+**Correctness (P1)**
+* **Workspace tabs** — added pure `apps/web/src/lib/workspace-tabs.ts` helpers; `workspace-store.tsx` now keeps `openWorkspaceIds` separate from `workspaces`, closes tabs non-destructively (adjacent active tab), reopens from the sidebar, and distinguishes **No open workspace** from **No repositories yet** in `WorkspaceDetails.tsx`. `TopWorkspaceBar.tsx` scrolls the active tab into view. `WorkspaceSubHeader.tsx` scopes rename drafts to the active session.
+* **Health / capability honesty** — `workspace-store.refresh()` reads `GET /api/v1/health` alongside `/workspaces` and `GET /api/v1/system` via `Promise.allSettled`, tracks `healthLoading`, and never leaves `healthy` true after a failed health check; `refreshHealth()` rechecks on `online`/visibility. `capabilities.ts` adds explicit `unknown`/effective mode+permission helpers. `StatusBar.tsx`, `AgentFeed.tsx` quick starts (disabled shell swaps **Run the tests** for **Review the tests**), `SettingsDialog.tsx` (unknown shell, checking health, internal `D2.1` copy removed) and `WelcomeTourDialog.tsx` now report effective availability honestly.
+* **Sidebar accessibility** — `LeftSidebar.tsx` now owns `id="mobile-sidebar"`, receives focus on open, traps Tab, restores focus to `#mobile-sidebar-trigger`, and reveals/focuses search on Ctrl/Cmd+K (opening the mobile drawer or expanding a collapsed desktop rail).
+* **Inspector integrity** — `inspector-store.tsx` tracks per-resource request sequences and workspace/session scope, resets stale data on switches and discards late responses. `DiffViewerCard.tsx` now renders loading, error + Retry, unavailable + Retry, clean, changed and truncated states; clean is shown only after a successful zero-file diff, and stale snapshot responses are ignored. `ContextDrawer.tsx` and `VpsFilesDrawer.tsx` surface telemetry/files/plan errors with Retry.
+* **History, queued actions, clipboard** — `AgentWorkspace.tsx` shows a history error with Retry instead of an empty thread, and queued prompts carry `queuedPromptSessionId` so they never fire in another session. Markdown code blocks and the VPS file preview show **Copy failed** feedback on clipboard failure.
+* **Settings** — mobile section picker mirrors the search filter with an explicit placeholder; Escape yields to a nested confirm, closes an open inline form first, focus trap skips hidden nodes; provider/model/project mutations guard overlaps; API-key/PAT drafts clear from memory on close.
+* **Composer / attachments** — IME composition guard (`isComposing`/229), `combobox`/`listbox` ARIA with `aria-activedescendant`, active-option scroll, effective `!` shell hint/submit guard, honest attachment failure announcement, and wrapped long error chips.
+
+**Visual polish (P2)**
+* Shared primitives aligned to `DESIGN.md` §4–5: `Card` (`rounded-lg`, 1px hairline, no resting shadow, compact 16px spacing), `DropdownMenu` (popover `rounded-lg`, single hairline, `shadow-popover`, `rounded-md` items), `Badge` (`rounded-sm`), `Dialog` (`rounded-xl`, hairline, modal shadow, no `outline-none`), `Toast` (`rounded-lg`, `shadow-popover`). `WorkspaceDetails` compacts the repository/facts/PR cards.
+* Composer focus fallback added under `@supports not selector(:has(*))` without double-ringing modern browsers.
+
+**Documentation** — updated `DESIGN.md` §5.2–5.5/§5.9 and `ARCHITECTURE.md` §4.1 for the tab strip, health state, composer fallback/palette, diff states, settings filtering/draft clearing and request scoping.
+
+### Regression tests
+Added `apps/web/src/lib/__tests__/production-polish.test.ts` (23 tests) covering workspace tab transitions, paginated collection, shell truth table, workspace/health/sidebar/history/queued-action/quick-start contracts, inspector stale guards and diff states, settings filtering/focus/drafts, composer IME/palette, attachment announcements, focus fallback, and primitive radii/hairlines/shadows.
+
+### Isolated browser audit — before/after
+
+Production builds of `HEAD` + composer-focus baseline (**before**) and the working tree (**after**) were served on isolated `127.0.0.1:4380`/`:4381` with temporary SQLite/workspaces (6 synthetic repositories, dirty + clean diffs, long filenames, messages, PR history, scripted provider key). Headless Helium, Dark/Light 1440×900 and mobile 390×844. Screenshots and raw `results.json`:
+
+`/tmp/opencode/production-ui-polish/before/` and `/tmp/opencode/production-ui-polish/after/`
+
+| Check | Before | After |
+| :--- | :--- | :--- |
+| Card radius / shadow / border | `26px`, `shadow-md`, `ring` 1px | `10px`, `none`, `1px` hairline |
+| Dropdown radius / item radius / shadow | `22px` / `18px` / `shadow-lg` + ring | `10px` / `8px` / `0 8px 24px` + single hairline |
+| Workspace tabs | close left tab visible; no-open rendered **No repositories yet** | close removes tab, repo stays in sidebar and reopens; all closed shows **No open workspace** + **No open tabs** |
+| Diff on failed fetch | stale alpha diff remained visible after switching to beta | **Network request failed** + Retry; Retry recovers to clean |
+| Quick starts with shell disabled | `Run the tests` | `Review the tests` |
+| Composer palette | no role / `aria-expanded` / `aria-activedescendant` | `combobox`, `aria-expanded=true`, active id moves option 0 → 1 on ArrowDown |
+| Attachment error announcement | `Attachments ready` | `1 attachment failed to upload`; long error chip wraps (`break-words`) |
+| Copy failure | button stayed `Copy` | button shows `Copy failed` |
+| Mobile sidebar | `id=""`, focus stayed on `BODY` | `id="mobile-sidebar"`, role `dialog`, focus inside, Escape restores `#mobile-sidebar-trigger` |
+| Mobile settings search `shortcuts` | select still listed all 8 sections | select lists only `Shortcuts` (+ disabled placeholder when current section filtered out) |
+| Overflow | `scrollWidth = innerWidth` at 1440/390 | `scrollWidth = innerWidth` at 1440/390 |
+| Console / CSP / exceptions | 0 | 0 (only expected anonymous `auth/me` 401 network entries filtered) |
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untracked `.impeccable/hook.cache.json` (left untouched); recheck with cache excluded: `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **385 web passed** (33 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+PLAN.md: `R3` remains unchecked. All intended changes remain unstaged and uncommitted for review; `AGENTS.md`, `.cursor/`, `.kiro/`, `CLAUDE.md`, `.impeccable/` and operator data were not modified.
+
+---
+
+## 60. Independent-review correction pass — R1–R25 (17 Dec 2026)
+
+### R1–R25 corrections and root causes
+
+| # | Root cause found | Correction |
+| :--- | :--- | :--- |
+| **R1** | `discardChanges()` read `diff.snapshot_id` at confirmation time; the dialog was also unmounted by the early error branch. | Added `lib/diff-review.ts` and a `discardBinding { workspaceId, snapshotId, filesChanged }` captured on open. Confirmation invalidates permanently on refresh start, snapshot change, workspace change, error/unavailable/truncated state; latest invalidation reason is shown; handler re-checks and only submits the bound snapshot. Error/loading/unavailable branches keep recovery visible and close/invalidate the confirmation safely. |
+| **R2** | `canShip` ignored loading/error/truncation/busy state; recovery was hidden behind early preview-error returns. | `canShipReview`/`canStartDiscard` guard both controls and handlers (workspace + current successful non-truncated review + valid snapshot + no refresh/error/conflict). D5 recovery is rendered even when the preview refresh fails, with a separate preview Retry, and retry still works on a clean tree. |
+| **R3** | `reconcileOpenTabs` re-added every workspace absent from the open list. | Added known-vs-closed reconciliation in `lib/workspace-tabs.ts` + `workspace-store` (`knownWorkspaceIdsRef`): initial load opens all, later refreshes keep closed known repos closed, only genuinely new ids open, removed ids drop. Sidebar reopening still works. |
+| **R4** | Removal could fall back to a closed repository; refresh read mutable `hasLoadedRef` inside a deferred state updater. | Reconciliation/active selection is computed from refs once outside state updaters; removal uses only `removeWorkspaceTabs` active tab and keeps active null when the last open tab is removed; `activeWorkspace` is derived only when its id is in `openWorkspaceIds`. |
+| **R5** | Empty arrays + no error were treated as successful empty results; attachments failure became “No attachments”; Changed on VPS came from the depth-limited file tree. | Added `diffLoaded/planLoaded/filesLoaded/telemetryLoaded` flags; VpsFilesDrawer now shows error/unavailable/loading + Retry for files, diff, attachments and plan; Changed on VPS renders from the current successful diff (includes deleted paths and paths beyond tree depth); ContextDrawer distinguishes unavailable/loading from zero runs. |
+| **R6** | `App.tsx` caught every auth/me failure as anonymous. | Added `lib/auth-state.ts`: only a genuine 401 becomes anonymous; offline/timeout/server errors produce a temporary connectivity screen with Retry; post-login verification uses the same path and protected content stays hidden. |
+| **R7** | StatusBar read stored `activeSession.mode`, while the composer owned a local mode and optimistic permission. | Session store publishes `liveMode`/`livePermissionMode` from the mounted canvas; StatusBar, TopWorkspaceBar, composer hint, quick starts and submission validation all consume `shellState` from the same effective mode + confirmed permission. Failed permission saves revert the published state. |
+| **R8** | `system?.run_command_enabled ?? false` collapsed unavailable system data into disabled; helper wording was awkward. | Explicit `unknown` capability is preserved and fails closed (`Shell unavailable`, `shell (unavailable)`); unified `shellState`/`shellStateFromCapability`; Settings/TopWorkspaceBar/StatusBar/composer/quick starts all use it; unknown `!` submissions are refused with an honest reason; empty-state copy adapts. |
+| **R9** | StatusBar rendered `0 changed` when diff data was absent/loading/error. | Changed shortcut shows `diff loading…`/`diff unavailable`/`no workspace` until a successful current diff exists; DiffViewerCard header shows `—` until loaded. |
+| **R10** | Health refresh/refreshHealth had no request identity; older successes could overwrite newer failures; offline had no handling. | Added `LatestRequest` tokens for health and list requests; `refresh()`/`refreshHealth()` share the health tracker; `offline` invalidates in-flight health and marks unavailable; `online`/visibility recheck. |
+| **R11** | `closeSettings()` focused the stored trigger without checking visibility. | Focus restoration runs after the overlay closes; if the trigger is hidden (mobile sidebar Settings button), focus falls back to the visible `#mobile-sidebar-trigger`. Verified desktop StatusBar, desktop sidebar and mobile triggers. |
+| **R12** | Tab selector included `tabIndex=-1` controls; Settings/drawer Escape handlers raced; inline confirmations weren't layered. | Added `lib/focus.ts` (`isVisibleElement`/`getTabbableElements`) used by Settings and mobile sidebar; roving Appearance radios keep one tab stop; added `lib/escape-stack.ts` + `use-escape-key` so only the topmost overlay handles Escape (nested dialog yields, provider confirm/connect form close first, underlying drawer stays open). |
+| **R13** | Global modal check blocked Ctrl/Cmd+K while the mobile sidebar itself was open; open-focus rAF competed with search focus. | Ctrl/Cmd+K ignores only the mobile sidebar itself, blocks Settings/provider dialogs, sets an explicit search-focus request that wins over initial drawer focus, and expands a collapsed desktop rail before focusing. |
+| **R14** | Settings Models Refresh stayed clickable during a request and could burst; provider progress used one id for both actions. | Added in-flight/loaded guards, `refreshAllModels()` with disabled/spinner state, partial-failure summary, and separate `providerActionKind` so Remove shows `Removing…` while Set default never shows `Saving…`. |
+| **R15** | Copy/Insert were enabled with no successful preview; delayed copy feedback could land on a new file. | Preview state is bound to workspace/path/sequence; Copy requires a successful current preview; Insert requires preview + selected path + active session; open-file/workspace changes invalidate sequences/timers; copy result checks sequence; copy failure remains visible. |
+| **R16** | Mention token regex limited queries to ASCII path characters. | `findFileMention` now accepts Unicode and spaces in the query while preserving `@` boundary rules; filter/insertion tested end-to-end with `docs/My Design Notes.md`, `src/日本語ファイル.ts`, nested paths and common prefixes. |
+| **R17** | Diff fields/actions used viewport `sm:` breakpoints and could squeeze at 1024 with max sidebar + Context drawer. | Diff card is a `@container/diff`; fields use `@md/diff:grid-cols-3`, action row uses `@sm/diff:flex-row`, branch uses non-breaking `on` + `break-all`. Verified at 1024 with 380px sidebar + 360px Context (stacked) and 1440 (3 columns). |
+| **R18** | Top bar showed last run's `tok/s` while ready. | `throughputActive = streaming && tokensPerSecond > 0`; WorkspacePage passes `streaming`; StatusBar retains historical telemetry readout. |
+| **R19** | Composer resting border used `border-ink-secondary`; multiline textarea had `role="combobox"`. | Resting boundary is approved `border-input-border` with `focus-within:border-focusring`; unified outer `2px solid --ring` at `2px` offset preserved; native textarea keeps implicit textbox semantics with `aria-autocomplete="list"`, `aria-controls`, `aria-activedescendant`, describedby hint, IME guard. |
+| **R20** | Shared primitives still carried opacity-disabled states and `alert` used `rounded-2xl`; alert destructive was not the error surface. | Button/Input/Textarea use semantic disabled colours (`bg-border`/`bg-sidebar`, readable secondary text); Alert is `rounded-lg` with `border-error-border bg-error-bg text-error-text`; global focus outline untouched. |
+| **R21** | Login mobile used `text-ui` on the input (iOS zoom), large gaps on short screens, error-button hover leaked primary hover, long hostname could overflow. | Input is `text-base sm:text-ui`; mobile spacing/globe section tightened with `max-sm` utilities while preserving approved globe sizes/wordmark/copy; error button hover uses `bg-surface` + crimson text/border (contrast-safe); hostname breaks; verified 320/375/390/768/1024/1280/1440, short, landscape, 200% zoom, reduced motion, long hostname, invalid password. |
+| **R22** | Preferences/Shortcuts repeated outlined card-within-card rows; mobile search could leave unrelated content displayed. | Grouped each into one `divide-y` hairline container with inner controls; mobile search excluding the active section shows a matching-section fallback and select placeholder; search clears on close; all eight sections checked Dark/Light. |
+| **R23** | Several icon controls were ~16–22px hit areas; attachment chip clipped focus rings. | Attachment remove is 28px mobile / 24px desktop; rename save/cancel, session actions, sidebar sign out, preview actions and file rows have ≥24px targets; attachment chip no longer clips focus. Verified measured rects in browser. |
+| **R24** | Provider modal body could clip Add Provider/footer at 320/zoom; focus restore could be overridden by UI-SDK dialog. | Provider modal middle body scrolls inside `90dvh`; long model labels/ids truncate with titles; explicit post-unmount focus restore for Provider and Clone dialogs; all modals verified at 320×568, 720×450 (200%) and 1440 with Escape/focus checks. |
+| **R25** | Docs referenced a nonexistent system-info path instead of the real endpoint. | Corrected `ARCHITECTURE.md` §4.1 and `VERIFICATION.md` §59 to `GET /api/v1/system`; `GET /api/v1/health` remains the liveness endpoint; docs test added. |
+
+### Files changed in this correction pass
+* **New helpers/tests:** `apps/web/src/lib/diff-review.ts`, `auth-state.ts`, `latest-request.ts`, `escape-stack.ts`, `focus.ts`, `hooks/use-escape-key.ts`, `lib/__tests__/correction-pass.test.ts`.
+* **Modified:** `App.tsx`, `pages/LoginPage.tsx`, `pages/WorkspacePage.tsx`, `components/canvas/{AgentFeed,AgentWorkspace,DiffViewerCard,MarkdownText,WorkspaceDetails}.tsx`, `components/composer/{AttachmentBar,FloatingComposer}.tsx`, `components/drawers/{ContextDrawer,SlideOverDrawer,VpsFilesDrawer}.tsx`, `components/layout/{LeftSidebar,StatusBar,TopWorkspaceBar,WorkspaceSubHeader}.tsx`, `components/modals/{CloneRepoModal,ModelProviderModal,WelcomeTourDialog}.tsx`, `components/settings/SettingsDialog.tsx`, `components/ui/{alert,button,dialog,dropdown-menu,input,textarea}.tsx`, `lib/{api,capabilities,composer-menus,workspace-tabs}.ts`, `store/{inspector-store,session-store,workspace-store}.tsx`, `lib/__tests__/{appearance-contract,g1-ui,g2-g3-ui,production-polish}.test.ts`, `DESIGN.md`, `ARCHITECTURE.md`, `VERIFICATION.md`.
+* No dependency/lockfile/backend/API/DB/Docker/Caddy/AWS changes.
+
+### Behavioural regression evidence
+* `production-polish.test.ts` + `correction-pass.test.ts` now include pure behavioural tests for discard binding/invalidation (snapshot A→B, refresh, error, workspace switch, truncated), ship/discard guards, tab reconciliation (close B refresh, close all, discover D, reopen once, remove active/last open), auth 401 vs offline/500 classification and post-login verification, shell state truth table (enabled/disabled/unknown/Ask/Plan/read-only) + `!` submission errors, latest-request health races, mention Unicode/spaces/nested/common-prefix parsing/insertion, plus source contracts for focus/escape/modals/responsive diff/primitives/docs.
+* `pnpm test`: **415 web passed** (34 files) + **443 server passed** (28 files); no backend/API/DB files changed.
+* Isolated browser tests exercised real state transitions with delayed/blocked Fetch/Network responses: 51/51 browser checks passed (0 console errors, 0 exceptions, 0 CSP violations).
+
+### Browser verification matrix (isolated production build on `127.0.0.1:4391`, synthetic fixtures)
+
+**PASS 51 · FAIL 0 · NOT RUN 0** (raw results: `results-core.json`, `results-functional.json`, `results-extra.json`)
+
+| Area | Checks | Result |
+| :--- | :--- | :--- |
+| Widths 320 / 375 / 390 / 768 / 1024 / 1280 / 1440 | Login + workspace layout, key controls in viewport, no document/internal overflow | PASS |
+| Login short/landscape/zoom | 320×480, 844×390 landscape, 720×450 (200% zoom), invalid password hover/contrast, long hostname, reduced motion, Light/Dark/System, keyboard Tab/Shift+Tab | PASS |
+| Workspace themes/RTL/motion | Dark/Light/System, RTL 1440 + 390, reduced motion, landscape 844×390, 200% zoom 720×450 | PASS |
+| R1/R2 destructive/shipping | Snapshot A→B invalidates confirmation; failed refresh cannot confirm; workspace switch closes dialog; valid snapshot revert succeeds with bound id; controls disabled during refresh; D5 recovery preserved | PASS |
+| R3/R4 tabs/refresh/removal | Closed tab survives PAT refresh; close-all survives refresh; new discovered workspace opens while closed stay closed; last open removal → No open workspace, active null, no closed repo activated | PASS |
+| R5 false-empty states | Blocked files/diff/session-detail show errors + Retry (no false “No files/changed/attachments”); Retry recovers long/deleted paths beyond depth; attachments reload error state | PASS |
+| R6 auth restoration | Offline auth/me → retryable error, no login/protected leak; post-login auth/me network failure → error then Retry → workspace | PASS |
+| R7/R8 shell sync | Build/Plan/Ask + Read-Only immediately sync StatusBar/hint/quick starts/copy; failed permission PATCH reverts; deployment-disabled vs unknown distinct and fail closed; `!` blocked with honest reasons | PASS |
+| R9/R10 counts & health | Diff loading shows `diff loading…` not `0 changed`; stale older health success cannot overwrite newer failure; reconnect recovers | PASS |
+| R11/R12/R13 focus/Escape/Ctrl+K | Settings focus return (desktop StatusBar/sidebar, mobile trigger); real tab-order trap + roving Appearance; Escape closes topmost (drawer under Settings, provider confirm, connect form, nested Remove dialog); Ctrl+K desktop expanded/collapsed, mobile closed/open, blocked by Settings/provider dialog | PASS |
+| R14 models/providers | Refresh disabled/deduped (one request/provider), partial failure message accurate, long model titles; remove shows Removing while Set default stays Set default | PASS |
+| R15/R16 preview/mentions | Copy/Insert disabled while loading/failed; copy failure shown; delayed copy does not leak to another file; Insert requires session; Unicode/spaced/nested/common-prefix mentions insert correctly | PASS |
+| R17 responsive diff | 1024 with 380px sidebar + 360px Context: fields/actions stacked, long branch wraps; docked VPS Files 340; 1440: 3 columns/row | PASS |
+| R18 throughput | Top bar omits historical `tok/s` while ready; StatusBar keeps telemetry readout | PASS |
+| R19/R20 composer/primitives | Unified 2px/2px composer ring, quiet input border, no inner pill, native textarea + listbox active descendant, primitive semantic disabled/input/button states | PASS |
+| R21 login | All login matrix checks above | PASS |
+| R22 Settings | All 8 sections render Dark/Light with no overflow; mobile search fallback/selected state accurate | PASS |
+| R23 targets | Session actions, rename save/cancel, sidebar Settings/Sign out, tab close, preview Copy/Insert, attachment remove all ≥24px; focus not clipped | PASS |
+| R24 modals | Provider modal (Add Provider open, 30 long models) reachable at 320×568 + 720×450, focus returns to trigger; Clone/Welcome/Discard/Remove Repo reachable at 320, Escape works, Clone/Provider focus restored | PASS |
+| Stale/pagination/copy | Rapid workspace switch discards late diff; 105 sessions + 106 PRs load via pagination; Markdown copy failure shows `Copy failed` | PASS |
+| Contrast (rendered, both themes) | See table below; all active text ≥4.5:1, boundaries/focus ≥3:1 (disabled text 3.83 light is WCAG-exempt disabled state) | PASS |
+
+### Screenshot locations
+`/tmp/opencode/production-ui-polish-r1/shots/` — 98 PNGs (e.g. `login-dark-320x568.png`, `login-light-390.png`, `login-error-390.png`, `login-landscape-844x390.png`, `login-zoom200-720x450.png`, `workspace-dark-320x568.png`…`workspace-dark-1440x900.png`, `workspace-light-1440.png`, `workspace-rtl-1440.png`, `workspace-rtl-390.png`, `workspace-reduced-motion-1440.png`, `discard-invalidated-snapshot-b.png`, `discard-valid-success.png`, `drawer-failures.png`, `drawer-recovered.png`, `mode-plan.png`, `mode-ask.png`, `shell-disabled.png`, `shell-unknown.png`, `diff-1024-sidebar380-context360.png`, `diff-1440-wide.png`, `settings-*-dark/light.png`, `settings-mobile-search-fallback.png`, `settings-mobile-search-selected.png`, `provider-modal-320-add-open.png`, `provider-modal-zoom200.png`, `provider-modal-many-models.png`, `clone-modal-320.png`, `welcome-tour-320.png`, `discard-modal-320.png`, `remove-repo-modal-320.png`, `preview-copy-failed.png`, `targets-attachment.png`, `composer-focus.png`, `composer-palette.png`, `pagination-overview.png`).
+
+### Actual rendered contrast measurements (canvas-resolved computed colours)
+
+| Pair | Dark | Light | Threshold |
+| :--- | ---: | ---: | :--- |
+| Body text on background | 17.78 | 19.72 | 4.5 |
+| Secondary text on card/sidebar | 7.60 / 8.00 | 5.09 / 4.87 | 4.5 |
+| Status bar text on sidebar | 8.00 | 4.87 | 4.5 |
+| Input/composer normal boundary | 5.73 | 7.41 | 3 |
+| Error input boundary (`--destructive` on card) | 6.16 | 4.77 | 3 |
+| Focus ring (`--ring` on background) | 6.34 | 7.41 | 3 |
+| Primary button text on primary | 8.43 | 8.43 | 4.5 |
+| Error text on error surface | 6.41 | 5.76 | 4.5 |
+| Login error button text (base / hover surface) | 6.41 | 5.76 (3.86 on old error-border hover was replaced; new surface hover 6.57) | 4.5 |
+| Selected option text on elevated | 14.87 | 17.71 | 4.5 |
+| Warning text on warning surface | 7.56 | 4.99 | 4.5 |
+| Success text on success surface | 8.04 | 5.59 | 4.5 |
+| Disabled text on disabled surface | 6.46 | 3.83 | 3 (WCAG-exempt disabled control; readable) |
+
+### Verification (final, sequential)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean |
+| `pnpm test` | **415 web passed** (34 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `git diff --check` | clean |
+
+### Remaining limitations
+* `GET /api/v1/system` returns the VPS hostname, SSD usage information, and the shell capability field `run_command_enabled` (a boolean with no unknown value in the real API). The unknown capability state is exercised via deterministic fixture response and fails closed in UI.
+* Login rate limiting (5 attempts/15 min) means repeated failed-password browser runs require restarting the isolated audit server; no product behavior change.
+* Natural UI-SDK dialog animations are short; contrast and focus checks waited for transition settlement (450ms) before measuring.
+* R3's newly discovered workspace policy opens newly discovered repos on refresh; if all tabs were closed and a new repo appears, the tab opens (active selection follows existing null-tab behavior until selected).
+* Disabled text at 3.83:1 in Light is below 4.5 but disabled controls are WCAG-exempt; it remains above 3:1 and uses the documented `--muted-foreground`/`--border` tokens.
+
+### Git state
+All correction-pass changes remain **unstaged and uncommitted**. Operator files `AGENTS.md`, `.cursor/`, `.kiro/`, `CLAUDE.md`, `.impeccable/`, `.env*`, credentials and operator data were not modified. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 61. Independent-review follow-up — R26–R31 and evidence corrections (17 Dec 2026)
+
+### R26–R31 corrections and root causes
+
+| # | Root cause found | Correction |
+| :--- | :--- | :--- |
+| **R26** | A non-retryable shipping recovery cleared `lastPayload`, but the recovery panel only rendered an action when `retryable` was true; ordinary review/ship/discard were blocked whenever recovery existed, leaving a permanent dead end. The failure explanation was not persisted. | `lib/ship-recovery.ts` now distinguishes terminal conflicts (`terminalConflict`, `stage`, safe `prUrl`), persists the failure explanation with terminal recovery (never a replayable payload), and merges new failures with existing confirmed recovery so branch/commit/PR link/rollback warning are never silently lost. `DiffViewerCard.tsx` keeps the recovery explanation, branch, full commit identity, safe PR link and separate **Rollback incomplete** warning; retryable recovery keeps its payload and Retry through offline failures; terminal recovery renders an explicit **Review current changes** action. That action fetches a fresh preview via `refreshDiff()`: failure preserves recovery with a meaningful error, a clean/no-snapshot result shows an honest “nothing available for a new review” state, and a verified fresh snapshot with changes supersedes recovery and restores editable review. Terminal payloads are never retained or replayed and terminal conflicts are never labelled as unknown pushes. |
+| **R27** | `findFileMention` consumed everything after the first `@` until newline and `filterFileMentions` trimmed the query, so a completed selection with a trailing space reopened the menu, intercepted Enter, and merged multiple mentions on one line. | `lib/composer-menus.ts` now scans backward from the caret for the nearest boundary-valid `@` on the current line, supports multiple mentions per line, Unicode/spaced/nested paths, keeps text before/after insertion, and suppresses completed mention ranges until a new `@` starts a new query. Filtering no longer trims and ranks common prefixes by closest/shortest path. `FloatingComposer.tsx` tracks completed mentions, closes the listbox on selection, registers Escape on the shared stack, guards IME via composition ref + `isComposing`/229, preserves `Shift+Enter`, and keeps permission/attachment submission guards. |
+| **R28** | Subheader/composer controls used viewport `sm:` breakpoints; with max sidebar + docked drawer the provider text clipped against the drawer, permission label wrapped into tall rows, and the absolute Jump-to-latest pill could overlay review fields/actions. | `WorkspacePage` main is `@container/canvas`; `WorkspaceSubHeader` uses `@2xl/canvas` for provider details, `@xl/canvas` for ring percentage/slash, bounded breadcrumb truncation and `h-11` (44px); `FloatingComposer` is `@container/composer` with provider details collapsing to a labelled icon trigger below `@2xl/composer` and two intentional compact rows below `@lg/composer`; `PermissionSelector` is non-wrapping/shrink-safe. `AgentWorkspace` renders **Jump to latest** in normal flow between the scroll area and composer, preserving sticky follow without overlap. Sidebar bounds, 340px/360px drawers and 960px/1200px timeline widths are unchanged. |
+| **R29** | Reconciliation opened a newly discovered repo but left `activeId` null when all tabs were intentionally closed; the canvas then showed “All repository tabs are closed” and offered an unrelated repo, and StatusBar duplicated “no workspace”. | `reconcileOpenTabs` activates the first newly discovered repo (deterministic list order) when all tabs were closed, while keeping an existing active selection stable and keeping closed known repos closed on ordinary refresh. `WorkspaceDetails` never shows the all-closed state while open tabs exist (explicit open-tab chooser fallback). `StatusBar` shows `No open workspace` once and `—` for the changed shortcut. |
+| **R30** | The window-capture Escape stack consumed Escape before visually topmost palettes, UI-SDK menus/dialogs and nested layers, and the mobile sidebar closed before Settings opened. | `lib/escape-stack.ts` now prioritises layers (drawer 10, mobile sidebar 15, composer palette 20, Settings 30), runs only the highest-priority handler, and yields while a visible native/UI-SDK dialog or menu is open (`data-ui-sdk-dialog`/`data-ui-sdk-menu` on `DialogContent`/`MenuContent`). Settings closes inline confirmations first and restores focus to the provider Remove trigger. The mobile sidebar stays open beneath Settings so Escape closes Settings, then the sidebar. Native/UI-SDK dialog focus/Escape behavior and dropdown keyboard navigation are preserved. |
+| **R31** | `setSystem(infoResult...)` executed outside the request-current guard, so a stale system response could overwrite newer capability data. | Added `systemRequestRef` (`LatestRequest`) and `applyLatestSettled` in `lib/latest-request.ts`; `refresh()` applies system info only for its current token. Added token-protected `refreshSystem()` for reconnect; offline invalidates system and sets it null so capability fails closed as `Shell unavailable`; stale success/failure can never overwrite newer disabled/unknown/success states. |
+
+### Files changed in this follow-up
+* **New:** `apps/web/src/lib/__tests__/review-r2.test.ts`.
+* **Modified:** `apps/web/src/lib/{workspace-tabs,latest-request,ship-recovery,composer-menus,escape-stack}.ts`, `apps/web/src/hooks/use-escape-key.ts`, `apps/web/src/store/{workspace-store,inspector-store}.tsx`, `apps/web/src/components/canvas/{DiffViewerCard,AgentWorkspace,WorkspaceDetails,ContextRing}.tsx`, `apps/web/src/components/composer/{FloatingComposer,PermissionSelector}.tsx`, `apps/web/src/components/layout/{WorkspaceSubHeader,LeftSidebar,StatusBar}.tsx`, `apps/web/src/pages/WorkspacePage.tsx`, `apps/web/src/components/drawers/SlideOverDrawer.tsx`, `apps/web/src/components/settings/SettingsDialog.tsx`, `apps/web/src/components/ui/{dialog,dropdown-menu}.tsx`, existing test contract files updated to the new behavior (`appearance-contract`, `correction-pass`, `composer-menus`, `auto-scroll`), `DESIGN.md`, `ARCHITECTURE.md`, `VERIFICATION.md`.
+* No dependency/lockfile/backend/API/DB/Docker/Caddy/AWS changes; operator files untouched.
+
+### Behavioural regression evidence
+* `apps/web/src/lib/__tests__/review-r2.test.ts` (26 tests): terminal/retryable/rollback recovery classification, persistence without terminal payload, recovery merge identity/PR-link preservation, fresh-review/no-replay wiring; mention lifecycle (multiple mentions, Unicode/spaced/nested, completion suppression, new `@`, middle insertion, filter ordering, Escape/IME/submission guards); container-query layout contracts; reconciliation cases (ordinary refresh, D active, D/E deterministic, stable active B, remove last open, no false all-closed, no duplicate status wording); Escape priority and UI-SDK yield; deterministic delayed system response ordering in both orders for stale success/failure/unknown/invalidate plus store wiring.
+* Existing behavioural tests preserved and updated for new layout/Escape/mention/reconciliation behavior; no regression checks weakened.
+* `pnpm test`: **441 web passed** (35 files) + **443 server passed** (28 files); `pnpm --filter @mothership/server test:e2e`: **77 passed** (1 file).
+
+### Isolated browser verification matrix (production build on `127.0.0.1:4392`, synthetic fixtures)
+
+**PASS 8 · FAIL 0 · NOT RUN 0** — raw results: `/tmp/opencode/production-ui-polish-r2/results-r2.json`; 0 console errors, 0 exceptions. Existing r1 evidence remains preserved at `/tmp/opencode/production-ui-polish-r1/` (51 PASS / 0 FAIL / 0 NOT RUN).
+
+| Scenario | Complete assertions | Result |
+| :--- | :--- | :--- |
+| **R26-terminal-recovery-mounted-flow** | Mounted UI with synthetic `/pr`/`/diff` fixtures: pushed commit → PR 502 retryable (one POST only, payload persisted); offline retry keeps recovery/branch/commit/Retry (second POST only); retry → non-retryable 409 remote moved shows full commit/branch, explanation, no Retry, **Review current changes**, terminal storage has no payload, no automatic retry (3 POSTs); reload preserves terminal explanation/identity with no replay; fresh review failure keeps recovery and disabled editing; fresh review with different snapshot clears recovery, restores editable branch/discard/ship, and issues no commit/push/revert/extra PR request. | PASS |
+| **R26-incomplete-rollback-warning** | Synthetic `/pr` 502 with `retryable:false`, `rollback:incomplete`: separate **Rollback incomplete** warning, branch/commit, **Review current changes**, no Retry, persisted warning/no payload, one POST only. | PASS |
+| **R27-mention-lifecycle-submission** | Actual input-to-submission sequence: `@src/app` → Enter selects `src/app.ts`, listbox closes, Enter submits exactly one POST; spaced filename + explanatory text + second mention on same line survives and submits once; Unicode via mouse and common-prefix via Tab; `Shift+Enter` newline; IME composition never submits/accepts; Escape dismisses suggestion then Enter submits once; middle-of-prompt edit preserves before/after text and submitted prompt body contains both. | PASS |
+| **R28-narrow-desktop-canvas** | 13 combos: 1024×900 with sidebar 180/240/380 × no drawer / Files 340 / Context 360, plus 320×568, 390×844, 1280×900, 1440×900. Measured internal control rects/clipping: workspace/session breadcrumbs remain visible (56px/52px even at 284px central width), session/Context/Files/provider actions inside main, provider details hidden below 672px central and shown above, labelled icon trigger present, permission selector 32px high and inside composer, all composer controls inside bounds, narrow composer two intentional rows (146px; one row 110px wide), Send/Stop visible, drawer widths exact 340/360, sidebar widths exact, timeline Wide 1200px preserved; Jump to latest static/in-flow, non-overlapping scroll/diff/composer, click returns to bottom and re-engages follow. | PASS |
+| **R29-newly-discovered-repository-state** | Close all → ordinary refresh stays closed, canvas/selected tab/sidebar/status bar agree, status has exactly one no-workspace phrase; discover D/E while closed → both tabs open, active `new-d` deterministically, canvas shows new-d repo, sidebar/status bar agree, no false all-closed; active B + discover F → B remains active/canvas/session/status; close all + ordinary refresh no reopen; remove last open repo while known closed repos exist → no open workspace, active null, sidebar intact, status one phrase. | PASS |
+| **R30-escape-ownership-combinations** | All 10 combinations verified with first/second/third Escape ordering, lower layers open, focus restored, no accidental mutation: Context+slash palette, Context+file palette, Files+mode menu, Context+permission menu, drawer+Provider dialog, drawer+Clone dialog, drawer+Discard dialog, drawer+Settings+nested Remove Repo, Settings+inline provider confirm (focus returns to provider Remove trigger), mobile sidebar+Settings (Settings closes first with sidebar still open, second closes sidebar and focuses mobile trigger). | PASS |
+| **R31-system-information-ordering** | Synthetic held `/system` responses on rapid `online` reconnect: newer disabled beats older enabled (status/hint remain disabled), newer success beats older failure, newer failure becomes unknown/fail-closed and older success cannot overwrite; shell hint/status assertions after each ordering. | PASS |
+| **evidence-contrast-resting-focused** | Separate resting and focused composer measurements in Dark/Light with parsed RGB, resolved ratios, focused outline width/style/offset (`2px solid`, `2px` offset). | PASS |
+
+### Screenshots and raw evidence locations
+* `/tmp/opencode/production-ui-polish-r2/shots/` — 22 PNGs: `r26-retryable-recovery.png`, `r26-offline-retry-preserved.png`, `r26-terminal-recovery.png`, `r26-fresh-review-failed.png`, `r26-fresh-review-restored.png`, `r26-incomplete-rollback.png`, `r27-mention-submitted.png`, `r28-1024-sidebar180-after.png`, `r28-1024-sidebar380-files340-after.png`, `r28-1024-sidebar380-context360-after.png`, `r28-1280-after.png`, `r28-1440-after.png`, `r28-320-after.png`, `r28-390-after.png`, `r29-all-closed-refresh.png`, `r29-discover-d-e.png`, `r29-active-stable-discover-f.png`, `r29-remove-last.png`, `r30-mobile-settings-escape.png`, `r31-stale-enabled-ignored.png`, `r31-stale-success-ignored-unknown.png`, `r2-contrast-focused-light.png`.
+* Before screenshots: `/tmp/opencode/production-ui-polish-r2/before/diff-1024-sidebar380-context360-before.png` (from preserved r1 `diff-1024-sidebar380-context360.png`) and `drawer-files-1024-sidebar380-before.png`.
+* Raw evidence/scripts: `/tmp/opencode/production-ui-polish-r2/results-r2.json`, `matrix-r2.mjs`, `cdp-lib.mjs`, `setup-fixtures.sh`.
+
+### Resting and focused contrast measurements (canvas-resolved computed colours)
+
+The previous r1 5.73 dark / 7.41 light composer readings were the **focused** boundary (`--ring`); the resting boundary (`--input-border`) is measured separately here.
+
+| State / pair | Dark | Light | Threshold |
+| :--- | ---: | ---: | ---: |
+| Resting composer border `--input-border` on card | **3.86** (`rgb(103,120,124)` on `rgb(21,24,29)`) | **4.85** (`rgb(107,115,117)` on white) | 3:1 boundary |
+| Resting composer border on canvas | **4.27** | **4.85** | 3:1 |
+| Focused composer border `--ring` on card | **5.73** (`rgb(139,147,157)`) | **7.41** (`rgb(73,88,92)`) | 3:1 |
+| Focused composer border / focus ring on canvas | **6.34** | **7.41** | 3:1 |
+| Focus indicator | `2px solid`, offset `2px`, `--ring` | `2px solid`, offset `2px`, `--ring` | Mandatory preserved |
+
+All active text remains ≥4.5:1 and interactive boundaries/focus rings ≥3:1 in both themes (disabled Light text 3.83:1 remains WCAG-exempt disabled state).
+
+### Verification (final, sequential)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **441 web passed** (35 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+### Remaining limitations
+* `GET /api/v1/system` returns hostname, SSD usage information, and the shell capability field `run_command_enabled` (a boolean; the real API has no unknown value). Unknown capability is exercised via deterministic synthetic fixtures and fails closed.
+* Terminal recovery’s **Review current changes** requires a successful preview with changes and a snapshot; a clean tree shows the honest no-current-changes state and preserves recovery identity.
+* Multiple newly discovered repositories while all tabs are closed activate the first in the server’s list order (`updated_at DESC`), deterministically.
+* Login rate limiting (5 attempts/15 min) requires restarting the isolated audit server for repeated failed-password runs; no product behavior change.
+* Disabled text at 3.83:1 in Light is below 4.5 but disabled controls are WCAG-exempt; it remains above 3:1.
+
+### Git state
+All follow-up changes remain **unstaged and uncommitted**. Operator files `AGENTS.md`, `.cursor/`, `.kiro/`, `CLAUDE.md`, `.impeccable/`, `.env*`, credentials and operator data were not modified. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 62. Independent-review follow-up — R32–R37 (17 Dec 2026)
+
+### R32–R37 corrections and root causes
+
+| # | Root cause found | Correction |
+| :--- | :--- | :--- |
+| **R32** | `ShipRecovery` required `branchName + commitSha`, but the real server emits `rollback: "incomplete"` with `retryable: true` and no `commit_sha` (push/commit failures), and validation conflicts can add `rollback: "incomplete"` without any shipment identity. Those failures became `recovery: null`, losing the warning, leaving stale preview actions enabled, and offering no fresh-review path. | `lib/ship-recovery.ts` treats incomplete rollback as a distinct checkout-safety state with optional real branch/commit identity, never fabricates identity, normalizes it non-retryable and strips any replayable payload even when the server sends `retryable: true`, and merges with existing recovery to preserve available branch/commit/PR link. `DiffViewerCard.tsx` renders the warning/explanation without requiring a SHA, shows identity only when supplied, keeps **Rollback incomplete — inspect the checkout** separate, blocks stale shipping/discard, persists across reload/refresh failure scoped to workspace, and provides **Review current changes**. Valid complete-rollback behavior (no recovery, changes remain) and legitimate retryable pushed-branch recovery are preserved. |
+| **R33** | `reviewCurrentChanges()` grouped missing `snapshot_id` and zero files into one empty state, so truncated previews (server omits snapshot when truncated) were reported as clean. | Added `classifyFreshReview()` in `lib/diff-review.ts` with five outcomes (`error`, `clean`, `truncated`, `incomplete`, `complete`) including workspace identity validation. `DiffViewerCard.tsx` renders distinct instructions: clean zero-file preview, truncated preview (“too large… reduce the change set”, never called clean), changed-but-incomplete without a snapshot, failed/unavailable, and complete non-truncated current preview with a usable snapshot. Recovery and mutation controls remain blocked until `isCurrentReview` verifies the complete result for the exact workspace and current request sequence. |
+| **R34** | `handleKeyDown` handled `Enter || Tab` in an open palette before checking `shiftKey`, so Shift+Enter accepted a suggestion/command instead of inserting a newline. | `FloatingComposer.tsx` now returns for `Enter + shiftKey` before palette handling, letting native multiline insertion occur while leaving plain Enter selection, Tab, arrows, Escape and IME guards unchanged. |
+| **R35** | Selecting `/next` wrote `/next` back into the composer while leaving it matching the `/ne…` palette again, so the palette repeatedly intercepted Enter. | Added `slashCompleted` lifecycle: Enter/Tab/pointer selection completes `/next`, closes the palette without submitting, keeps `/next` as the draft, and the next unmodified Enter submits exactly `/next` through the existing guarded submission path. Editing or clearing clears suppression and re-enables suggestions. Other slash actions (`/compact`, `/diff`, `/clear`, mode changes) and the Files drawer Execute path retain their semantics. |
+| **R36** | `completedMentions` accumulated absolute ranges without reconciliation, so edits before a mention left stale offsets and deleted ranges could suppress genuinely new mentions at the same offset. | Added `reconcileCompletedMentions()` in `lib/composer-menus.ts`: unchanged ranges are rebased across before-edits, ranges intersected by edits/deletions are invalidated, metadata clears on clear/replace/submit, and workspace changes clear it. `FloatingComposer.tsx` reconciles on draft changes and skips self-insertion; mention/session metadata remains scoped to the mounted composer. |
+| **R37** | The previous R30 test used bare DOM `.click()` and did not assert exact trigger focus; recorded focus was the drawer close button for menus and empty for Discard. | Re-verified with real CDP pointer down/up and keyboard Enter activation in an isolated production build. Production behavior already passes every case: mode menu → exact Mode trigger, permission menu → exact permission trigger, Discard dialog → exact `Discard changes` trigger, Provider/Clone/Settings → exact triggers, and second Escape → exact drawer triggers. No production focus listener was added; only the evidence was corrected/strengthened. |
+
+### Files changed in this follow-up
+* **New:** `apps/web/src/lib/__tests__/review-r3.test.ts`.
+* **Modified:** `apps/web/src/lib/{ship-recovery,diff-review,composer-menus}.ts`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/lib/__tests__/{correction-pass,review-r2}.test.ts`, `DESIGN.md`, `ARCHITECTURE.md`, `VERIFICATION.md`.
+* No backend/API/DB/dependency/lockfile/Docker/Caddy/AWS changes; operator files untouched.
+
+### Actual server rollback response shapes tested
+Synthetic intercepted responses matched the real `safeDetails`/`shipFailure` shapes in `apps/server/src/services/diff.service.ts` (not modified):
+1. `502` push: `{stage:"push", branch_name:"feat/rollback-push", snapshot_id, retryable:true, rollback:"incomplete", steps:[...]}` — no `commit_sha`.
+2. `502` commit: `{stage:"commit", branch_name:"feat/rollback-commit", snapshot_id, retryable:true, rollback:"incomplete"}` — no `commit_sha`.
+3. `502` commit with SHA: same with real `commit_sha`.
+4. `409` validation conflict: `{stage:"validate", rollback:"incomplete", steps:[...]}` — no branch/commit/retryable.
+5. Existing `409` terminal conflict with full branch/commit identity.
+6. Existing legitimate `502` pushed-branch `pull_request` recovery with branch/commit and `retryable:true`.
+7. Complete rollback (`rollback` absent) preserved: recovery null, changes remain in workspace.
+
+### Behavioural regression evidence
+* `apps/web/src/lib/__tests__/review-r3.test.ts` (21 tests): actual rollback shapes with/without SHA/identity, no retry/payload, persistence/scoping, identity merge, complete rollback; five fresh-review outcomes + workspace mismatch + truncated/incomplete guard; Shift+Enter ordering; `/next` completion lifecycle; completed mention reconciliation (prefix edits, two-mention edit, deletion/reuse, clear/submit, middle edit, cycles, Unicode/spaces, workspace scope, insertion inside/at end).
+* `pnpm test`: **462 web passed** (36 files) + **443 server passed** (28 files); `pnpm --filter @mothership/server test:e2e`: **77 passed** (1 file).
+
+### Isolated browser matrix (production build on `127.0.0.1:4393`, synthetic fixtures)
+**PASS 6 · FAIL 0 · NOT RUN 0** — raw results: `/tmp/opencode/production-ui-polish-r3/results-r3.json`; 0 console errors, 0 exceptions, 0 CSP violations.
+
+| Scenario | Complete assertions | Result |
+| :--- | :--- | :--- |
+| **R32-actual-rollback-shapes-mounted** | Push 502 no SHA / commit 502 no SHA / commit 502 with SHA / 409 validation no identity: rollback warning, no fabricated identity, no retry/payload even with `retryable:true`, blocked stale controls, reload persistence, failed preview preserved, clean preview preserved, complete fresh preview restored controls; existing terminal conflict and legitimate retryable pushed recovery; no unintended POST/revert (PR count 1 per case, revert 0). | PASS |
+| **R33-fresh-review-five-outcomes** | Failed, clean, truncated, incomplete, wrong-workspace and complete outcomes with distinct messages, blocked stale controls, recovery preserved for first five, complete fresh review cleared recovery and restored controls; delayed stale response across workspace switch did not clear recovery; no mutations (PR 1, revert 0). | PASS |
+| **R34-shift-enter-palettes** | Real keyboard Shift+Enter with active `@file` and slash palettes at 1440 dark, 390 light, 320 dark, 1024 sidebar 380 + docked Context drawer light: newline inserted, palette closed, no selection/command/submission, drawer unchanged, normal multiline continuation submitted exact text once; plain Enter/Tab/arrows/Escape/IME preserved. | PASS |
+| **R35-slash-completion-lifecycle** | `/ne` → Enter, Tab and real pointer selection each complete `/next` with palette closed, no submit, caret 5; next Enter submits exactly one request whose latest user UIMessage text is `/next`; editing/clearing reopens suggestions; `/compact` (1 compact, 0 chat), `/diff` drawer, `/plan`/`/ask`/`/build` mode changes, `/clear` (1 session create, 0 chat), mobile 390 light `/next` flow. | PASS |
+| **R36-mention-metadata-mounted** | Keyboard flow: select mention then insert prefix/continue typing; two mentions delete first keeps second suppressed/re-based; delete mention and retype at same offset opens palette; clear/reuse; submit then new message same mention; middle-of-prompt edit with trailing text preserves before/after and submits; 3 select/delete cycles no stale suppression; workspace switch isolation. | PASS |
+| **R37-escape-focus-real-input** | Real pointer down/up and keyboard Enter: Files drawer + Mode menu, Context drawer + Permission menu, Files drawer + Discard dialog, Provider dialog, Clone dialog, Settings, plus Light-theme Mode regression; first Escape closes upper layer only and focuses exact trigger, second closes drawer and focuses exact drawer trigger. | PASS |
+
+### Exact R37 focus-restoration outcomes
+Recorded `document.activeElement === original trigger` (visible, enabled) in all cases:
+- Mode menu → **Mode: Build** trigger; second Escape → **Toggle VPS files drawer**.
+- Permission menu → **VPS permission mode: Workspace Jail** trigger; second Escape → **Context usage 4.0%** trigger.
+- Discard dialog → **Discard changes** trigger; second Escape → **Toggle VPS files drawer**.
+- Provider dialog → **Choose provider, model and reasoning effort** trigger; second Escape → **Toggle VPS files drawer**.
+- Clone dialog → **Clone Repo** trigger; second Escape → **Toggle VPS files drawer**.
+- Settings → **Settings** trigger; second Escape → **Toggle VPS files drawer**.
+- Light theme Mode menu → **Mode: Build** trigger; second Escape → **Toggle VPS files drawer**.
+
+### Screenshots and raw evidence locations
+`/tmp/opencode/production-ui-polish-r3/shots/` — 14 PNGs: `r32-push-incomplete.png`, `r32-validation-incomplete.png`, `r32-validation-incomplete-light.png`, `r32-fresh-review-restored.png`, `r33-truncated-outcome.png`, `r33-complete-restored.png`, `r33-complete-restored-light.png`, `r34-shift-enter-desktop-dark.png`, `r34-shift-enter-mobile-light.png`, `r35-slash-next-mobile-light.png`, `r36-mention-metadata.png`, `r37-mode-menu-focus.png`, `r37-permission-menu-focus.png`, `r37-discard-focus.png`.
+Raw evidence/scripts: `/tmp/opencode/production-ui-polish-r3/results-r3.json`, `matrix-r3.mjs`, `cdp-lib.mjs`, `setup-fixtures.sh`. Earlier r1/r2 evidence directories remain preserved.
+
+### Verification (final, sequential)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` (exit 1; cache left untouched) |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **462 web passed** (36 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+### Remaining limitations / unverified assumptions
+* Server rollback shapes were reproduced with intercepted responses matching `diff.service.ts`; no real GitHub mutation was executed.
+* `GET /api/v1/system` returns hostname, SSD usage, and boolean `run_command_enabled` (no unknown value from the real endpoint); unknown capability remains fixture-tested and fail-closed.
+* Incomplete rollback cannot be auto-repaired by the UI; it requires operator inspection and a fresh verified review.
+* R37 production behavior passed unchanged; prior recorded focus discrepancy was a test-activation artifact from bare DOM `.click()`, corrected with real pointer/keyboard evidence.
+
+### Git state
+All changes remain **unstaged and uncommitted**. Operator files `AGENTS.md`, `.cursor/`, `.kiro/`, `CLAUDE.md`, `.impeccable/`, `.env*`, credentials and operator data were not modified. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 63. Independent-review follow-up — R38–R40 (17 Dec 2026)
+
+### R38–R40 corrections and root causes
+
+| # | Root cause found | Correction |
+| :--- | :--- | :--- |
+| **R38** | `inspector-store.refreshDiff()` checked request sequence and active workspace but published the returned `DiffPreview` without validating `result.workspace_id === scopedWorkspaceId`; a mismatched response could enter the shared store and leak another workspace's branch, paths, diff, hashes, snapshot or counts to every consumer. | Added `isDiffForWorkspace()` in `lib/diff-review.ts` and validated workspace identity in `refreshDiff()` before `setDiff(result)`/`setDiffLoaded(true)`. A current mismatched response clears preview state, sets `diffError = "The diff response did not match the active workspace."`, returns `{ diff: null, error }`, and renders retryable unavailable/error states. Existing latest-request/active-workspace guards run first so genuinely stale responses from earlier workspaces are ignored without touching the new workspace. `refreshDiff()` now returns `{ diff, error }` so recovery fresh-review errors can report the real reason. Consumers remain gated on workspace/loaded/error state; VpsFilesDrawer diff error is visual-only so the card owns the single live alert. |
+| **R39** | `selectFile()` appended `inserted.completed` and set `previousValueRef` to the inserted value, so the reconciliation effect skipped the insertion edit; existing later completed mentions could retain stale offsets. | Added production helper `selectFileMention()` in `lib/composer-menus.ts`, used by `FloatingComposer.selectFile()`: reconciles existing completed ranges from old → inserted value before appending the new range, removes overlaps/duplicates, sorts by position, and preserves caret/focus/guarded submission flow. `reconcileCompletedMentions()` now rebases valid range text occurrences even when prefix/suffix edits share boundary characters (e.g. inserting `@` before an existing mention), preserving valid earlier/later mentions while invalidating edited/deleted ones. |
+| **R40** | Recovery failures produced overlapping live announcements and repeated instructions: preview-refresh alert + generic inline alert + recovery-specific alert; rollback warning repeated the recovery explanation; truncation repeated the reduce-change-set instruction; offline retry repeated inline and toast text; drawer diff error also announced the same failure. | Consolidated announcement ownership: ship/offline failures use the existing toast as the single live owner (recovery toast is concise; persistent recovery/rollback text is non-live and displayed once), fresh-review failure/outcome uses one inline `role="alert"`/`role="status"` with `freshReviewDetail` and suppresses the preview banner/generic error, truncated recovery suppresses the generic truncated banner, rollback incomplete renders one warning body (no duplicate recoveryMessage or `role=status`), generic ship error text is visual-only, and VpsFilesDrawer diffError is visual-only. All actions/outcomes/safety guards remain intact. |
+
+### Files changed in this follow-up
+* **New:** `apps/web/src/lib/__tests__/review-r4.test.ts`.
+* **Modified:** `apps/web/src/lib/diff-review.ts`, `apps/web/src/store/inspector-store.tsx`, `apps/web/src/lib/composer-menus.ts`, `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `apps/web/src/components/drawers/VpsFilesDrawer.tsx`, `apps/web/src/lib/__tests__/g2-g3-ui.test.ts`, `DESIGN.md`, `ARCHITECTURE.md`, `VERIFICATION.md`.
+* No backend/API/DB/dependency/lockfile/environment/Docker/Caddy/AWS changes; operator files untouched.
+
+### Behavioural regression evidence
+* `review-r4.test.ts` (13 tests): R38 workspace-identity validation, mismatch/null rejection, non-current/non-shippable/non-discardable guards, store boundary ordering and consumer gating; R39 `selectFileMention()` production scenarios A–G (prefix insert, spaced/Unicode insertion, third between two, longer/shorter/Unicode replacement, suppression at all caret positions, edited/new mention suggestions, duplicate avoidance, exact preserved prompt); R40 single-owner/duplicate-surface/action/toast contracts.
+* `pnpm test`: **475 web passed** (37 files) + **443 server passed** (28 files); `pnpm --filter @mothership/server test:e2e`: **77 passed** (1 file).
+
+### Isolated browser matrix (production build on `127.0.0.1:4394`, synthetic fixtures)
+**PASS 3 · FAIL 0 · NOT RUN 0** — raw results: `/tmp/opencode/production-ui-polish-r4/results-r4.json`; 0 console errors, 0 exceptions, 0 CSP violations.
+
+| Scenario | Complete assertions | Result |
+| :--- | :--- | :--- |
+| **R38-wrong-workspace-sentinel** | 1024 sidebar 380 + docked Files drawer: synthetic workspace B sentinel (branch `SENTINEL_BRANCH_9f3c`, path `SENTINEL_PATH_9f3c.ts`, diff `SENTINEL_DIFF_TEXT_9f3c`, snapshot `SENTINEL_SNAPSHOT_9f3c`, hash, counts `98765/54321/12345`) never appeared anywhere in DOM; card/drawer showed mismatch error + Retry, status `diff unavailable`, no recovery/stale controls; Retry with legitimate ws-alpha response recovered card, drawer and status consistently; repeated during terminal recovery preserved identity/Review action/blocked controls; delayed ws-alpha sentinel after A→B switch did not overwrite beta legit state; mobile 390 Light mismatch + Retry verified; zero unintended POST/revert/PR beyond expected terminal PR (1) and revert 0. | PASS |
+| **R39-mention-insertion-reconciliation** | Real keyboard flow at 1440 Dark, 390 Light and 1024 sidebar 380 + docked Files drawer: A select @src/app.ts, move before, select @docs/My Design Notes.md → `@docs/My Design Notes.md @src/app.ts `; B insert @src/日本語ファイル.ts between two mentions → `@src/app.ts @src/日本語ファイル.ts and @docs/My Design Notes.md `; C replace first with longer Unicode path retaining later mention; D shorter path + Unicode second mention; E caret moved through every completed mention remained suppressed; F edited mention reopened suggestions and new mention showed options; G submitted exact `@src/app.ts compare with @docs/My Design Notes.md please review` with one POST and matching latest user UIMessage text; mobile submitted exact `@docs/My Design Notes.md check both @src/app.ts` once. | PASS |
+| **R40-recovery-announcements** | Full seven-failure sequence in 3 configs (1440 Dark, 1024 sidebar 380 + docked Files drawer Light, 390 Dark): incomplete rollback, failed fresh review, truncated, incomplete-without-snapshot, wrong-workspace, retryable offline, valid fresh restore. Each had exactly one live owner: rollback/offline → hidden toast announcer only with zero live card alerts; failed fresh → one recovery alert; truncated/incomplete → one recovery status; wrong-workspace → one recovery alert; restore → zero announcements. Duplicate instruction phrases counted once; recovery actions/blocked controls preserved; keyboard focusable action; no accidental mutations; screenshots in all configs. | PASS |
+
+### Wrong-workspace sentinel verification
+- Sentinel tokens (`SENTINEL_BRANCH_9f3c`, `SENTINEL_PATH_9f3c.ts`, `SENTINEL_DIFF_TEXT_9f3c`, `SENTINEL_SNAPSHOT_9f3c`, `SENTINEL_HASH_9f3c`, `98765`, `54321`, `12345`) checked against full `document.documentElement.innerHTML` after mismatch, terminal recovery mismatch, stale A→B switch and mobile mismatch: **zero leaks**.
+- Recovered consumers after legitimate Retry: card showed `src/legit-r4.ts` / `legit-branch-r4`, drawer showed changed list, status bar `1 changed`.
+
+### Multi-mention insertion and submitted prompt evidence
+- A: `@docs/My Design Notes.md @src/app.ts ` (caret 25, palette closed).
+- B: `@src/app.ts @src/日本語ファイル.ts and @docs/My Design Notes.md `.
+- C: `@src/日本語ファイル.ts and @docs/My Design Notes.md `.
+- D: `@src/app.ts and @src/日本語ファイル.ts `.
+- G submitted latest user UIMessage: `@src/app.ts compare with @docs/My Design Notes.md please review` — **1** POST, exact match, no duplicate request.
+- Mobile Light submitted: `@docs/My Design Notes.md check both @src/app.ts` — **1** POST.
+
+### Announcement ownership and screenshots
+- Incomplete rollback: toast hidden announcer `Rollback incomplete. Open Changed files for recovery details.`; zero live card elements; single “Inspect the checkout” instruction in recovery panel.
+- Failed fresh review: one recovery `role="alert"` (`Synthetic unavailable preview Recovery details are preserved.`); no toast announcer/preview duplicate.
+- Truncated / incomplete: one recovery `role="status"`; single `Reduce the change set` / `no usable review snapshot` instruction.
+- Wrong-workspace: one recovery `role="alert"` (`The diff response did not match the active workspace. Recovery details are preserved.`).
+- Retryable offline: toast hidden announcer only (`Could not reach the VPS...`); zero live card elements; Retry pull request remains.
+- Valid fresh restore: zero live announcements; recovery cleared, editable controls restored.
+- `/tmp/opencode/production-ui-polish-r4/shots/` — **29 PNGs**: `r38-mismatch-sentinel-1024-drawer.png`, `r38-legit-recovered.png`, `r38-terminal-recovery-mismatch.png`, `r38-stale-alpha-ignored-beta.png`, `r38-mobile-mismatch-light.png`, `r39-mention-insertion-{desktop-dark,mobile-light,1024-drawer}.png`, and 21 `r40-{incomplete-rollback,failed-fresh-review,truncated-review,incomplete-review,wrong-workspace-review,retryable-offline,valid-fresh-restore}-{desktop-dark,1024-sidebar380-files-light,mobile-390-dark}.png`.
+- Raw evidence/scripts: `/tmp/opencode/production-ui-polish-r4/results-r4.json`, `matrix-r4.mjs`, `cdp-lib.mjs`, `setup-fixtures.sh`. Earlier r1/r2/r3 evidence preserved.
+
+### Verification (final, sequential)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` (exit 1; cache left untouched) |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **475 web passed** (37 files) + **443 server passed** (28 files) on rerun |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+**Intermittent server failure observed and captured:** The first full `pnpm test` run at 14:09:36 passed all **475 web** tests but failed `apps/server/src/services/__tests__/ship-persistence.test.ts` before running its 7 tests (436 passed, 7 skipped) with `SqliteError: database is locked` at `src/db/migrations.ts:247` (`db.exec(migration.sql)`), called from `ship-persistence.test.ts:106` (`runMigrations`). Complete output is saved in `/tmp/opencode/production-ui-polish-r4/final-test.log`. No backend test, migration or schema was modified. An immediate isolated rerun `pnpm --filter @mothership/server test` passed **443/443** (28 files; log `/tmp/opencode/production-ui-polish-r4/server-rerun.log`), and the final sequential gate rerun below passed.
+
+### Remaining limitations / unverified assumptions
+* Wrong-workspace responses were exercised via intercepted synthetic fixtures; no backend change was made.
+* Announcement ownership uses the existing UI-SDK toast announcer (`[data-ui-sdk-announcer]`) and inline `role="alert"`/`role="status"`; transient toast text remains visible while announced, but persistent recovery surfaces no longer duplicate the same instruction or live role.
+* The intermittent `ship-persistence.test.ts` failure did not recur during this pass; backend tests/migrations were not modified.
+* `GET /api/v1/system` returns hostname, SSD usage, and boolean `run_command_enabled`; unknown capability remains fixture-tested and fail-closed.
+
+### Git state
+All changes remain **unstaged and uncommitted**. Operator files `AGENTS.md`, `.cursor/`, `.kiro/`, `CLAUDE.md`, `.impeccable/`, `.env*`, credentials and operator data were not modified. `PLAN.md` **R3 remains unchecked**.
+
+---
+
+## 64. Independent-review follow-up — R41–R42 (17 Dec 2026)
+
+### R41–R42 corrections and root causes
+
+| # | Root cause found | Correction |
+| :--- | :--- | :--- |
+| **R41** | Completed mention ranges were reconciled by occurrence/nearest-offset matching without the actual edit boundaries. Independently completed identical mentions (for example `@src/app.ts ` twice, spaced names or Unicode names) shared the same text, so selecting a second identical mention could reassign or drop the first range, and typing/inserting/deleting around repeated mentions could lose survivors or leave the edited occurrence suppressed. | `selectFileMention()` now passes an explicit `TextEditRange` (`{ start: token.start, end: token.end }`) to `reconcileCompletedMentions()`, which maps ranges strictly before/after the edit and invalidates intersected ranges instead of guessing by text distance. Added `inferTextEdit()` using `InputEvent.inputType`/`data` and the resulting caret (with prefix/suffix fallback), wired through `pendingEditRef` in `FloatingComposer`'s textarea `onChange`, so ordinary typing/insert/delete reconciles against the real edit range. Independently completed identical mentions remain separate range-valid entries (sorted, overlap-deduplicated, suppressed until a genuinely new `@` query or edit). |
+| **R42** | `DiffViewerCard` kept transient fresh-review outcomes (`clean`, `truncated`, `incomplete`, `error`) in local state that was not tied to the shared `refreshDiff()` request. An independent preview refresh from the Files drawer updated the shared diff while leaving the stale recovery message visible until another action. | `inspector-store.refreshDiff()` now exposes a monotonic `diffRequestId`, accepts optional `onRequestStart(requestId)`, and returns `{ diff, error, requestId, current }`. `DiffViewerCard` binds each explicit fresh review to `freshReviewRequestId`, clears only transient outcome/detail state when a newer shared `diffRequestId` arrives (leaving recovery identity, warnings and blocked controls untouched), derives `shownFreshReviewState` for every recovery surface, and ignores `current: false` stale/workspace-switched results. R38 workspace-identity rejection and R40 single live announcement ownership are preserved; only a complete valid explicit fresh review restores ordinary controls. |
+
+### Files changed in this follow-up
+* **New:** `apps/web/src/lib/__tests__/review-r5.test.ts` (14 tests).
+* **Modified:** `apps/web/src/lib/composer-menus.ts`, `apps/web/src/components/composer/FloatingComposer.tsx`, `apps/web/src/store/inspector-store.tsx`, `apps/web/src/components/canvas/DiffViewerCard.tsx`, `apps/web/src/lib/__tests__/review-r2.test.ts`, `apps/web/src/lib/__tests__/review-r4.test.ts`, `DESIGN.md`, `ARCHITECTURE.md`, `VERIFICATION.md`.
+* No backend/server-test/API/DB/migration/dependency/lockfile/environment/Docker/Caddy/AWS changes; operator files untouched.
+
+### Behavioural regression evidence
+* Reproduced both findings before implementation with failing focused tests in `review-r5.test.ts` (R41 identical mention flow lost/mis-associated the first completed range; R42 lacked request identity and stale outcome invalidation).
+* `review-r5.test.ts` (14 tests): R41 selection of identical `@src/app.ts`, spaced and Unicode paths; insert before/between; three identical mentions/delete middle; edit one repeated occurrence; surrounding text; exact submitted prompt; `inferTextEdit()` insert/delete boundary cases; R42 store/card request binding, transient-state-only clearing, current-result guard and single-owner suppression.
+* `pnpm test`: **489 web passed** (38 files) + **443 server passed** (28 files); `pnpm --filter @mothership/server test:e2e`: **77 passed** (1 file).
+
+### Isolated browser matrix (production build on `127.0.0.1:4395`, synthetic fixtures)
+**PASS 2 · FAIL 0 · NOT RUN 0** — raw results: `/tmp/opencode/production-ui-polish-r5/results-r5.json`; 0 console errors, 0 exceptions, 0 CSP violations.
+
+| Scenario | Complete assertions | Result |
+| :--- | :--- | :--- |
+| **R41-identical-completed-mentions** | Full A–I keyboard/pointer flow in 3 configs (1440 Dark, 1024 sidebar 380 + docked Files drawer Light, 390 Light): A select `@src/app.ts` twice → `@src/app.ts @src/app.ts `; B spaced `@docs/My Design Notes.md` twice; C Unicode `@src/日本語ファイル.ts` twice; D insert identical path before existing; E insert identical path between two → three mentions; F delete middle survivor ranges preserved; G edit only first repeated mention → suggestions reopen only for edited occurrence, untouched second stays suppressed; H surrounding `prefix ` / ` suffix` edits preserve both mentions; I submit exact `@src/app.ts compare with @src/app.ts please review` with exactly one POST and matching latest user UIMessage. Every completed occurrence checked at multiple caret offsets and end-of-draft. | PASS |
+| **R42-stale-recovery-after-shared-refresh** | Full A–I flow in 3 configs (1440 Dark, 1024 sidebar 380 + docked Files drawer Light, 390 Dark): A clean, B failed, C truncated, D incomplete-without-snapshot fresh-review outcomes each show one recovery live status/alert, then clear immediately after independent drawer refresh with zero live announcements and blocked controls intact; E failed independent refresh clears stale outcome and shows one card `Preview refresh failed` alert while drawer error stays visual-only; F delayed explicit vs independent refresh in both orders (older response ignored, newer outcome stays); G delayed explicit and independent responses across A→B workspace switch never leak into beta and return to alpha with recovery intact; H explicit valid Review removes recovery and restores branch input + Discard; I same stale-clearing and valid restoration repeated with incomplete-rollback recovery. PR/revert mutation counts asserted unchanged (`prCalls === 1`, `revertCalls === 0`) at every step. | PASS |
+
+### Identical-mention and submission evidence
+- All three configs produced identical final values: A/D `@src/app.ts @src/app.ts `; B `@docs/My Design Notes.md @docs/My Design Notes.md `; C `@src/日本語ファイル.ts @src/日本語ファイル.ts `; E `@src/app.ts @src/app.ts @src/app.ts `; F `@src/app.ts @src/app.ts `; G edited `@src/app.t @src/app.ts ` with only the edited first occurrence reopening suggestions; H `prefix @src/app.ts @src/app.ts  suffix`; I submitted `@src/app.ts compare with @src/app.ts please review` with **1** POST and exact matching latest user text in every config.
+
+### Independent-refresh and recovery evidence
+- Clean / fail / truncated / incomplete outcomes each had exactly one live owner inside `[data-ship-recovery]` (`role="status"` for clean/truncated/incomplete, `role="alert"` for fail) and zero live owners after the independent drawer refresh; no stale outcome phrase remained and the recovery panel still offered `Review current changes` with branch input disabled and `Discard changes` hidden.
+- Failed independent refresh produced exactly one live `role="alert"` in the card (`Preview refresh failed: Synthetic unavailable preview. Your shipping recovery is preserved.`), while the drawer showed the same error visually with no live role and the stale fresh outcome was gone.
+- Delayed-response ordering: when an older explicit request resolved after a newer independent refresh, its stale clean outcome was ignored; when an older independent failure resolved after a newer explicit clean outcome, the clean status stayed exactly once with no preview-failure banner.
+- Workspace switch: beta never showed alpha recovery, branch, fresh preview or stale clean outcome after delayed alpha responses; returning to alpha restored persisted recovery without stale outcome text.
+- Valid explicit Review and incomplete-rollback repeat both restored editable branch input and visible `Discard changes`, cleared the recovery panel, and produced zero live announcements with zero PR/revert mutations.
+- `/tmp/opencode/production-ui-polish-r5/shots/` — **42 PNGs**: `r41-identical-mentions-{desktop-dark,1024-sidebar380-files-light,mobile-390-light}.png` and 39 R42 screenshots (`r42-{clean-outcome,clean-cleared,fail-cleared,truncated-outcome,truncated-cleared,incomplete-outcome,incomplete-cleared,failed-independent-refresh,delayed-orders,workspace-switch-beta,explicit-restore,rollback-cleared,rollback-restored}-{desktop-dark,1024-sidebar380-files-light,mobile-390-dark}.png`).
+- Raw evidence/scripts: `/tmp/opencode/production-ui-polish-r5/results-r5.json`, `matrix-r5.mjs`, `cdp-lib.mjs`, `setup-fixtures.sh`, `run.log`, `server.log`. Earlier r1–r4 evidence preserved.
+
+### Verification (final, sequential)
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | warns only on untouched operator `.impeccable/hook.cache.json` (exit 1; cache left untouched) |
+| `pnpm format:check '!.impeccable/hook.cache.json'` | `All matched files use Prettier code style!` (exit 0) |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **489 web passed** (38 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean |
+| `git diff --check` | clean |
+
+### Intermediate failures / limitations
+* Initial R41/R42 browser harness iterations failed before passing: R41 scenario G's synthetic caret move did not dispatch a document `selectionchange`, so the composer's React `onSelect` state stayed stale (fixed in the harness by dispatching `selectionchange`; production code unchanged); R42 scenario G's wait expected the `Changed files` section on beta, but a clean tree renders the clean paragraph without that section (wait corrected to accept the clean state). Both were harness issues; the final full matrix passed 2/2 with 0 console errors/exceptions.
+* Probe runs triggered the dev server's login rate limiter (`429 RATE_LIMITED`, retry-after 520s); the isolated r5 server process was restarted with the same fixture data/workspaces to reset in-memory limits. No application code or settings changed.
+* The known intermittent `ship-persistence.test.ts` `SqliteError: database is locked` flake did not recur during this pass; backend tests/migrations were not modified.
+* R42 delayed/workspace behavior was exercised with intercepted synthetic responses on the production build; no backend change was made.
+
+### Git state
+All changes remain **unstaged and uncommitted**. Operator files `AGENTS.md`, `.cursor/`, `.kiro/`, `CLAUDE.md`, `.impeccable/`, `.env*`, credentials and operator data were not modified by this pass. `PLAN.md` **R3 remains unchecked**.

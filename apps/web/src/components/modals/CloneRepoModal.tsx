@@ -1,9 +1,10 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleNotch } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { isVisibleElement } from '@/lib/focus';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 /**
@@ -25,6 +26,20 @@ export function CloneRepoModal() {
   const patId = useId();
   const patHelpId = useId();
   const errorId = useId();
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (cloneModalOpen) {
+      wasOpenRef.current = true;
+      return;
+    }
+    if (!wasOpenRef.current) return;
+    wasOpenRef.current = false;
+    const frame = requestAnimationFrame(() => {
+      if (isVisibleElement(cloneModalTrigger)) cloneModalTrigger?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [cloneModalOpen, cloneModalTrigger]);
 
   function reset(): void {
     setRepoUrl('');

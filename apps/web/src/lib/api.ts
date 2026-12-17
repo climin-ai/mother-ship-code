@@ -37,6 +37,33 @@ export class ApiClientError extends Error {
 
 const BASE_PATH = '/api/v1';
 
+/**
+ * Read every page of a paginated list endpoint (docs/API.md §1.4).
+ *
+ * The UI must never imply that the first page is the complete collection. The
+ * loop advances by the number of received rows and stops on `has_more: false`,
+ * an empty page, or a defensive page cap.
+ */
+export async function collectPaginated<T>(
+  loadPage: (offset: number) => Promise<Paginated<T>>,
+  limit = 100,
+): Promise<T[]> {
+  const items: T[] = [];
+  let offset = 0;
+
+  for (let page = 0; page < 1000; page += 1) {
+    const response = await loadPage(offset);
+    const rows = response.data ?? [];
+    items.push(...rows);
+
+    if (!response.pagination?.has_more || rows.length === 0) break;
+    const nextOffset = response.pagination.offset + rows.length;
+    offset = nextOffset > offset ? nextOffset : offset + limit;
+  }
+
+  return items;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
@@ -297,12 +324,24 @@ export const api = {
         snapshot_id: string;
         reverted_paths: string[];
       }>(`/workspaces/${encodeURIComponent(id)}/revert`, payload),
-    prs: (id: string) =>
-      get<Paginated<WorkspacePullRequest>>(`/workspaces/${encodeURIComponent(id)}/prs`),
+    prs: (id: string, query: { limit?: number; offset?: number } = {}) => {
+      const params = new URLSearchParams();
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      if (query.offset !== undefined) params.set('offset', String(query.offset));
+      const suffix = params.size > 0 ? `?${params.toString()}` : '';
+      return get<Paginated<WorkspacePullRequest>>(
+        `/workspaces/${encodeURIComponent(id)}/prs${suffix}`,
+      );
+    },
   },
 
   providers: {
-    list: () => get<Paginated<ProviderDto>>('/providers?limit=100'),
+    list: (query: { limit?: number; offset?: number } = {}) => {
+      const params = new URLSearchParams();
+      params.set('limit', String(query.limit ?? 100));
+      if (query.offset !== undefined) params.set('offset', String(query.offset));
+      return get<Paginated<ProviderDto>>(`/providers?${params.toString()}`);
+    },
     models: (id: string) =>
       get<ProviderModelsResponse>(`/providers/${encodeURIComponent(id)}/models`),
     create: (input: CreateProviderInput) => post<ProviderDto>('/providers', input),

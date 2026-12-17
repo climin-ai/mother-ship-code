@@ -167,7 +167,7 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(tour).toContain('Clone Your First Repo');
     expect(tour).toContain('ArrowLeft');
     expect(tour).toContain('ArrowRight');
-    expect(tour).toContain("event.key === 'Escape'");
+    expect(tour).toContain('useEscapeKey(open');
     expect(tour).toContain('{step + 1} / {STEPS.length}');
     expect(tour.match(/title: '/g)?.length).toBe(5);
     expect(tour).toContain('Welcome to Mothership Code');

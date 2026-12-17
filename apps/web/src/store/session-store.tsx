@@ -8,8 +8,14 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { ProviderDto, ReasoningEffort, SessionDto } from '@mothership/shared';
-import { ApiClientError, api } from '@/lib/api';
+import type {
+  PermissionMode,
+  ProviderDto,
+  ReasoningEffort,
+  SessionDto,
+  SessionMode,
+} from '@mothership/shared';
+import { ApiClientError, api, collectPaginated } from '@/lib/api';
 import { persistModelSelection } from '@/lib/model-selection';
 import { getPreferences } from '@/lib/preferences';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -36,11 +42,18 @@ interface SessionStoreValue {
   providerModalTrigger: HTMLElement | null;
   /** Live throughput from the latest completed run, read back from SQLite. */
   tokensPerSecond: number;
+  /** Effective composer mode/permission for the mounted canvas, so the shell status stays in sync. */
+  liveMode: SessionMode | null;
+  livePermissionMode: PermissionMode | null;
+  setLiveMode: (mode: SessionMode | null) => void;
+  setLivePermissionMode: (mode: PermissionMode | null) => void;
   /** G5: live streaming state for the bottom IDE status bar. */
   streaming: boolean;
   setStreaming: (value: boolean) => void;
   /** Prompt handed over by a drawer (the /next button) for the composer to send. */
   queuedPrompt: string | null;
+  /** Session that created the queued prompt, so it cannot run in another session. */
+  queuedPromptSessionId: string | null;
   setQueuedPrompt: (prompt: string | null) => void;
   setSessionQuery: (query: string) => void;
   setProviderModalOpen: (open: boolean) => void;
@@ -99,8 +112,27 @@ export function SessionProvider({
     setProviderModalOpen(true);
   }, []);
   const [tokensPerSecond, setTokensPerSecond] = useState(0);
+  const [liveMode, setLiveMode] = useState<SessionMode | null>(null);
+  const [livePermissionMode, setLivePermissionMode] = useState<PermissionMode | null>(null);
   const [streaming, setStreaming] = useState(false);
-  const [queuedPrompt, setQueuedPrompt] = useState<string | null>(null);
+  const [queuedPromptState, setQueuedPromptState] = useState<{
+    prompt: string;
+    sessionId: string | null;
+  } | null>(null);
+  const activeSessionIdRef = useRef<string | null>(null);
+  activeSessionIdRef.current = activeSessionId;
+
+  const queuedPrompt = queuedPromptState?.prompt ?? null;
+  const queuedPromptSessionId = queuedPromptState?.sessionId ?? null;
+
+  const setQueuedPrompt = useCallback((prompt: string | null) => {
+    setQueuedPromptState(prompt ? { prompt, sessionId: activeSessionIdRef.current } : null);
+  }, []);
+
+  // A queued action must never survive a session switch and fire in another thread.
+  useEffect(() => {
+    setQueuedPromptState(null);
+  }, [activeSessionId]);
 
   const handleFailure = useCallback(
     (caught: unknown): void => {
@@ -116,12 +148,12 @@ export function SessionProvider({
   const refreshProviders = useCallback(async (): Promise<void> => {
     setProvidersLoading(true);
     try {
-      const list = await api.providers.list();
-      setProviders(list.data);
+      const list = await collectPaginated((offset) => api.providers.list({ limit: 100, offset }));
+      setProviders(list);
 
       setSelectedProviderId((current) => {
-        if (current && list.data.some((provider) => provider.id === current)) return current;
-        return (list.data.find((provider) => provider.is_default) ?? list.data[0])?.id ?? null;
+        if (current && list.some((provider) => provider.id === current)) return current;
+        return (list.find((provider) => provider.is_default) ?? list[0])?.id ?? null;
       });
     } catch (caught) {
       handleFailure(caught);
@@ -137,12 +169,12 @@ export function SessionProvider({
     try {
       // Fetched unscoped so the sidebar can nest sessions under every project,
       // not only the active tab.
-      const list = await api.sessions.list({ limit: 100 });
-      setSessions(list.data);
+      const list = await collectPaginated((offset) => api.sessions.list({ limit: 100, offset }));
+      setSessions(list);
       setActiveSessionId((current) => {
         if (overviewModeRef.current) return null;
-        if (current && list.data.some((session) => session.id === current)) return current;
-        return list.data[0]?.id ?? null;
+        if (current && list.some((session) => session.id === current)) return current;
+        return list[0]?.id ?? null;
       });
     } catch (caught) {
       handleFailure(caught);
@@ -169,7 +201,11 @@ export function SessionProvider({
 
   // Switching workspace tabs should land on a session that belongs to it.
   useEffect(() => {
-    if (!workspaceId) return;
+    if (!workspaceId) {
+      lastWorkspaceIdRef.current = null;
+      setActiveSessionId(null);
+      return;
+    }
 
     if (lastWorkspaceIdRef.current !== workspaceId) {
       lastWorkspaceIdRef.current = workspaceId;
@@ -209,9 +245,12 @@ export function SessionProvider({
     setExplicitModelId(null);
   }, [activeSession]);
 
-  // Switching sessions must not carry the previous thread's throughput pill.
+  // Switching sessions must not carry the previous thread's throughput pill or
+  // effective mode/permission; the mounted canvas republishes its live values.
   useEffect(() => {
     setTokensPerSecond(0);
+    setLiveMode(null);
+    setLivePermissionMode(null);
   }, [activeSessionId]);
 
   const selectedProvider = useMemo(
@@ -368,9 +407,14 @@ export function SessionProvider({
       providerModalTrigger,
       openProviderModal,
       tokensPerSecond,
+      liveMode,
+      livePermissionMode,
+      setLiveMode,
+      setLivePermissionMode,
       streaming,
       setStreaming,
       queuedPrompt,
+      queuedPromptSessionId,
       setQueuedPrompt,
       setSessionQuery,
       setProviderModalOpen,
@@ -401,9 +445,15 @@ export function SessionProvider({
       providerModalTrigger,
       openProviderModal,
       tokensPerSecond,
+      liveMode,
+      livePermissionMode,
+      setLiveMode,
+      setLivePermissionMode,
       streaming,
       setStreaming,
       queuedPrompt,
+      queuedPromptSessionId,
+      setQueuedPrompt,
       selectModel,
       persistSelection,
       selectSession,

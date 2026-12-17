@@ -8,9 +8,11 @@ import { ApiClientError } from '@/lib/api';
  * committing again. This turns that response into something the UI can render.
  */
 export interface ShipRecovery {
-  branchName: string;
-  commitSha: string;
-  /** False when the remote branch moved and a fresh review is required. */
+  /** Real branch identity from the server, when supplied. Never fabricated. */
+  branchName?: string;
+  /** Real commit identity from the server, when supplied. Never fabricated. */
+  commitSha?: string;
+  /** False when retry is not safe or the remote requires a fresh review. */
   retryable: boolean;
   /** The shipping stage the server reported. */
   stage: string;
@@ -20,9 +22,42 @@ export interface ShipRecovery {
   rollbackIncomplete?: boolean;
 }
 
+/** Only a complete pushed-branch recovery may expose a retry action. */
+export function canRetryShipRecovery(recovery: ShipRecovery | null | undefined): boolean {
+  return Boolean(
+    recovery &&
+    recovery.retryable &&
+    !recovery.rollbackIncomplete &&
+    recovery.branchName &&
+    recovery.commitSha,
+  );
+}
+
 export interface ShipFailure {
   message: string;
   recovery: ShipRecovery | null;
+  /** True when the server reported a terminal shipping conflict (non-retryable). */
+  terminalConflict?: boolean;
+  /** Shipping stage reported by the server, when present. */
+  stage?: string;
+  /** Safe PR link supplied with a terminal conflict, when present. */
+  prUrl?: string;
+}
+
+/**
+ * Human summary of a recovery state. Incomplete rollback is called out
+ * separately so it is never mistaken for an unknown push or a moved branch.
+ */
+export function recoveryTitle(recovery: ShipRecovery): string {
+  if (recovery.rollbackIncomplete) return 'Rollback incomplete';
+  if (recovery.stage === 'push') {
+    return recovery.retryable ? 'Push status unknown' : 'Remote branch moved';
+  }
+  if (recovery.stage === 'pull_request') {
+    return recovery.retryable ? 'Branch pushed' : 'Pull request conflict';
+  }
+  if (recovery.stage === 'record') return 'Branch pushed';
+  return recovery.retryable ? 'Branch pushed' : 'Recovery requires review';
 }
 
 function stringDetail(details: Record<string, unknown> | undefined, key: string): string | null {
@@ -52,17 +87,39 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
   const prUrl = stringDetail(details, 'pr_url') ?? undefined;
   const rollbackIncomplete = details?.rollback === 'incomplete';
 
-  const recoveryFor = (): ShipRecovery | null =>
-    branchName && commitSha
+  const recoveryFor = (): ShipRecovery | null => {
+    if (rollbackIncomplete) {
+      // Checkout safety is a distinct state. It may have no shipment identity
+      // at all, and retryable:true from the server never permits a replay.
+      return {
+        ...(branchName ? { branchName } : {}),
+        ...(commitSha ? { commitSha } : {}),
+        retryable: false,
+        stage,
+        ...(prUrl ? { prUrl } : {}),
+        rollbackIncomplete: true,
+      };
+    }
+    return branchName && commitSha
       ? {
           branchName,
           commitSha,
           retryable,
           stage,
           ...(prUrl ? { prUrl } : {}),
-          ...(rollbackIncomplete ? { rollbackIncomplete: true } : {}),
         }
       : null;
+  };
+
+  if (rollbackIncomplete) {
+    return {
+      message:
+        'Shipping stopped and the workspace checkout could not be fully restored. Inspect the checkout before continuing, then review the current changes.',
+      recovery: recoveryFor(),
+      stage,
+      ...(prUrl ? { prUrl } : {}),
+    };
+  }
 
   if (stage === 'pull_request' && branchName && commitSha) {
     return {
@@ -70,6 +127,9 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
         ? 'The branch was pushed, but the pull request could not be created. Retry to finish it — nothing is committed again.'
         : 'The branch was pushed, but a pull request for a different commit already exists. Review again before shipping.',
       recovery: recoveryFor(),
+      ...(retryable ? {} : { terminalConflict: true }),
+      stage,
+      ...(prUrl ? { prUrl } : {}),
     };
   }
 
@@ -79,36 +139,39 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
         ? 'The pull request exists, but the shipping record could not be updated. Retry to finish it.'
         : 'The branch was pushed, but the shipping record could not be saved. Retry to finish it.',
       recovery: recoveryFor(),
+      stage,
+      ...(prUrl ? { prUrl } : {}),
     };
   }
 
   if (stage === 'push') {
-    // No commit in the payload means the push was rolled back: nothing is on the
-    // remote and there is no recovery to offer.
+    // A terminal conflict can arrive after a confirmed recovery has already
+    // established the commit identity (for example when the remote branch was
+    // deleted). It must never be reinterpreted as an unknown push.
     if (!commitSha) {
+      if (details?.retryable === false) {
+        return {
+          message:
+            'The remote branch is no longer available for this shipment. Review the current changes before shipping again.',
+          recovery: null,
+          terminalConflict: true,
+          stage,
+        };
+      }
       return {
-        message: rollbackIncomplete
-          ? 'The push failed and the workspace could not be fully restored. Check the checkout before retrying.'
-          : 'The branch could not be pushed. Your changes are still in the workspace.',
+        message: 'The branch could not be pushed. Your changes are still in the workspace.',
         recovery: null,
+        stage,
       };
     }
 
     return {
-      message: rollbackIncomplete
-        ? 'The push failed and the workspace could not be fully restored. Check the checkout before retrying.'
-        : retryable
-          ? 'The push outcome could not be confirmed. The branch and commit are preserved — retry when the remote is reachable.'
-          : 'The remote branch points at a different commit. Review again before shipping.',
+      message: retryable
+        ? 'The push outcome could not be confirmed. The branch and commit are preserved — retry when the remote is reachable.'
+        : 'The remote branch points at a different commit. Review again before shipping.',
       recovery: recoveryFor(),
-    };
-  }
-
-  if (rollbackIncomplete) {
-    return {
-      message:
-        'Shipping failed and the workspace could not be fully restored. Check the checkout before retrying.',
-      recovery: recoveryFor(),
+      ...(retryable ? {} : { terminalConflict: true }),
+      stage,
     };
   }
 
@@ -129,6 +192,58 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
   return { message: caught.message, recovery: null };
 }
 
+/**
+ * Merge a new shipping failure with an already-confirmed recovery.
+ *
+ * Recovery identity (branch, commit, safe PR link) is never silently dropped
+ * because of a transient failure. A terminal conflict converts an existing
+ * recovery to non-retryable without losing the commit identity; a retryable
+ * recovery stays usable until the operator intentionally leaves it or a fresh
+ * verified review supersedes it.
+ */
+export function mergeShipRecovery(
+  existing: ShipRecovery | null,
+  failure: ShipFailure,
+): ShipRecovery | null {
+  if (failure.recovery) {
+    const next = failure.recovery;
+    if (!existing) return next;
+    const sameBranch =
+      !next.branchName || !existing.branchName || next.branchName === existing.branchName;
+    if (!sameBranch) return next;
+    const branchName = next.branchName ?? existing.branchName;
+    const commitSha = next.commitSha ?? existing.commitSha;
+    const prUrl = next.prUrl ?? existing.prUrl;
+    const rollbackIncomplete = Boolean(next.rollbackIncomplete || existing.rollbackIncomplete);
+    return {
+      ...next,
+      ...(branchName ? { branchName } : {}),
+      ...(commitSha ? { commitSha } : {}),
+      retryable: rollbackIncomplete ? false : next.retryable,
+      ...(prUrl ? { prUrl } : {}),
+      ...(rollbackIncomplete ? { rollbackIncomplete: true } : {}),
+    };
+  }
+
+  if (!existing) return null;
+
+  if (failure.terminalConflict) {
+    const prUrl = failure.prUrl ?? existing.prUrl;
+    const rollbackIncomplete = existing.rollbackIncomplete;
+    return {
+      ...existing,
+      retryable: false,
+      ...(failure.stage ? { stage: failure.stage } : {}),
+      ...(prUrl ? { prUrl } : {}),
+      ...(rollbackIncomplete ? { rollbackIncomplete: true } : {}),
+    };
+  }
+
+  // A transient / non-terminal failure while recovery is already confirmed must
+  // keep the existing recovery and its retry payload intact.
+  return existing;
+}
+
 /** The reviewed request that produced a pushed branch, kept for a retry. */
 export interface StoredShipPayload {
   snapshot_id: string;
@@ -141,7 +256,10 @@ export interface StoredShipPayload {
 
 export interface StoredShip {
   recovery: ShipRecovery;
-  payload: StoredShipPayload;
+  /** Present only for retryable pushed-branch recovery; never persisted for terminal conflicts. */
+  payload?: StoredShipPayload;
+  /** The failure explanation shown when the recovery was created. */
+  message?: string;
 }
 
 export interface StorageLike {
@@ -154,19 +272,27 @@ function storageKey(workspaceId: string): string {
   return `mothership:ship-recovery:${workspaceId}`;
 }
 
-const KNOWN_STAGES = new Set(['validate', 'commit', 'push', 'pull_request', 'record']);
+const KNOWN_STAGES = new Set(['validate', 'commit', 'push', 'pull_request', 'record', 'unknown']);
 
 function isRecovery(value: unknown): value is ShipRecovery {
   const candidate = value as Partial<ShipRecovery> | null;
+  if (!candidate || typeof candidate !== 'object') return false;
+  const branchValid =
+    candidate.branchName === undefined ||
+    (typeof candidate.branchName === 'string' && candidate.branchName.length > 0);
+  const commitValid =
+    candidate.commitSha === undefined ||
+    (typeof candidate.commitSha === 'string' && candidate.commitSha.length > 0);
+  const rollbackIncomplete = candidate.rollbackIncomplete === true;
+  const hasFullIdentity = Boolean(candidate.branchName && candidate.commitSha);
+  if (!branchValid || !commitValid) return false;
+  if (!rollbackIncomplete && !hasFullIdentity) return false;
   return (
-    !!candidate &&
-    typeof candidate.branchName === 'string' &&
-    candidate.branchName.length > 0 &&
-    typeof candidate.commitSha === 'string' &&
-    candidate.commitSha.length > 0 &&
     typeof candidate.retryable === 'boolean' &&
     typeof candidate.stage === 'string' &&
     KNOWN_STAGES.has(candidate.stage) &&
+    (candidate.rollbackIncomplete === undefined ||
+      typeof candidate.rollbackIncomplete === 'boolean') &&
     (candidate.prUrl === undefined ||
       (typeof candidate.prUrl === 'string' && isPullRequestUrl(candidate.prUrl)))
   );
@@ -199,13 +325,29 @@ export function loadShipRecovery(storage: StorageLike, workspaceId: string): Sto
     if (!raw) return null;
 
     const parsed = JSON.parse(raw) as Partial<StoredShip>;
+    if (!isRecovery(parsed.recovery)) return null;
 
-    if (!isRecovery(parsed.recovery) || !isPayload(parsed.payload)) return null;
+    const message =
+      typeof parsed.message === 'string' && parsed.message.trim().length > 0
+        ? parsed.message
+        : undefined;
+
+    // Terminal conflicts and incomplete rollback never carry a replayable
+    // payload. Even if an older or tampered entry contains one, drop it so it
+    // can never be replayed.
+    const recovery = parsed.recovery.rollbackIncomplete
+      ? { ...parsed.recovery, retryable: false }
+      : parsed.recovery;
+    if (!canRetryShipRecovery(recovery)) {
+      return { recovery, ...(message ? { message } : {}) };
+    }
+
+    if (!isPayload(parsed.payload)) return null;
 
     // The recovery must describe the same branch as the payload it retries.
-    if (parsed.recovery.branchName !== parsed.payload.branch_name) return null;
+    if (recovery.branchName !== parsed.payload.branch_name) return null;
 
-    return { recovery: parsed.recovery, payload: parsed.payload };
+    return { recovery, payload: parsed.payload, ...(message ? { message } : {}) };
   } catch {
     return null;
   }
@@ -217,8 +359,23 @@ export function saveShipRecovery(
   value: StoredShip | null,
 ): void {
   try {
-    if (value) storage.setItem(storageKey(workspaceId), JSON.stringify(value));
-    else storage.removeItem(storageKey(workspaceId));
+    if (!value) {
+      storage.removeItem(storageKey(workspaceId));
+      return;
+    }
+
+    // A terminal conflict or incomplete rollback must never persist a
+    // replayable payload, even if the server sent retryable:true.
+    const recovery = value.recovery.rollbackIncomplete
+      ? { ...value.recovery, retryable: false }
+      : value.recovery;
+    const safeValue: StoredShip = canRetryShipRecovery(recovery)
+      ? { ...value, recovery }
+      : {
+          recovery,
+          ...(value.message ? { message: value.message } : {}),
+        };
+    storage.setItem(storageKey(workspaceId), JSON.stringify(safeValue));
   } catch {
     // Storage can be unavailable (private mode, quota); recovery is best effort.
   }

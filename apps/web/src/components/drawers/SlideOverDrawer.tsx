@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useEscapeKey } from '@/hooks/use-escape-key';
 
 /**
  * Right drawer shell (DESIGN.md §6.3).
@@ -43,19 +44,14 @@ export function SlideOverDrawer({
     wasOpen.current = open;
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    }
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  useEscapeKey(
+    open,
+    () => {
+      onClose();
+      return true;
+    },
+    10,
+  );
 
   if (!open) return null;
 

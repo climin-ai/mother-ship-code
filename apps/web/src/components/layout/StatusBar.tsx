@@ -1,4 +1,5 @@
 import { PERMISSION_MODE_LABELS } from '@mothership/shared';
+import { shellState } from '@/lib/capabilities';
 import { cn, formatTokensPerSecond } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
@@ -12,12 +13,34 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * Toggleable from Settings → Preferences.
  */
 export function StatusBar() {
-  const { activeWorkspace, system, healthy, drawer, setDrawer, openSettings } = useWorkspaceStore();
-  const { activeSession, streaming, tokensPerSecond } = useSessionStore();
-  const { diff } = useInspectorStore();
+  const { activeWorkspace, system, healthy, healthLoading, drawer, setDrawer, openSettings } =
+    useWorkspaceStore();
+  const { activeSession, streaming, tokensPerSecond, liveMode, livePermissionMode } =
+    useSessionStore();
+  const { diff, diffLoaded, diffLoading, diffError } = useInspectorStore();
 
-  const changed = diff?.files_changed ?? 0;
-  const shellDisabled = system ? !system.run_command_enabled : false;
+  const effectiveMode = liveMode ?? activeSession?.mode ?? null;
+  const effectivePermission = livePermissionMode ?? activeSession?.permission_mode ?? null;
+  // Shell status labels come from shellState: Shell disabled, Shell unavailable,
+  // Shell off in Plan/Ask, Shell read-only.
+  const shell = shellState(system, effectiveMode, effectivePermission);
+  const shellLabel = shell.available ? null : shell.label;
+  const shellTitle = shell.title;
+  const diffReady = Boolean(
+    activeWorkspace &&
+    diffLoaded &&
+    diff &&
+    !diffLoading &&
+    !diffError &&
+    diff.workspace_id === activeWorkspace.id,
+  );
+  const changedLabel = !activeWorkspace
+    ? '—'
+    : diffReady && diff
+      ? `${diff.files_changed} changed`
+      : diffError
+        ? 'diff unavailable'
+        : 'diff loading…';
 
   return (
     <footer
@@ -39,32 +62,38 @@ export function StatusBar() {
         <span className="min-w-0 truncate" title={activeWorkspace?.repo_url}>
           {activeWorkspace
             ? `${activeWorkspace.slug}@${activeWorkspace.default_branch}`
-            : 'no workspace'}
+            : 'No open workspace'}
         </span>
 
         <button
           type="button"
           onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
-          aria-label={`Open VPS Files (${changed} changed files)`}
+          aria-label={
+            !activeWorkspace
+              ? 'Open VPS Files'
+              : diffError
+                ? 'Open VPS Files (diff unavailable)'
+                : diffReady && diff
+                  ? `Open VPS Files (${diff.files_changed} changed files)`
+                  : 'Open VPS Files (diff loading)'
+          }
+          title={diffError ? diffError : undefined}
           className="shrink-0 rounded px-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          {changed} changed
+          {changedLabel}
         </button>
       </div>
 
       <div className="flex min-w-0 shrink-0 items-center gap-2">
-        {shellDisabled ? (
-          <span
-            className="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
-            title="Shell disabled"
-          >
+        {shellLabel ? (
+          <span className="hidden shrink-0 items-center gap-1.5 sm:inline-flex" title={shellTitle}>
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-text" />
-            <span className="text-ink-secondary">Shell disabled</span>
+            <span className="text-ink-secondary">{shellLabel}</span>
           </span>
         ) : null}
-        {activeSession ? (
+        {effectivePermission ? (
           <span className="hidden shrink-0 text-ink-secondary md:inline">
-            {PERMISSION_MODE_LABELS[activeSession.permission_mode]}
+            {PERMISSION_MODE_LABELS[effectivePermission]}
           </span>
         ) : null}
         <span className="hidden shrink-0 text-ink-secondary sm:inline">
@@ -72,16 +101,20 @@ export function StatusBar() {
         </span>
         <span
           className="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
-          title={healthy ? 'API healthy' : 'API unavailable'}
+          title={
+            healthLoading ? 'Checking API health' : healthy ? 'API healthy' : 'API unavailable'
+          }
         >
           <span
             aria-hidden="true"
             className={cn(
               'h-1.5 w-1.5 rounded-full',
-              healthy ? 'bg-emerald-text' : 'bg-crimson-text',
+              healthLoading ? 'bg-ink-secondary' : healthy ? 'bg-emerald-text' : 'bg-crimson-text',
             )}
           />
-          <span className="text-ink-secondary">{healthy ? 'API OK' : 'API DOWN'}</span>
+          <span className="text-ink-secondary">
+            {healthLoading ? 'API checking…' : healthy ? 'API OK' : 'API DOWN'}
+          </span>
         </span>
         <button
           type="button"

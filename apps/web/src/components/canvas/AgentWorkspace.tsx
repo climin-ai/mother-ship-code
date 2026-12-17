@@ -10,8 +10,10 @@ import { readableRunError } from '@/lib/run-error';
 import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
 import { runSubmission } from '@/lib/submission';
 import { isProviderKeyMissing } from '@/lib/model-selection';
+import { shellState } from '@/lib/capabilities';
 import { timelineWidthClass, usePreferences } from '@/lib/preferences';
 import { deleteAttachment, uploadAttachment } from '@/lib/attachments';
+import { shellSubmissionError } from '@/lib/composer-menus';
 import {
   attachmentsBlockReason,
   readyAttachmentParts,
@@ -62,7 +64,12 @@ export function AgentWorkspace() {
   const { activeSession } = useSessionStore();
   const sessionId = activeSession?.id ?? null;
 
-  const [history, setHistory] = useState<{ sessionId: string; messages: UIMessage[] } | null>(null);
+  const [history, setHistory] = useState<{
+    sessionId: string;
+    messages: UIMessage[];
+    error: string | null;
+  } | null>(null);
+  const [historyReload, setHistoryReload] = useState(0);
   /** F6: live metadata for the persistent attachment cards in the feed. */
   const [sessionAttachments, setSessionAttachments] = useState<AttachmentMetadata[]>([]);
 
@@ -70,18 +77,26 @@ export function AgentWorkspace() {
     if (!sessionId) return;
 
     let cancelled = false;
+    setHistory(null);
 
     void (async () => {
       try {
         const detail = await api.sessions.get(sessionId);
         if (!cancelled) {
-          setHistory({ sessionId, messages: detail.messages.map(toUIMessage) });
+          setHistory({
+            sessionId,
+            messages: detail.messages.map(toUIMessage),
+            error: null,
+          });
           setSessionAttachments(detail.attachments ?? []);
         }
-      } catch {
-        // History is a convenience; a failure must not block a new prompt.
+      } catch (caught) {
         if (!cancelled) {
-          setHistory({ sessionId, messages: [] });
+          setHistory({
+            sessionId,
+            messages: [],
+            error: caught instanceof Error ? caught.message : 'Could not load this conversation.',
+          });
           setSessionAttachments([]);
         }
       }
@@ -90,7 +105,7 @@ export function AgentWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, historyReload]);
 
   // Wait for this session's history so the thread never flashes an empty state.
   if (sessionId && history?.sessionId !== sessionId) {
@@ -103,6 +118,28 @@ export function AgentWorkspace() {
         <Skeleton className="h-4 w-2/3" />
         <Skeleton className="h-4 w-1/2" />
         <Skeleton className="h-4 w-3/5" />
+      </div>
+    );
+  }
+
+  if (sessionId && history?.error) {
+    return (
+      <div className="flex flex-1 flex-col gap-3 p-6">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-crimson-border bg-crimson-bg px-3.5 py-2.5 text-ui text-crimson-text"
+        >
+          <span className="min-w-0 break-words">
+            Could not load conversation history. {history.error}
+          </span>
+          <button
+            type="button"
+            onClick={() => setHistoryReload((current) => current + 1)}
+            className="shrink-0 rounded-md border border-crimson-border px-2.5 py-1 text-ui text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Retry
+          </button>
+        </div>
       </div>
     );
   }
@@ -138,8 +175,11 @@ function AgentCanvas({
     createSession,
     compactSession,
     queuedPrompt,
+    queuedPromptSessionId,
     setQueuedPrompt,
     setStreaming,
+    setLiveMode,
+    setLivePermissionMode,
   } = useSessionStore();
   const { refreshDiff, refreshTelemetry } = useInspectorStore();
   const preferences = usePreferences();
@@ -161,6 +201,26 @@ function AgentCanvas({
    * (and possibly wider) permission.
    */
   const confirmedPermissionRef = useRef<PermissionMode>(initialPermission);
+
+  // Publish the effective composer mode/permission so StatusBar/TopWorkspaceBar
+  // show the same shell capability that the composer and submission guard use.
+  useEffect(() => {
+    setLiveMode(mode);
+    setLivePermissionMode(permissionMode);
+  }, [mode, permissionMode, setLiveMode, setLivePermissionMode]);
+
+  useEffect(
+    () => () => {
+      setLiveMode(null);
+      setLivePermissionMode(null);
+    },
+    [setLiveMode, setLivePermissionMode],
+  );
+
+  const shell = useMemo(
+    () => shellState(system, mode, permissionMode),
+    [system, mode, permissionMode],
+  );
 
   /**
    * An intentional operator change is persisted, and a failed save reverts to the
@@ -672,6 +732,12 @@ function AgentCanvas({
 
       if (!hasContent) return;
 
+      const shellError = shellSubmissionError(text, shell);
+      if (shellError) {
+        setError(shellError);
+        return;
+      }
+
       const attempt = runSubmission(
         text,
         {
@@ -713,6 +779,7 @@ function AgentCanvas({
       sendMessage,
       scrollToBottom,
       scheduleScrollToBottom,
+      shell,
     ],
   );
 
@@ -723,6 +790,12 @@ function AgentCanvas({
   useEffect(() => {
     if (!queuedPrompt) return;
     const prompt = queuedPrompt;
+    // A queued action belongs to the session that created it; never execute it
+    // in another session after a switch.
+    if (queuedPromptSessionId !== (activeSession?.id ?? null)) {
+      setQueuedPrompt(null);
+      return;
+    }
     setQueuedPrompt(null);
     if (prompt.startsWith('@')) {
       setInput((current) => {
@@ -732,7 +805,7 @@ function AgentCanvas({
       return;
     }
     submit(prompt);
-  }, [queuedPrompt, setQueuedPrompt, submit]);
+  }, [queuedPrompt, queuedPromptSessionId, activeSession?.id, setQueuedPrompt, submit]);
 
   const disabled = !activeSession || !selectedProvider || !selectedModelId || permissionPending;
 
@@ -751,6 +824,8 @@ function AgentCanvas({
               onQuickStart={disabled ? undefined : submit}
               disabled={disabled || streaming}
               attachments={sessionAttachments}
+              shellAvailable={shell.available}
+              shellLabel={shell.label}
             />
 
             <div className={cn('mx-auto w-full px-6 pb-4 sm:px-8', timelineMaxWidth)}>
@@ -760,15 +835,17 @@ function AgentCanvas({
         </div>
 
         {showJumpToBottom ? (
-          <button
-            type="button"
-            onClick={handleJumpToBottom}
-            aria-label="Scroll to latest response"
-            className="absolute bottom-3 start-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-ui text-ink shadow-popover transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rtl:translate-x-1/2"
-          >
-            <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>Jump to latest</span>
-          </button>
+          <div className="flex shrink-0 justify-center px-6 pb-1 sm:px-8">
+            <button
+              type="button"
+              onClick={handleJumpToBottom}
+              aria-label="Scroll to latest response"
+              className="flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-ui text-ink shadow-popover transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>Jump to latest</span>
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -792,7 +869,7 @@ function AgentCanvas({
         modelLabel={selectedModelId?.split('/').pop() ?? '—'}
         onOpenProviderModal={(trigger) => openProviderModal(trigger)}
         workspaceId={activeWorkspace?.id ?? null}
-        runCommandEnabled={system?.run_command_enabled ?? false}
+        runCommandEnabled={system ? system.run_command_enabled : null}
         onOpenFilesDrawer={() => setDrawer('files')}
         onNewSession={() => {
           void createSession();

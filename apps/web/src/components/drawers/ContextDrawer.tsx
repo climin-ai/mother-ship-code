@@ -16,7 +16,8 @@ import { toast } from '@/components/ui/toast';
  * separately and never mixed into that ratio.
  */
 export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { telemetry, telemetryLoading } = useInspectorStore();
+  const { telemetry, telemetryLoading, telemetryLoaded, telemetryError, refreshTelemetry } =
+    useInspectorStore();
   const { activeSession, selectedProvider, compactSession } = useSessionStore();
   const [compacting, setCompacting] = useState(false);
 
@@ -66,11 +67,38 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
   return (
     <SlideOverDrawer open={open} onClose={onClose} title="Context & Telemetry" width="context">
-      {telemetryLoading && !session ? (
+      {telemetryError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-crimson-border bg-crimson-bg px-2.5 py-2 text-ui text-crimson-text"
+        >
+          <span className="min-w-0 break-words">{telemetryError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshTelemetry()}
+            className="shrink-0 rounded-md border border-crimson-border px-2 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Retry
+          </button>
+        </div>
+      ) : !activeSession ? (
+        <p className="text-ui text-ink-secondary">No session selected.</p>
+      ) : telemetryLoading && !telemetryLoaded ? (
         <div className="grid grid-cols-2 gap-2" aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
             <Skeleton key={index} className="h-12" />
           ))}
+        </div>
+      ) : !telemetryLoaded ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-ui text-ink-secondary">
+          <span>Telemetry unavailable.</span>
+          <button
+            type="button"
+            onClick={() => void refreshTelemetry()}
+            className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Retry
+          </button>
         </div>
       ) : (
         <>
@@ -152,7 +180,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
             </table>
           )}
 
-          {telemetryLoading ? (
+          {telemetryLoading && telemetryLoaded ? (
             <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
               <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
               Refreshing telemetry…

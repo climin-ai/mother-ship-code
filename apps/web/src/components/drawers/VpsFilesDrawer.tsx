@@ -16,7 +16,7 @@ import { tokenizeCode, tokenClass } from '@/lib/code-highlight';
 import { buildWorkspaceTree, type WorkspaceTreeNode } from '@/lib/file-tree';
 import { attachmentPreviewUrl } from '@/lib/attachments';
 import { formatAttachmentSize } from '@/lib/attachment-drafts';
-import { cn } from '@/lib/utils';
+import { cn, diffCount } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -40,28 +40,60 @@ export function VpsFilesDrawer({
   onExecuteNextSlice: (prompt: string) => void;
 }) {
   const { activeWorkspace, setDrawer } = useWorkspaceStore();
-  const { plan, files, filesLoading, refreshFiles, refreshPlan, diff } = useInspectorStore();
+  const {
+    plan,
+    planLoading,
+    planLoaded,
+    planError,
+    files,
+    filesError,
+    filesLoading,
+    filesLoaded,
+    refreshFiles,
+    refreshPlan,
+    diff,
+    diffLoading,
+    diffLoaded,
+    diffError,
+    refreshDiff,
+  } = useInspectorStore();
   const { activeSession, setQueuedPrompt } = useSessionStore();
 
   /**
    * F6: the session's attachments. Loaded from the session detail when the
    * drawer opens and reset on a session change, so another session's
-   * attachments can never be shown.
+   * attachments can never be shown. Failure is an explicit error state, never
+   * an empty list.
    */
   const [attachments, setAttachments] = useState<AttachmentMetadata[]>([]);
   const [attachmentsLoading, setAttachmentsLoading] = useState(false);
+  const [attachmentsLoaded, setAttachmentsLoaded] = useState(false);
+  const [attachmentsError, setAttachmentsError] = useState<string | null>(null);
+  const [attachmentsReload, setAttachmentsReload] = useState(0);
+  const attachmentsSeqRef = useRef(0);
+
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewCopied, setPreviewCopied] = useState(false);
+  const [previewCopyState, setPreviewCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewSeqRef = useRef(0);
+  const workspaceIdRef = useRef<string | null>(activeWorkspace?.id ?? null);
+  workspaceIdRef.current = activeWorkspace?.id ?? null;
 
   useEffect(() => {
     const sessionId = activeSession?.id;
+    const seq = attachmentsSeqRef.current + 1;
+    attachmentsSeqRef.current = seq;
     setAttachments([]);
-    if (!open || !sessionId) return;
+    setAttachmentsError(null);
+    setAttachmentsLoaded(false);
+
+    if (!open || !sessionId) {
+      setAttachmentsLoading(false);
+      return;
+    }
 
     let cancelled = false;
     setAttachmentsLoading(true);
@@ -69,33 +101,46 @@ export function VpsFilesDrawer({
     void (async () => {
       try {
         const detail = await api.sessions.get(sessionId);
-        if (!cancelled) setAttachments(detail.attachments ?? []);
-      } catch {
-        if (!cancelled) setAttachments([]);
+        if (cancelled || attachmentsSeqRef.current !== seq) return;
+        setAttachments(detail.attachments ?? []);
+        setAttachmentsLoaded(true);
+      } catch (caught) {
+        if (cancelled || attachmentsSeqRef.current !== seq) return;
+        setAttachments([]);
+        setAttachmentsLoaded(false);
+        setAttachmentsError(
+          caught instanceof Error ? caught.message : 'Could not load session attachments.',
+        );
       } finally {
-        if (!cancelled) setAttachmentsLoading(false);
+        if (!cancelled && attachmentsSeqRef.current === seq) setAttachmentsLoading(false);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [open, activeSession?.id]);
+  }, [open, activeSession?.id, attachmentsReload]);
 
   // Load the tree the first time the drawer opens.
   useEffect(() => {
     if (open) {
       void refreshFiles();
       void refreshPlan();
+      void refreshDiff();
     }
-  }, [open, refreshFiles, refreshPlan]);
+  }, [open, refreshFiles, refreshPlan, refreshDiff]);
 
   useEffect(() => {
+    previewSeqRef.current += 1;
+    if (previewTimerRef.current) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     setSelectedPath(null);
     setPreview(null);
     setPreviewError(null);
     setPreviewLoading(false);
-    setPreviewCopied(false);
+    setPreviewCopyState('idle');
   }, [open, activeWorkspace?.id]);
 
   useEffect(() => {
@@ -106,50 +151,70 @@ export function VpsFilesDrawer({
 
   const tree = useMemo(() => buildWorkspaceTree(files), [files]);
 
+  const previewReady = Boolean(
+    preview &&
+    !previewLoading &&
+    !previewError &&
+    selectedPath &&
+    preview.path === selectedPath &&
+    activeWorkspace &&
+    preview.workspace_id === activeWorkspace.id,
+  );
+  const canInsertMention = Boolean(previewReady && selectedPath && activeSession);
+
   async function openFile(path: string): Promise<void> {
     if (!activeWorkspace) return;
     const workspaceId = activeWorkspace.id;
     const sequence = previewSeqRef.current + 1;
     previewSeqRef.current = sequence;
+    if (previewTimerRef.current) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     setSelectedPath(path);
     setPreview(null);
     setPreviewError(null);
-    setPreviewCopied(false);
+    setPreviewCopyState('idle');
     setPreviewLoading(true);
 
     try {
       const result = await api.workspaces.file(workspaceId, path);
-      if (previewSeqRef.current !== sequence) return;
+      if (previewSeqRef.current !== sequence || workspaceIdRef.current !== workspaceId) return;
       setPreview(result);
     } catch (caught) {
-      if (previewSeqRef.current !== sequence) return;
+      if (previewSeqRef.current !== sequence || workspaceIdRef.current !== workspaceId) return;
       setPreviewError(caught instanceof Error ? caught.message : 'Could not read this file.');
     } finally {
-      if (previewSeqRef.current === sequence) setPreviewLoading(false);
+      if (previewSeqRef.current === sequence && workspaceIdRef.current === workspaceId) {
+        setPreviewLoading(false);
+      }
     }
   }
 
   async function copyPreview(): Promise<void> {
-    if (!preview) return;
+    if (!previewReady || !preview) return;
+    const sequence = previewSeqRef.current;
     const ok = await copyTextToClipboard(preview.content);
-    if (!ok) return;
-    setPreviewCopied(true);
+    if (previewSeqRef.current !== sequence) return;
+    setPreviewCopyState(ok ? 'copied' : 'failed');
     if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
     previewTimerRef.current = setTimeout(() => {
-      setPreviewCopied(false);
+      if (previewSeqRef.current !== sequence) return;
+      setPreviewCopyState('idle');
       previewTimerRef.current = null;
     }, 1500);
   }
 
   function insertMention(): void {
-    if (!selectedPath) return;
+    if (!canInsertMention || !selectedPath) return;
     setQueuedPrompt(`@${selectedPath} `);
     setDrawer(null);
     onClose();
   }
 
-  const changed = files.filter((file) => file.git_status !== 'clean' && file.type === 'file');
-  const hasPlanFile = files.some((file) => file.path === 'PLAN.md' && file.type === 'file');
+  const hasPlanFile =
+    filesLoaded && files.some((file) => file.path === 'PLAN.md' && file.type === 'file');
+  const changedFiles = diffLoaded && diff ? diff.files : [];
 
   /**
    * A6: the server owns the slice. Sending `/next` is enough — the route reads
@@ -168,12 +233,39 @@ export function VpsFilesDrawer({
       <div className="border-t border-line pt-3 pb-3">
         <div className="flex items-center justify-between">
           <p className="label-micro">Workspace Files</p>
-          <span className="font-mono text-micro text-ink-secondary">{files.length} entries</span>
+          <span className="font-mono text-micro text-ink-secondary">
+            {filesLoaded ? `${files.length} entries` : '—'}
+          </span>
         </div>
-        {filesLoading && files.length === 0 ? (
+        {filesError ? (
+          <div
+            role="alert"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-crimson-text"
+          >
+            <span className="min-w-0 break-words">{filesError}</span>
+            <button
+              type="button"
+              onClick={() => void refreshFiles()}
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-crimson-border px-2.5 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Retry
+            </button>
+          </div>
+        ) : filesLoading && !filesLoaded ? (
           <div className="mt-2 flex flex-col gap-1.5" aria-hidden="true">
             <Skeleton className="h-3 w-3/4" />
             <Skeleton className="h-3 w-1/2" />
+          </div>
+        ) : !filesLoaded ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-ink-secondary">
+            <span>Workspace files unavailable.</span>
+            <button
+              type="button"
+              onClick={() => void refreshFiles()}
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Retry
+            </button>
           </div>
         ) : tree.length === 0 ? (
           <p className="mt-2 text-ui text-ink-secondary">No files found in the workspace.</p>
@@ -204,15 +296,30 @@ export function VpsFilesDrawer({
                 <button
                   type="button"
                   aria-label="Copy file content"
+                  disabled={!previewReady}
                   onClick={() => void copyPreview()}
-                  className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="inline-flex min-h-6 items-center rounded-md border border-line bg-surface px-2.5 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
                 >
-                  {previewCopied ? 'Copied ✓' : 'Copy'}
+                  <span aria-live="polite">
+                    {previewCopyState === 'copied'
+                      ? 'Copied ✓'
+                      : previewCopyState === 'failed'
+                        ? 'Copy failed'
+                        : 'Copy'}
+                  </span>
                 </button>
                 <button
                   type="button"
+                  disabled={!canInsertMention}
                   onClick={insertMention}
-                  className="rounded-md border border-line bg-surface px-2 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  title={
+                    !activeSession
+                      ? 'Start a session before inserting a file mention'
+                      : !previewReady
+                        ? 'Wait for the file preview to load'
+                        : undefined
+                  }
+                  className="inline-flex min-h-6 items-center rounded-md border border-line bg-surface px-2.5 py-1 text-micro text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
                 >
                   Insert @path in prompt
                 </button>
@@ -227,7 +334,7 @@ export function VpsFilesDrawer({
               <p role="alert" className="px-2 py-2 text-ui text-crimson-text">
                 {previewError}
               </p>
-            ) : preview ? (
+            ) : previewReady && preview ? (
               <>
                 <div className="max-h-64 overflow-auto p-2 font-mono text-code text-ink">
                   {tokenizeCode(preview.content).map((line) => (
@@ -254,7 +361,11 @@ export function VpsFilesDrawer({
                   </p>
                 ) : null}
               </>
-            ) : null}
+            ) : (
+              <p className="px-2 py-2 text-ui text-ink-secondary">
+                Preview unavailable for this file.
+              </p>
+            )}
           </div>
         ) : null}
       </div>
@@ -267,57 +378,122 @@ export function VpsFilesDrawer({
             onClick={() => {
               void refreshFiles();
               void refreshPlan();
+              void refreshDiff();
             }}
             aria-label="Refresh VPS files"
-            className="rounded p-1 text-ink-secondary hover:bg-elevated hover:text-ink"
+            className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <ArrowsClockwise
               aria-hidden="true"
-              className={cn('h-3 w-3', filesLoading && 'animate-spin')}
+              className={cn('h-3 w-3', (filesLoading || diffLoading) && 'animate-spin')}
             />
           </button>
         </div>
 
-        {filesLoading && files.length === 0 ? (
+        {diffError ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-crimson-text">
+            <span className="min-w-0 break-words">{diffError}</span>
+            <button
+              type="button"
+              onClick={() => void refreshDiff()}
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-crimson-border px-2.5 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Retry
+            </button>
+          </div>
+        ) : diffLoading && !diffLoaded ? (
           <div className="mt-2 flex flex-col gap-1.5" aria-hidden="true">
             <Skeleton className="h-3 w-3/4" />
             <Skeleton className="h-3 w-2/3" />
             <Skeleton className="h-3 w-1/2" />
           </div>
-        ) : changed.length === 0 ? (
+        ) : !diffLoaded || !diff ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-ink-secondary">
+            <span>Changed files unavailable.</span>
+            <button
+              type="button"
+              onClick={() => void refreshDiff()}
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Retry
+            </button>
+          </div>
+        ) : diff.files_changed === 0 ? (
           <p className="mt-2 text-ui text-ink-secondary">No files changed on the VPS.</p>
         ) : (
-          <ul className="mt-2 flex flex-col gap-0.5">
-            {changed.map((file) => (
-              <li key={file.path} className="flex items-center gap-1.5">
-                <NotePencil aria-hidden="true" className="h-3 w-3 shrink-0 text-amber-text" />
-                <span
-                  className="min-w-0 flex-1 truncate font-mono text-code text-ink"
-                  title={file.path}
-                >
-                  {file.path}
-                </span>
-                <span className="shrink-0 rounded border border-line bg-canvas px-1 font-mono text-micro text-amber-text">
-                  {file.git_status}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="mt-2 flex flex-col gap-0.5">
+              {changedFiles.map((file) => {
+                const counts = diffCount(file.additions, file.deletions);
+                return (
+                  <li key={file.path} className="flex items-center gap-1.5">
+                    <NotePencil aria-hidden="true" className="h-3 w-3 shrink-0 text-amber-text" />
+                    <span
+                      className="min-w-0 flex-1 truncate font-mono text-code text-ink"
+                      title={file.path}
+                    >
+                      {file.path}
+                    </span>
+                    {file.collapsed ? (
+                      <span className="shrink-0 rounded border border-line bg-canvas px-1 font-mono text-micro text-ink-secondary">
+                        collapsed
+                      </span>
+                    ) : null}
+                    <span className="shrink-0 rounded border border-line bg-canvas px-1 font-mono text-micro text-amber-text">
+                      {file.status}
+                    </span>
+                    {counts.added ? (
+                      <span className="shrink-0 font-mono text-micro text-emerald-text">
+                        +{counts.added}
+                      </span>
+                    ) : null}
+                    {counts.removed ? (
+                      <span className="shrink-0 font-mono text-micro text-crimson-text">
+                        -{counts.removed}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 font-mono text-code text-ink-secondary">
+              +{diff.additions} / -{diff.deletions} across {diff.files_changed} file(s)
+            </p>
+          </>
         )}
-
-        {diff && diff.files_changed > 0 ? (
-          <p className="mt-2 font-mono text-code text-ink-secondary">
-            +{diff.additions} / -{diff.deletions} across {diff.files_changed} file(s)
-          </p>
-        ) : null}
       </div>
 
       {/* F6: session attachments, separate from the Git changed-files list. */}
       <div className="border-t border-line pt-3 pb-3">
         <p className="label-micro">Attachments</p>
 
-        {attachmentsLoading && attachments.length === 0 ? (
+        {attachmentsError ? (
+          <div
+            role="alert"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-crimson-text"
+          >
+            <span className="min-w-0 break-words">{attachmentsError}</span>
+            <button
+              type="button"
+              onClick={() => setAttachmentsReload((current) => current + 1)}
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-crimson-border px-2.5 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Retry
+            </button>
+          </div>
+        ) : attachmentsLoading && !attachmentsLoaded ? (
           <p className="mt-2 text-ui text-ink-secondary">Loading attachments…</p>
+        ) : !attachmentsLoaded ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-ui text-ink-secondary">
+            <span>Attachments unavailable.</span>
+            <button
+              type="button"
+              onClick={() => setAttachmentsReload((current) => current + 1)}
+              className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Retry
+            </button>
+          </div>
         ) : attachments.length === 0 ? (
           <p className="mt-2 text-ui text-ink-secondary">No attachments in this session</p>
         ) : (
@@ -355,7 +531,7 @@ export function VpsFilesDrawer({
                       href={attachmentPreviewUrl(attachment.id)}
                       download={attachment.original_name}
                       aria-label={`Download ${attachment.original_name}`}
-                      className="shrink-0 rounded p-1 text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       <DownloadSimple aria-hidden="true" className="h-3.5 w-3.5" />
                     </a>
@@ -371,8 +547,33 @@ export function VpsFilesDrawer({
         <div className="mt-4 rounded-lg border border-line bg-card p-3">
           <p className="label-micro text-royal-text">PLAN.md Queue</p>
 
-          {plan === null ? (
+          {planError ? (
+            <div
+              role="alert"
+              className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-ui text-crimson-text"
+            >
+              <span className="min-w-0 break-words">{planError}</span>
+              <button
+                type="button"
+                onClick={() => void refreshPlan()}
+                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-crimson-border px-2.5 py-1 text-micro text-crimson-text hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Retry
+              </button>
+            </div>
+          ) : planLoading && !planLoaded ? (
             <p className="mt-1.5 text-ui text-royal-text">Reading PLAN.md…</p>
+          ) : !planLoaded || !plan ? (
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-ui text-ink-secondary">
+              <span>PLAN.md unavailable.</span>
+              <button
+                type="button"
+                onClick={() => void refreshPlan()}
+                className="inline-flex min-h-6 shrink-0 items-center rounded-md border border-line px-2.5 py-1 text-micro text-ink-secondary hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Retry
+              </button>
+            </div>
           ) : !plan.has_plan_md ? (
             <p className="mt-1.5 text-ui text-royal-text">
               {hasPlanFile
@@ -438,7 +639,7 @@ function FileTree({
           return (
             <li key={node.path}>
               <details open={depth === 0} className="group">
-                <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-1 py-0.5 text-ui text-ink-secondary hover:bg-elevated hover:text-ink">
+                <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 rounded px-1.5 py-1 text-ui text-ink-secondary hover:bg-elevated hover:text-ink">
                   <CaretRight
                     aria-hidden="true"
                     className="h-3 w-3 shrink-0 -rotate-90 transition-transform duration-150 group-open:rotate-0"
@@ -466,7 +667,7 @@ function FileTree({
               type="button"
               onClick={() => onSelect(node.path)}
               className={cn(
-                'flex w-full items-center gap-1 rounded px-1 py-0.5 text-start text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                'flex min-h-6 w-full items-center gap-1 rounded px-1.5 py-1 text-start text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                 selected
                   ? 'bg-elevated text-ink'
                   : 'text-ink-secondary hover:bg-elevated hover:text-ink',

@@ -20,7 +20,14 @@ import { useWorkspaceStore } from '@/store/workspace-store';
  * reads the live plan so `/next` is only advertised for runnable slices.
  */
 export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
-  const { activeWorkspace, openCloneModal, refresh } = useWorkspaceStore();
+  const {
+    workspaces,
+    openWorkspaceIds,
+    activeWorkspace,
+    selectWorkspace,
+    openCloneModal,
+    refresh,
+  } = useWorkspaceStore();
   const { plan } = useInspectorStore();
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
@@ -33,6 +40,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
   const [prs, setPrs] = useState<WorkspacePullRequest[]>([]);
   const [prsLoading, setPrsLoading] = useState(false);
   const [prsError, setPrsError] = useState<string | null>(null);
+  const [prsReload, setPrsReload] = useState(0);
   const [removeOpen, setRemoveOpen] = useState(false);
 
   const activeWorkspaceId = activeWorkspace?.id ?? null;
@@ -63,6 +71,17 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
       try {
         const result = await api.workspaces.prs(activeWorkspaceId);
         if (!cancelled) setPrs(result.data);
+        let all = result.data;
+        let pagination = result.pagination;
+        let offset = result.pagination.offset + result.data.length;
+        while (!cancelled && pagination.has_more) {
+          const page = await api.workspaces.prs(activeWorkspaceId, { limit: 100, offset });
+          if (page.data.length === 0) break;
+          all = [...all, ...page.data];
+          pagination = page.pagination;
+          offset = page.pagination.offset + page.data.length;
+        }
+        if (!cancelled) setPrs(all);
       } catch (caught) {
         if (!cancelled) {
           setPrs([]);
@@ -80,20 +99,82 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, prsReload]);
 
   if (!activeWorkspace) {
+    if (workspaces.length === 0) {
+      return (
+        <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
+          <Card>
+            <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
+              <h1 className="text-page-title text-ink">No repositories yet</h1>
+              <p className="max-w-sm text-body text-ink-secondary">
+                Clone a GitHub repository onto the VPS SSD to give the agent something to work on.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                <Button type="button" onClick={(event) => openCloneModal(event.currentTarget)}>
+                  Clone Your First Repo
+                </Button>
+                {onOpenTour ? (
+                  <Button type="button" variant="outline" onClick={onOpenTour}>
+                    Product Tour
+                  </Button>
+                ) : null}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      );
+    }
+
+    const openWorkspaces = openWorkspaceIds
+      .map((id) => workspaces.find((workspace) => workspace.id === id))
+      .filter((workspace): workspace is NonNullable<typeof workspace> => Boolean(workspace));
+
+    // Invariant: open tabs should always have an active selection. If a render
+    // ever observes open tabs without one, never claim all tabs are closed.
+    if (openWorkspaces.length > 0) {
+      return (
+        <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
+          <Card>
+            <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
+              <h1 className="text-page-title text-ink">Select an open repository</h1>
+              <p className="max-w-sm text-body text-ink-secondary">
+                An open repository tab is available. Choose it to continue.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                {openWorkspaces.map((workspace) => (
+                  <Button
+                    key={workspace.id}
+                    type="button"
+                    onClick={() => selectWorkspace(workspace.id)}
+                    className="max-w-full truncate"
+                  >
+                    Open {workspace.name}
+                  </Button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      );
+    }
+
     return (
       <div className={cn('mx-auto w-full px-6 py-10 sm:px-8', timelineMaxWidth)}>
         <Card>
           <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
-            <h1 className="text-page-title text-ink">No repositories yet</h1>
+            <h1 className="text-page-title text-ink">No open workspace</h1>
             <p className="max-w-sm text-body text-ink-secondary">
-              Clone a GitHub repository onto the VPS SSD to give the agent something to work on.
+              All repository tabs are closed. Choose a repository in the sidebar to reopen its tab.
             </p>
             <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-              <Button type="button" onClick={(event) => openCloneModal(event.currentTarget)}>
-                Clone Your First Repo
+              <Button
+                type="button"
+                onClick={() => selectWorkspace(workspaces[0]!.id)}
+                className="max-w-full truncate"
+              >
+                Open {workspaces[0]!.name}
               </Button>
               {onOpenTour ? (
                 <Button type="button" variant="outline" onClick={onOpenTour}>
@@ -142,127 +223,139 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
     >
       <Card>
         <CardContent className="p-4">
-          <p className="label-micro">Repository</p>
-          <p className="mt-1 break-all font-mono text-code text-ink">{activeWorkspace.repo_url}</p>
-          <p className="mt-2 break-all font-mono text-code text-ink-secondary">
-            {activeWorkspace.local_path}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {onOpenTour ? (
-              <Button type="button" variant="outline" size="sm" onClick={onOpenTour}>
-                Product Tour
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setRemoveOpen(true)}
-              className="border-crimson-border text-crimson-text hover:bg-crimson-bg"
-            >
-              Remove Repo
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Card>
-          <CardContent className="p-3">
-            <p className="label-micro">Branch</p>
-            <p className="mt-1 font-mono text-code text-ink">{activeWorkspace.default_branch}</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-3">
-            <p className="label-micro">Permission</p>
-            <p className="mt-1 flex items-center gap-1.5 text-code text-ink">
-              <ShieldCheck aria-hidden="true" className="h-3 w-3 text-ink-secondary" />
-              {PERMISSION_MODE_LABELS[activeWorkspace.default_permission_mode]}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-3">
-            <p className="label-micro">GitHub PAT</p>
-            <p className="mt-1 flex flex-wrap items-center gap-1.5">
-              <Key aria-hidden="true" className="h-3 w-3 text-ink-secondary" />
-              <Badge variant={activeWorkspace.has_github_pat ? 'secondary' : 'outline'}>
-                {activeWorkspace.has_github_pat ? 'configured' : 'not configured'}
-              </Badge>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="label-micro">Repository</p>
+              <p
+                className="mt-1 break-all font-mono text-code text-ink"
+                title={activeWorkspace.repo_url}
+              >
+                {activeWorkspace.repo_url}
+              </p>
+              <p
+                className="mt-1 break-all font-mono text-code text-ink-secondary"
+                title={activeWorkspace.local_path}
+              >
+                {activeWorkspace.local_path}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {onOpenTour ? (
+                <Button type="button" variant="outline" size="sm" onClick={onOpenTour}>
+                  Product Tour
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={patSaving}
-                onClick={() => {
-                  setPatFormOpen((open) => !open);
-                  setPatError(null);
-                }}
+                onClick={() => setRemoveOpen(true)}
+                className="border-crimson-border text-crimson-text hover:bg-crimson-bg"
               >
-                {activeWorkspace.has_github_pat ? 'Rotate PAT' : 'Add PAT'}
+                Remove Repo
               </Button>
-            </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
-            {patFormOpen ? (
-              <form
-                onSubmit={(event) => void handleSavePat(event)}
-                className="mt-2 flex flex-col gap-1.5"
-              >
-                <label htmlFor={patInputId} className="sr-only">
-                  GitHub PAT
-                </label>
-                <input
-                  id={patInputId}
-                  type="password"
-                  autoComplete="off"
-                  value={patValue}
-                  disabled={patSaving}
-                  onChange={(event) => setPatValue(event.target.value)}
-                  placeholder="Paste a fine-grained PAT"
-                  className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
-                />
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={patSaving || patValue.trim().length === 0}
-                  >
-                    {patSaving ? (
-                      <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                    ) : null}
-                    <span>{patSaving ? 'Saving…' : 'Save PAT'}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={patSaving}
-                    onClick={() => {
-                      setPatFormOpen(false);
-                      setPatValue('');
-                      setPatError(null);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-                <p className="text-micro text-ink-secondary">
-                  Stored encrypted; never shown again.
-                </p>
-              </form>
-            ) : null}
-
-            {patError ? (
-              <p role="alert" className="mt-1.5 text-micro text-crimson-text">
-                {patError}
+      <Card>
+        <CardContent className="p-3">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="min-w-0">
+              <p className="label-micro">Branch</p>
+              <p className="mt-1 break-all font-mono text-code text-ink">
+                {activeWorkspace.default_branch}
               </p>
-            ) : null}
-          </CardContent>
-        </Card>
-      </div>
+            </div>
+
+            <div className="min-w-0">
+              <p className="label-micro">Permission</p>
+              <p className="mt-1 flex items-center gap-1.5 text-code text-ink">
+                <ShieldCheck aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-secondary" />
+                {PERMISSION_MODE_LABELS[activeWorkspace.default_permission_mode]}
+              </p>
+            </div>
+
+            <div className="min-w-0">
+              <p className="label-micro">GitHub PAT</p>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <Key aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-secondary" />
+                <Badge variant={activeWorkspace.has_github_pat ? 'secondary' : 'outline'}>
+                  {activeWorkspace.has_github_pat ? 'configured' : 'not configured'}
+                </Badge>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={patSaving}
+                  onClick={() => {
+                    setPatFormOpen((open) => !open);
+                    setPatError(null);
+                  }}
+                >
+                  {activeWorkspace.has_github_pat ? 'Rotate PAT' : 'Add PAT'}
+                </Button>
+              </div>
+
+              {patFormOpen ? (
+                <form
+                  onSubmit={(event) => void handleSavePat(event)}
+                  className="mt-2 flex flex-col gap-1.5"
+                >
+                  <label htmlFor={patInputId} className="sr-only">
+                    GitHub PAT
+                  </label>
+                  <input
+                    id={patInputId}
+                    type="password"
+                    autoComplete="off"
+                    value={patValue}
+                    disabled={patSaving}
+                    onChange={(event) => setPatValue(event.target.value)}
+                    placeholder="Paste a fine-grained PAT"
+                    className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={patSaving || patValue.trim().length === 0}
+                    >
+                      {patSaving ? (
+                        <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      <span>{patSaving ? 'Saving…' : 'Save PAT'}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={patSaving}
+                      onClick={() => {
+                        setPatFormOpen(false);
+                        setPatValue('');
+                        setPatError(null);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                  <p className="text-micro text-ink-secondary">
+                    Stored encrypted; never shown again.
+                  </p>
+                </form>
+              ) : null}
+
+              {patError ? (
+                <p role="alert" className="mt-1.5 text-micro text-crimson-text">
+                  {patError}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {hasRunnablePlan ? (
         <Card className="border-royal-border bg-royal">
@@ -286,9 +379,20 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: () => void }) {
               Loading shipped pull requests…
             </p>
           ) : prsError ? (
-            <p role="alert" className="mt-1.5 text-ui text-crimson-text">
-              {prsError}
-            </p>
+            <div
+              role="alert"
+              className="mt-1.5 flex flex-wrap items-center gap-2 text-ui text-crimson-text"
+            >
+              <span>{prsError}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPrsReload((current) => current + 1)}
+              >
+                Retry
+              </Button>
+            </div>
           ) : prs.length === 0 ? (
             <p className="mt-1.5 text-ui text-ink-secondary">
               No pull requests shipped from this workspace yet.

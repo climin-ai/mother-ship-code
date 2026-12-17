@@ -1,14 +1,18 @@
+import { useEffect, useMemo, useRef } from 'react';
 import { HardDrives, Plus, SidebarSimple, X } from '@phosphor-icons/react';
-import { shellIndicator } from '@/lib/capabilities';
+import { shellState } from '@/lib/capabilities';
 import { usePreferences } from '@/lib/preferences';
 import { cn, formatBytes, formatTokensPerSecond } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { MothershipMark } from '@/components/brand/MothershipMark';
+import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 interface TopWorkspaceBarProps {
   /** Live throughput from the streaming run; 0 when idle. */
   tokensPerSecond?: number;
+  /** Whether a run is currently streaming; the top-bar readout is live-only. */
+  streaming?: boolean;
 }
 
 /**
@@ -17,9 +21,10 @@ interface TopWorkspaceBarProps {
  * Each tab maps to one cloned repository on the VPS SSD. Tabs scroll
  * horizontally so a narrow laptop never breaks the 44px bar.
  */
-export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
+export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopWorkspaceBarProps) {
   const {
     workspaces,
+    openWorkspaceIds,
     activeWorkspace,
     system,
     sidebarCollapsed,
@@ -33,8 +38,26 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
   } = useWorkspaceStore();
 
   const preferences = usePreferences();
-  const shell = shellIndicator(system);
-  const throughputActive = tokensPerSecond > 0;
+  const { activeSession, liveMode, livePermissionMode } = useSessionStore();
+  const effectiveShell = shellState(
+    system,
+    liveMode ?? activeSession?.mode ?? null,
+    livePermissionMode ?? activeSession?.permission_mode ?? null,
+  );
+  const shell = effectiveShell.available ? null : effectiveShell;
+  const throughputActive = streaming && tokensPerSecond > 0;
+  const activeTabRef = useRef<HTMLDivElement>(null);
+  const openWorkspaces = useMemo(
+    () =>
+      openWorkspaceIds
+        .map((id) => workspaces.find((workspace) => workspace.id === id))
+        .filter((workspace): workspace is NonNullable<typeof workspace> => Boolean(workspace)),
+    [openWorkspaceIds, workspaces],
+  );
+
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [activeWorkspace?.id, openWorkspaceIds.length]);
 
   return (
     <header className="flex h-[44px] shrink-0 items-center gap-2 overflow-hidden border-b border-line bg-sidebar px-2.5 ps-[max(0.625rem,env(safe-area-inset-left))] pe-[max(0.625rem,env(safe-area-inset-right))]">
@@ -96,11 +119,20 @@ export function TopWorkspaceBar({ tokensPerSecond = 0 }: TopWorkspaceBarProps) {
         aria-label="Open workspaces"
         className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto"
       >
-        {workspaces.map((workspace) => {
+        {openWorkspaces.length === 0 ? (
+          <span className="self-center px-2 font-mono text-micro text-ink-secondary">
+            No open tabs
+          </span>
+        ) : null}
+        {openWorkspaces.map((workspace) => {
           const isActive = workspace.id === activeWorkspace?.id;
 
           return (
-            <div key={workspace.id} className="flex shrink-0 items-stretch">
+            <div
+              key={workspace.id}
+              ref={isActive ? activeTabRef : undefined}
+              className="flex shrink-0 items-stretch"
+            >
               <button
                 type="button"
                 onClick={() => selectWorkspace(workspace.id)}

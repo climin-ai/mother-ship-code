@@ -36,7 +36,7 @@ function Toast({ className, ...props }: React.ComponentProps<typeof ToastPrimiti
   return (
     <ToastPrimitive.Toast
       className={cn(
-        'group/toast pointer-events-auto absolute end-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-2xl border bg-popover text-popover-foreground shadow-lg will-change-transform select-none focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        'group/toast pointer-events-auto absolute end-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-lg border border-border bg-popover text-popover-foreground shadow-popover will-change-transform select-none focus-visible:border-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         '[--gap:0.75rem] [--height:var(--toast-front-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset,0px)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-y,0px))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]',
         'h-(--height) [transform:translateX(var(--toast-swipe-x,0px))_translateY(calc(var(--toast-swipe-y,0px)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms] data-swiping:transition-none',
         "after:absolute after:top-full after:start-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
@@ -75,7 +75,12 @@ function ToastTitle({
   className,
   ...props
 }: React.ComponentProps<typeof ToastPrimitive.ToastTitle>) {
-  return <ToastPrimitive.ToastTitle className={cn('text-sm font-medium', className)} {...props} />;
+  return (
+    <ToastPrimitive.ToastTitle
+      className={cn('text-ui font-medium text-ink', className)}
+      {...props}
+    />
+  );
 }
 
 function ToastDescription({
@@ -84,7 +89,7 @@ function ToastDescription({
 }: React.ComponentProps<typeof ToastPrimitive.ToastDescription>) {
   return (
     <ToastPrimitive.ToastDescription
-      className={cn('text-sm text-muted-foreground', className)}
+      className={cn('text-ui text-ink-secondary', className)}
       {...props}
     />
   );
@@ -137,7 +142,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
   }
 
   if (type === 'error') {
-    icon = <XCircleIcon className="text-destructive" aria-hidden="true" />;
+    icon = <XCircleIcon className="text-error-text" aria-hidden="true" />;
   }
 
   if (type === 'loading') {

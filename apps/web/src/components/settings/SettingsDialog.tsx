@@ -24,6 +24,9 @@ import {
   type PricingFilter,
 } from '@/lib/model-filters';
 import { buildProviderCreateInput } from '@/lib/provider-form';
+import { shellCapability } from '@/lib/capabilities';
+import { getTabbableElements, isVisibleElement } from '@/lib/focus';
+import { useEscapeKey } from '@/hooks/use-escape-key';
 import { resetWelcomeTour } from '@/lib/welcome-tour';
 import { MothershipMark } from '@/components/brand/MothershipMark';
 import { RemoveWorkspaceDialog } from '@/components/modals/RemoveWorkspaceDialog';
@@ -135,6 +138,7 @@ export function SettingsDialog({
     workspaces,
     system,
     healthy,
+    healthLoading,
     refresh,
     openCloneModal,
   } = useWorkspaceStore();
@@ -154,6 +158,9 @@ export function SettingsDialog({
   const [providerError, setProviderError] = useState<string | null>(null);
   const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [confirmRemoveProviderId, setConfirmRemoveProviderId] = useState<string | null>(null);
+  const [providerActionId, setProviderActionId] = useState<string | null>(null);
+  const [providerActionKind, setProviderActionKind] = useState<'default' | 'remove' | null>(null);
+  const [modelActionId, setModelActionId] = useState<string | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectName, setConnectName] = useState('');
   const [connectBaseUrl, setConnectBaseUrl] = useState('');
@@ -168,6 +175,9 @@ export function SettingsDialog({
     Record<string, { source: string; warning?: string }>
   >({});
   const [settingsModelLoading, setSettingsModelLoading] = useState<Record<string, boolean>>({});
+  const [modelsRefreshing, setModelsRefreshing] = useState(false);
+  const settingsModelsLoadedRef = useRef<Set<string>>(new Set());
+  const modelInFlightRef = useRef<Set<string>>(new Set());
   const [modelQuery, setModelQuery] = useState('');
   const [modelPricingFilter, setModelPricingFilter] = useState<PricingFilter>('all');
   const [modelError, setModelError] = useState<string | null>(null);
@@ -185,40 +195,64 @@ export function SettingsDialog({
     if (needle.length === 0) return SECTIONS;
     return SECTIONS.filter((section) => section.label.toLowerCase().includes(needle));
   }, [sectionQuery]);
+  const activeSectionVisible = filteredSections.some((section) => section.id === activeSection);
+  const showSearchFallback = sectionQuery.trim().length > 0 && !activeSectionVisible;
 
-  const loadProviderModels = useCallback(async (providerId: string): Promise<void> => {
-    const sequence = (modelSeqRef.current.get(providerId) ?? 0) + 1;
-    modelSeqRef.current.set(providerId, sequence);
-    setSettingsModelLoading((current) => ({ ...current, [providerId]: true }));
-    try {
-      const response = await api.providers.models(providerId);
-      if (modelSeqRef.current.get(providerId) !== sequence) return;
-      setSettingsModels((current) => ({ ...current, [providerId]: response.data }));
-      setSettingsModelMeta((current) => ({
-        ...current,
-        [providerId]: {
-          source: response.source,
-          ...(response.warning ? { warning: response.warning } : {}),
-        },
-      }));
-    } catch (caught) {
-      if (modelSeqRef.current.get(providerId) !== sequence) return;
-      setSettingsModelMeta((current) => ({
-        ...current,
-        [providerId]: {
-          source: 'fallback',
-          warning:
-            caught instanceof ApiClientError
-              ? caught.message
-              : 'Could not load live models from provider; showing saved defaults.',
-        },
-      }));
-    } finally {
-      if (modelSeqRef.current.get(providerId) === sequence) {
-        setSettingsModelLoading((current) => ({ ...current, [providerId]: false }));
+  const loadProviderModels = useCallback(
+    async (providerId: string, force = false): Promise<void> => {
+      if (modelInFlightRef.current.has(providerId)) return;
+      if (!force && settingsModelsLoadedRef.current.has(providerId)) return;
+
+      modelInFlightRef.current.add(providerId);
+      const sequence = (modelSeqRef.current.get(providerId) ?? 0) + 1;
+      modelSeqRef.current.set(providerId, sequence);
+      setSettingsModelLoading((current) => ({ ...current, [providerId]: true }));
+      try {
+        const response = await api.providers.models(providerId);
+        if (modelSeqRef.current.get(providerId) !== sequence) return;
+        settingsModelsLoadedRef.current.add(providerId);
+        setSettingsModels((current) => ({ ...current, [providerId]: response.data }));
+        setSettingsModelMeta((current) => ({
+          ...current,
+          [providerId]: {
+            source: response.source,
+            ...(response.warning ? { warning: response.warning } : {}),
+          },
+        }));
+      } catch (caught) {
+        if (modelSeqRef.current.get(providerId) !== sequence) return;
+        settingsModelsLoadedRef.current.delete(providerId);
+        setSettingsModelMeta((current) => ({
+          ...current,
+          [providerId]: {
+            source: 'fallback',
+            warning:
+              caught instanceof ApiClientError
+                ? caught.message
+                : 'Could not load live models from provider; showing saved defaults.',
+          },
+        }));
+      } finally {
+        modelInFlightRef.current.delete(providerId);
+        if (modelSeqRef.current.get(providerId) === sequence) {
+          setSettingsModelLoading((current) => ({ ...current, [providerId]: false }));
+        }
       }
+    },
+    [],
+  );
+
+  async function refreshAllModels(): Promise<void> {
+    if (modelsRefreshing) return;
+    const connected = providers.filter((provider) => provider.has_api_key);
+    if (connected.length === 0) return;
+    setModelsRefreshing(true);
+    try {
+      await Promise.allSettled(connected.map((provider) => loadProviderModels(provider.id, true)));
+    } finally {
+      setModelsRefreshing(false);
     }
-  }, []);
+  }
 
   // Opening settings re-reads the preference so it can never show stale state.
   useEffect(() => {
@@ -226,6 +260,7 @@ export function SettingsDialog({
   }, [settingsOpen]);
 
   const panelRef = useRef<HTMLElement | null>(null);
+  const pendingRestoreRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -233,26 +268,49 @@ export function SettingsDialog({
     panelRef.current?.focus();
   }, [settingsOpen]);
 
+  // Escape (event.key === 'Escape') closes only the topmost Settings layer. A
+  // nested confirm dialog (removeOpen) owns Escape itself; inline confirm/connect
+  // forms close first.
+  useEscapeKey(
+    settingsOpen,
+    () => {
+      if (removeOpen) return false;
+      if (confirmRemoveProviderId) {
+        const providerId = confirmRemoveProviderId;
+        setConfirmRemoveProviderId(null);
+        requestAnimationFrame(() => {
+          const trigger = Array.from(
+            panelRef.current?.querySelectorAll<HTMLElement>('[data-provider-remove-trigger]') ?? [],
+          ).find((element) => element.dataset.providerRemoveTrigger === providerId);
+          trigger?.focus();
+        });
+        return true;
+      }
+      if (connectOpen) {
+        setConnectOpen(false);
+        setConnectApiKey('');
+        setConnectError(null);
+        return true;
+      }
+      closeSettings();
+      return true;
+    },
+    30,
+  );
+
   useEffect(() => {
     if (!settingsOpen) return;
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape') {
-        if (removeOpen) return;
-        event.preventDefault();
-        closeSettings();
-        return;
-      }
-      if (event.key !== 'Tab' || !panelRef.current) return;
-      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
-      );
+      if (event.key !== 'Tab' || !panelRef.current || removeOpen) return;
+      const focusable = getTabbableElements(panelRef.current);
       if (focusable.length === 0) return;
       const first = focusable[0] as HTMLElement;
       const last = focusable[focusable.length - 1] as HTMLElement;
-      if (event.shiftKey && document.activeElement === first) {
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !panelRef.current.contains(active))) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (active === last || !panelRef.current.contains(active))) {
         event.preventDefault();
         first.focus();
       }
@@ -279,10 +337,56 @@ export function SettingsDialog({
     for (const provider of connected) void loadProviderModels(provider.id);
   }, [settingsOpen, activeSection, connectedProviderKey, loadProviderModels]);
 
-  function closeSettings(): void {
-    setSettingsOpen(false);
-    settingsTrigger?.focus();
+  function clearSensitiveDrafts(): void {
+    setProviderKeys({});
+    setProjectPats({});
+    setConnectApiKey('');
+    setConnectError(null);
+    setConfirmRemoveProviderId(null);
   }
+
+  function closeSettings(): void {
+    clearSensitiveDrafts();
+    setSectionQuery('');
+    pendingRestoreRef.current = settingsTrigger;
+    setSettingsOpen(false);
+  }
+
+  // Focus restoration runs after the overlay has closed. If the opening trigger
+  // was the mobile sidebar Settings button (now hidden), fall back to the
+  // visible mobile sidebar trigger.
+  useEffect(() => {
+    if (settingsOpen) return;
+    const pending = pendingRestoreRef.current;
+    if (!pending) return;
+    pendingRestoreRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      if (isVisibleElement(settingsTrigger)) {
+        settingsTrigger?.focus();
+        return;
+      }
+      const fallback = document.getElementById('mobile-sidebar-trigger');
+      if (isVisibleElement(fallback)) {
+        fallback.focus();
+        return;
+      }
+      if (isVisibleElement(pending)) pending.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [settingsOpen, settingsTrigger]);
+
+  // Any path that closes Settings drops secret drafts from memory.
+  useEffect(() => {
+    if (settingsOpen) return;
+    setProviderKeys({});
+    setProjectPats({});
+    setConnectApiKey('');
+    setConnectError(null);
+    setConfirmRemoveProviderId(null);
+    setConnectOpen(false);
+    setModelsRefreshing(false);
+    setSectionQuery('');
+  }, [settingsOpen]);
 
   function choose(next: ThemePreference, focus = false): void {
     setThemePreference(next);
@@ -368,6 +472,9 @@ export function SettingsDialog({
   }
 
   async function handleSetDefaultProvider(providerId: string): Promise<void> {
+    if (providerActionId) return;
+    setProviderActionId(providerId);
+    setProviderActionKind('default');
     setProviderError(null);
     try {
       await api.providers.update(providerId, { is_default: true });
@@ -376,23 +483,40 @@ export function SettingsDialog({
       setProviderError(
         caught instanceof ApiClientError ? caught.message : 'Could not set the default provider.',
       );
+    } finally {
+      setProviderActionId(null);
+      setProviderActionKind(null);
     }
   }
 
   async function handleRemoveProvider(providerId: string): Promise<void> {
+    if (providerActionId) return;
+    setProviderActionId(providerId);
+    setProviderActionKind('remove');
     setProviderError(null);
     try {
       await api.providers.remove(providerId);
       setConfirmRemoveProviderId(null);
+      settingsModelsLoadedRef.current.delete(providerId);
+      setProviderKeys((current) => {
+        const next = { ...current };
+        delete next[providerId];
+        return next;
+      });
       await refreshProviders();
     } catch (caught) {
       setProviderError(
         caught instanceof ApiClientError ? caught.message : 'Could not remove the provider.',
       );
+    } finally {
+      setProviderActionId(null);
+      setProviderActionKind(null);
     }
   }
 
   async function handleSetDefaultModel(providerId: string, modelId: string): Promise<void> {
+    if (modelActionId) return;
+    setModelActionId(`${providerId}:${modelId}`);
     setModelError(null);
     try {
       await api.providers.update(providerId, { default_model: modelId, is_default: true });
@@ -401,6 +525,8 @@ export function SettingsDialog({
       setModelError(
         caught instanceof ApiClientError ? caught.message : 'Could not set the default model.',
       );
+    } finally {
+      setModelActionId(null);
     }
   }
 
@@ -462,7 +588,7 @@ export function SettingsDialog({
       aria-modal="true"
       aria-label="Settings"
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-canvas focus:outline-none"
+      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-canvas focus:outline-hidden"
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-sidebar px-3">
         <button type="button" onClick={closeSettings} className={buttonClass}>
@@ -537,11 +663,20 @@ export function SettingsDialog({
             <select
               id="settings-mobile-section"
               aria-label="Settings section"
-              value={activeSection}
+              value={activeSectionVisible ? activeSection : ''}
               onChange={(event) => setActiveSection(event.target.value as SettingsSection)}
               className={cn(fieldClass, 'w-full font-sans text-ui')}
             >
-              {SECTIONS.map((section) => (
+              {filteredSections.length === 0 ? (
+                <option value="" disabled>
+                  No matching settings
+                </option>
+              ) : !activeSectionVisible ? (
+                <option value="" disabled>
+                  Select a section
+                </option>
+              ) : null}
+              {filteredSections.map((section) => (
                 <option key={section.id} value={section.id}>
                   {section.label}
                 </option>
@@ -551,16 +686,43 @@ export function SettingsDialog({
 
           <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
-              {activeSection === 'preferences' ? (
+              {showSearchFallback ? (
+                <div className="flex flex-col gap-3">
+                  <SectionHeading
+                    title="Settings search"
+                    description={
+                      filteredSections.length === 0
+                        ? 'No settings sections match that search.'
+                        : 'Choose a matching section to view it.'
+                    }
+                  />
+                  {filteredSections.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {filteredSections.map((section) => (
+                        <button
+                          key={section.id}
+                          type="button"
+                          onClick={() => setActiveSection(section.id)}
+                          className="inline-flex min-h-8 items-center rounded-md border border-line bg-card px-3 py-1.5 text-ui text-ink transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                          {section.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {!showSearchFallback && activeSection === 'preferences' ? (
                 <>
                   <SectionHeading
                     title="Preferences"
                     description="Real workspace controls — every toggle changes the live app."
                   />
-                  <div className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-card px-3 py-2">
+                  <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-card">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                       <span className="text-ui text-ink">Timeline width</span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-0.5 rounded-md border border-line bg-canvas p-0.5">
                         {(['comfortable', 'wide'] as const).map((width) => (
                           <button
                             key={width}
@@ -568,10 +730,10 @@ export function SettingsDialog({
                             aria-pressed={preferences.timelineWidth === width}
                             onClick={() => setPreferences({ timelineWidth: width })}
                             className={cn(
-                              'rounded-md border px-2 py-1 text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                              'rounded border px-2 py-1 text-ui transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                               preferences.timelineWidth === width
                                 ? 'border-border bg-elevated text-ink'
-                                : 'border-line bg-card text-ink-secondary hover:bg-elevated hover:text-ink',
+                                : 'border-transparent text-ink-secondary hover:bg-elevated hover:text-ink',
                             )}
                           >
                             {width === 'comfortable' ? 'Comfortable' : 'Wide'}
@@ -604,7 +766,7 @@ export function SettingsDialog({
                       checked={preferences.showWelcomeTour}
                       onChange={(checked) => setPreferences({ showWelcomeTour: checked })}
                     />
-                    <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid gap-2 px-3 py-2 sm:grid-cols-2">
                       <label className="flex flex-col gap-1 text-ui text-ink-secondary">
                         Default composer mode
                         <select
@@ -644,7 +806,7 @@ export function SettingsDialog({
                 </>
               ) : null}
 
-              {activeSection === 'appearance' ? (
+              {!showSearchFallback && activeSection === 'appearance' ? (
                 <>
                   <SectionHeading
                     title="Appearance"
@@ -718,17 +880,17 @@ export function SettingsDialog({
                 </>
               ) : null}
 
-              {activeSection === 'shortcuts' ? (
+              {!showSearchFallback && activeSection === 'shortcuts' ? (
                 <>
                   <SectionHeading
                     title="Shortcuts"
                     description="Keyboard-first controls across the workspace."
                   />
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-card">
                     {SHORTCUTS.map((shortcut) => (
                       <div
                         key={shortcut.keys}
-                        className="flex items-center justify-between gap-2 rounded-md border border-line bg-card px-3 py-2"
+                        className="flex items-center justify-between gap-2 px-3 py-2"
                       >
                         <span className="text-ui text-ink-secondary">{shortcut.action}</span>
                         <span className="shrink-0 rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-code text-ink">
@@ -740,7 +902,7 @@ export function SettingsDialog({
                 </>
               ) : null}
 
-              {activeSection === 'providers' ? (
+              {!showSearchFallback && activeSection === 'providers' ? (
                 <>
                   <SectionHeading
                     title="Providers"
@@ -769,7 +931,10 @@ export function SettingsDialog({
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="truncate text-ui font-medium text-ink">
+                              <p
+                                className="truncate text-ui font-medium text-ink"
+                                title={provider.name}
+                              >
                                 {provider.name}
                               </p>
                               <p className="truncate font-mono text-code text-ink-secondary">
@@ -794,10 +959,14 @@ export function SettingsDialog({
                               ) : (
                                 <button
                                   type="button"
+                                  disabled={providerActionId !== null}
                                   onClick={() => void handleSetDefaultProvider(provider.id)}
                                   className={cn(buttonClass, 'px-2 py-1 text-micro')}
                                 >
-                                  Set default
+                                  {providerActionId === provider.id &&
+                                  providerActionKind === 'default'
+                                    ? 'Saving…'
+                                    : 'Set default'}
                                 </button>
                               )}
                             </div>
@@ -848,10 +1017,14 @@ export function SettingsDialog({
                                 <>
                                   <button
                                     type="button"
+                                    disabled={providerActionId !== null}
                                     onClick={() => void handleRemoveProvider(provider.id)}
-                                    className="rounded-md border border-crimson-border bg-crimson-bg px-2 py-1 text-micro text-crimson-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    className="rounded-md border border-crimson-border bg-crimson-bg px-2 py-1 text-micro text-crimson-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-ink-secondary"
                                   >
-                                    Confirm remove
+                                    {providerActionId === provider.id &&
+                                    providerActionKind === 'remove'
+                                      ? 'Removing…'
+                                      : 'Confirm remove'}
                                   </button>
                                   <button
                                     type="button"
@@ -864,6 +1037,7 @@ export function SettingsDialog({
                               ) : (
                                 <button
                                   type="button"
+                                  data-provider-remove-trigger={provider.id}
                                   onClick={() => setConfirmRemoveProviderId(provider.id)}
                                   className={cn(
                                     buttonClass,
@@ -979,7 +1153,11 @@ export function SettingsDialog({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setConnectOpen(false)}
+                          onClick={() => {
+                            setConnectOpen(false);
+                            setConnectApiKey('');
+                            setConnectError(null);
+                          }}
                           className={buttonClass}
                         >
                           Cancel
@@ -990,7 +1168,7 @@ export function SettingsDialog({
                 </>
               ) : null}
 
-              {activeSection === 'models' ? (
+              {!showSearchFallback && activeSection === 'models' ? (
                 <>
                   <SectionHeading
                     title="Models"
@@ -1015,17 +1193,18 @@ export function SettingsDialog({
                     />
                     <button
                       type="button"
-                      onClick={() => {
-                        for (const provider of connectedProviders) {
-                          void loadProviderModels(provider.id);
-                        }
-                      }}
+                      disabled={
+                        modelsRefreshing ||
+                        connectedProviders.some((provider) => settingsModelLoading[provider.id])
+                      }
+                      onClick={() => void refreshAllModels()}
                       className={buttonClass}
                     >
-                      {connectedProviders.some((provider) => settingsModelLoading[provider.id]) ? (
+                      {modelsRefreshing ||
+                      connectedProviders.some((provider) => settingsModelLoading[provider.id]) ? (
                         <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                       ) : null}
-                      <span>Refresh</span>
+                      <span>{modelsRefreshing ? 'Refreshing…' : 'Refresh'}</span>
                     </button>
                   </div>
                   <div
@@ -1060,6 +1239,20 @@ export function SettingsDialog({
                     </p>
                   ) : null}
 
+                  {(() => {
+                    const failed = connectedProviders.filter(
+                      (provider) => settingsModelMeta[provider.id]?.warning,
+                    );
+                    if (failed.length === 0) return null;
+                    return (
+                      <p role="status" className="text-ui text-amber-text">
+                        {failed.length === connectedProviders.length
+                          ? 'Could not refresh live models from any provider; showing saved defaults.'
+                          : `Showing saved defaults for ${failed.length} of ${connectedProviders.length} providers: ${failed.map((provider) => provider.name).join(', ')}.`}
+                      </p>
+                    );
+                  })()}
+
                   {modelRowsByProvider.map(({ provider, models }) => {
                     const filtered = filterModels(models, {
                       query: modelQuery,
@@ -1084,7 +1277,9 @@ export function SettingsDialog({
                           >
                             <div className="min-w-0">
                               <p className="flex flex-wrap items-center gap-1.5 text-ui text-ink">
-                                <span className="truncate">{model.label}</span>
+                                <span className="truncate" title={model.label}>
+                                  {model.label}
+                                </span>
                                 {model.supports_vision ? (
                                   <span className="rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
                                     Vision
@@ -1101,7 +1296,10 @@ export function SettingsDialog({
                                   </span>
                                 ) : null}
                               </p>
-                              <p className="truncate font-mono text-code text-ink-secondary">
+                              <p
+                                className="truncate font-mono text-code text-ink-secondary"
+                                title={model.id}
+                              >
                                 {model.id}
                                 {model.context_limit
                                   ? ` · ${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k tokens`
@@ -1115,10 +1313,13 @@ export function SettingsDialog({
                             ) : (
                               <button
                                 type="button"
+                                disabled={modelActionId !== null}
                                 onClick={() => void handleSetDefaultModel(provider.id, model.id)}
                                 className={cn(buttonClass, 'px-2 py-1 text-micro')}
                               >
-                                Set default
+                                {modelActionId === `${provider.id}:${model.id}`
+                                  ? 'Saving…'
+                                  : 'Set default'}
                               </button>
                             )}
                           </div>
@@ -1135,7 +1336,7 @@ export function SettingsDialog({
                 </>
               ) : null}
 
-              {activeSection === 'projects' ? (
+              {!showSearchFallback && activeSection === 'projects' ? (
                 <>
                   <SectionHeading
                     title="Projects"
@@ -1256,11 +1457,11 @@ export function SettingsDialog({
                 </>
               ) : null}
 
-              {activeSection === 'server' ? (
+              {!showSearchFallback && activeSection === 'server' ? (
                 <>
                   <SectionHeading
                     title="Server & Security"
-                    description="Live VPS health, D2.1 shell policy and session security."
+                    description="Live VPS health, shell policy and session security."
                   />
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md border border-line bg-card p-3">
@@ -1274,10 +1475,14 @@ export function SettingsDialog({
                       <p
                         className={cn(
                           'mt-1 font-mono text-code',
-                          healthy ? 'text-emerald-text' : 'text-crimson-text',
+                          healthLoading
+                            ? 'text-ink-secondary'
+                            : healthy
+                              ? 'text-emerald-text'
+                              : 'text-crimson-text',
                         )}
                       >
-                        {healthy ? 'healthy' : 'unavailable'}
+                        {healthLoading ? 'checking…' : healthy ? 'healthy' : 'unavailable'}
                       </p>
                     </div>
                     <div className="rounded-md border border-line bg-card p-3 sm:col-span-2">
@@ -1295,9 +1500,18 @@ export function SettingsDialog({
                       </p>
                     </div>
                     <div className="rounded-md border border-line bg-card p-3">
-                      <p className="label-micro">D2.1 Shell Policy</p>
-                      <p className="mt-1 text-ui text-amber-text">
-                        {system && !system.run_command_enabled ? 'Shell disabled' : 'Shell enabled'}
+                      <p className="label-micro">Shell Policy</p>
+                      <p
+                        className={cn(
+                          'mt-1 text-ui',
+                          shellCapability(system) === 'disabled' ? 'text-amber-text' : 'text-ink',
+                        )}
+                      >
+                        {shellCapability(system) === 'disabled'
+                          ? 'Shell disabled'
+                          : shellCapability(system) === 'enabled'
+                            ? 'Shell enabled'
+                            : 'Shell unavailable'}
                       </p>
                       <p className="mt-1 text-micro text-ink-secondary">
                         `run_command` is refused before process spawn in production.
@@ -1327,7 +1541,7 @@ export function SettingsDialog({
                 </>
               ) : null}
 
-              {activeSection === 'about' ? (
+              {!showSearchFallback && activeSection === 'about' ? (
                 <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-3 py-6 text-center">
                   <MothershipMark className="h-12 w-12" />
                   <h2 className="text-page-title text-ink">Mothership Code</h2>
@@ -1413,7 +1627,7 @@ function PreferenceToggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-3 rounded-md border border-line bg-card px-3 py-2 text-ui text-ink">
+    <label className="flex items-center justify-between gap-3 px-3 py-2 text-ui text-ink">
       <span>{label}</span>
       <input
         type="checkbox"

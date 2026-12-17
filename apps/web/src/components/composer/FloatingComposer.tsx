@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -32,10 +33,16 @@ import {
   filterSlashCommands,
   findFileMention,
   findSlashQuery,
-  insertFileMention,
+  inferTextEdit,
+  reconcileCompletedMentions,
+  selectFileMention,
   shellDisabledSubmissionError,
+  shellSubmissionError,
+  type CompletedMention,
   type SlashCommand,
 } from '@/lib/composer-menus';
+import { shellStateFromCapability } from '@/lib/capabilities';
+import { useEscapeKey } from '@/hooks/use-escape-key';
 import { PermissionSelector } from '@/components/composer/PermissionSelector';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -75,8 +82,8 @@ interface FloatingComposerProps {
   onOpenProviderModal: (trigger: HTMLElement) => void;
   /** G2: workspace id for @file mentions; changing it clears/caches the file list. */
   workspaceId?: string | null;
-  /** G2: honest D2.1 hint and ! submission guard. */
-  runCommandEnabled?: boolean;
+  /** Deployment shell policy: true/false, or null while unknown (fail closed). */
+  runCommandEnabled?: boolean | null;
   /** G2/G3 slash-command actions. */
   onOpenFilesDrawer?: () => void;
   onNewSession?: () => void;
@@ -112,7 +119,7 @@ export function FloatingComposer({
   modelLabel,
   onOpenProviderModal,
   workspaceId = null,
-  runCommandEnabled = false,
+  runCommandEnabled = null,
   onOpenFilesDrawer,
   onNewSession,
   onCompact,
@@ -128,6 +135,9 @@ export function FloatingComposer({
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const menuId = useId();
+  const hintId = useId();
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   /** Enter/leave depth so moving over a child element does not flicker the hint. */
   const dragDepth = useRef(0);
   const fileCacheRef = useRef<Map<string, string[]>>(new Map());
@@ -137,7 +147,12 @@ export function FloatingComposer({
   const [caret, setCaret] = useState(0);
   const [menuIndex, setMenuIndex] = useState(0);
   const [menuDismissed, setMenuDismissed] = useState(false);
+  const [completedMentions, setCompletedMentions] = useState<CompletedMention[]>([]);
+  const [slashCompleted, setSlashCompleted] = useState<string | null>(null);
   const [shellError, setShellError] = useState<string | null>(null);
+  const composingRef = useRef(false);
+  const previousValueRef = useRef(value);
+  const pendingEditRef = useRef<{ start: number; end: number } | null>(null);
 
   // Auto-grow up to a cap so the canvas keeps most of the viewport.
   useEffect(() => {
@@ -193,8 +208,37 @@ export function FloatingComposer({
     setMenuDismissed(false);
   }, [value]);
 
-  const mention = useMemo(() => findFileMention(value, caret), [value, caret]);
-  const slash = useMemo(() => findSlashQuery(value, caret), [value, caret]);
+  // Rebase or invalidate completed mention metadata as the draft changes, and
+  // clear a completed slash command once the operator edits or replaces it.
+  useEffect(() => {
+    const previous = previousValueRef.current;
+    if (previous === value) return;
+    previousValueRef.current = value;
+    const edit = pendingEditRef.current;
+    pendingEditRef.current = null;
+    setCompletedMentions((current) =>
+      reconcileCompletedMentions(previous, value, current, edit ?? undefined),
+    );
+    setSlashCompleted((current) => (current !== null && value !== current ? null : current));
+  }, [value]);
+
+  // Mention/slash completion metadata is scoped to the current workspace.
+  useEffect(() => {
+    setCompletedMentions([]);
+    setSlashCompleted(null);
+    pendingEditRef.current = null;
+    previousValueRef.current = value;
+  }, [workspaceId]);
+
+  const mention = useMemo(
+    () => findFileMention(value, caret, completedMentions),
+    [value, caret, completedMentions],
+  );
+  const slash = useMemo(
+    () =>
+      slashCompleted !== null && value === slashCompleted ? null : findSlashQuery(value, caret),
+    [value, caret, slashCompleted],
+  );
   const fileMatches = useMemo(
     () => (mention ? filterFileMentions(workspaceFiles, mention.query) : []),
     [mention, workspaceFiles],
@@ -210,7 +254,38 @@ export function FloatingComposer({
   const menuCount =
     menuKind === 'slash' ? slashMatches.length : menuKind === 'file' ? fileMatches.length : 0;
   const safeMenuIndex = menuCount > 0 ? Math.min(menuIndex, menuCount - 1) : 0;
+  const menuOpen = Boolean(menuKind && menuCount > 0);
 
+  // A composer suggestion palette sits above any open docked drawer on the
+  // shared Escape stack, so Escape dismisses only the palette first.
+  useEscapeKey(
+    menuOpen,
+    () => {
+      setMenuDismissed(true);
+      return true;
+    },
+    20,
+  );
+
+  useEffect(() => {
+    if (!menuKind || menuCount === 0) return;
+    optionRefs.current[safeMenuIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [menuKind, menuCount, safeMenuIndex]);
+
+  useEffect(() => {
+    setShellError(null);
+  }, [mode, permissionMode, runCommandEnabled]);
+
+  const shell = shellStateFromCapability(
+    runCommandEnabled === null || runCommandEnabled === undefined
+      ? 'unknown'
+      : runCommandEnabled
+        ? 'enabled'
+        : 'disabled',
+    mode,
+    permissionMode,
+  );
+  const shellHint = shell.hint;
   const attachmentBlock = attachmentsBlockReason(drafts);
   const canSendAttachments =
     hasReadyAttachments(drafts) && !attachmentBlock && !disabled && !streaming;
@@ -223,7 +298,9 @@ export function FloatingComposer({
     event?.preventDefault();
     if (!canSubmit) return;
     const trimmed = value.trim();
-    const disabledMessage = shellDisabledSubmissionError(trimmed, runCommandEnabled);
+    const deploymentMessage =
+      shell.capability === 'disabled' ? shellDisabledSubmissionError(trimmed, false) : null;
+    const disabledMessage = deploymentMessage ?? shellSubmissionError(trimmed, shell);
     if (disabledMessage) {
       setShellError(disabledMessage);
       return;
@@ -234,32 +311,44 @@ export function FloatingComposer({
 
   function selectFile(path: string): void {
     if (!mention) return;
-    const inserted = insertFileMention(value, mention, path);
-    pendingCaretRef.current = inserted.caret;
-    setCaret(inserted.caret);
+    const selected = selectFileMention(value, mention, path, completedMentions);
+    pendingCaretRef.current = selected.caret;
+    setCompletedMentions(selected.completed);
+    setCaret(selected.caret);
     setMenuDismissed(false);
-    onChange(inserted.value);
+    pendingEditRef.current = null;
+    previousValueRef.current = selected.value;
+    onChange(selected.value);
     textareaRef.current?.focus();
   }
 
   function executeSlash(command: SlashCommand): void {
-    onChange('');
-    setCaret(0);
     setMenuDismissed(false);
     setShellError(null);
+    setCompletedMentions([]);
+    pendingEditRef.current = null;
 
     if (command.action === 'next') {
-      pendingCaretRef.current = 6;
-      setCaret(6);
-      onChange('/next');
-    } else if (command.action === 'compact') {
-      onCompact?.();
-    } else if (command.action === 'diff') {
-      onOpenFilesDrawer?.();
-    } else if (command.action === 'clear') {
-      onNewSession?.();
-    } else if (command.action === 'mode' && command.mode) {
-      onModeChange(command.mode);
+      const completed = '/next';
+      pendingCaretRef.current = completed.length;
+      setCaret(completed.length);
+      setSlashCompleted(completed);
+      previousValueRef.current = completed;
+      onChange(completed);
+    } else {
+      setSlashCompleted(null);
+      setCaret(0);
+      previousValueRef.current = '';
+      onChange('');
+      if (command.action === 'compact') {
+        onCompact?.();
+      } else if (command.action === 'diff') {
+        onOpenFilesDrawer?.();
+      } else if (command.action === 'clear') {
+        onNewSession?.();
+      } else if (command.action === 'mode' && command.mode) {
+        onModeChange(command.mode);
+      }
     }
     textareaRef.current?.focus();
   }
@@ -277,6 +366,15 @@ export function FloatingComposer({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    // Never hijack keys while an IME composition is active (e.g. CJK input).
+    if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
+
+    // Shift+Enter always inserts a newline, even while a palette is open; it
+    // never accepts a suggestion, runs a slash command, or submits.
+    if (event.key === 'Enter' && event.shiftKey) return;
+
     if (menuKind && menuCount > 0) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -361,7 +459,7 @@ export function FloatingComposer({
   return (
     <div
       className={cn(
-        'mx-auto flex w-full min-w-0 flex-col gap-2 px-6 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8',
+        'mx-auto flex w-full min-w-0 flex-col gap-2 px-6 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 @container/composer',
         timelineMaxWidth,
       )}
     >
@@ -382,6 +480,7 @@ export function FloatingComposer({
       ) : null}
       {menuKind && menuCount > 0 ? (
         <div
+          id={menuId}
           role="listbox"
           aria-label={menuKind === 'file' ? 'File mentions' : 'Slash commands'}
           className="max-h-64 overflow-y-auto rounded-lg border border-border bg-popover p-1"
@@ -390,8 +489,13 @@ export function FloatingComposer({
             ? fileMatches.map((path, index) => (
                 <button
                   key={path}
+                  id={`${menuId}-option-${index}`}
+                  ref={(element) => {
+                    optionRefs.current[index] = element;
+                  }}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={index === safeMenuIndex}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => selectFile(path)}
@@ -408,8 +512,13 @@ export function FloatingComposer({
             : slashMatches.map((command, index) => (
                 <button
                   key={command.command}
+                  id={`${menuId}-option-${index}`}
+                  ref={(element) => {
+                    optionRefs.current[index] = element;
+                  }}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={index === safeMenuIndex}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => executeSlash(command)}
@@ -437,10 +546,10 @@ export function FloatingComposer({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'relative rounded-xl border bg-surface transition-colors duration-150',
+          'composer-surface relative rounded-xl border bg-surface transition-colors duration-150',
           error || failed
             ? 'border-crimson-border'
-            : 'border-ink-secondary focus-within:border-focusring',
+            : 'border-input-border focus-within:border-focusring',
           dragging && 'border-focusring',
         )}
       >
@@ -466,26 +575,48 @@ export function FloatingComposer({
         <Textarea
           id="composer-input"
           ref={textareaRef}
+          aria-autocomplete="list"
+          aria-haspopup="listbox"
+          aria-controls={menuKind && menuCount > 0 ? menuId : undefined}
+          aria-activedescendant={
+            menuKind && menuCount > 0 ? `${menuId}-option-${safeMenuIndex}` : undefined
+          }
+          aria-describedby={value.length === 0 ? hintId : undefined}
           value={value}
           onChange={(event) => {
             const next = event.target.value;
-            setCaret(event.target.selectionStart ?? next.length);
+            const selectionStart = event.target.selectionStart ?? next.length;
+            const native = event.nativeEvent as InputEvent;
+            pendingEditRef.current = inferTextEdit(
+              value,
+              next,
+              selectionStart,
+              native.inputType,
+              native.data,
+            );
+            setCaret(selectionStart);
             setShellError(null);
             onChange(next);
           }}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
           onKeyDown={handleKeyDown}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+          }}
           onPaste={handlePaste}
           rows={1}
           placeholder="Prompt the agent"
-          className="max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
+          className="composer-input max-h-[180px] min-h-0 resize-none border-0 bg-transparent px-3.5 pt-3 text-body shadow-none focus-visible:ring-0"
         />
 
         {value.length === 0 ? (
-          <p dir="ltr" className="px-3.5 pb-1 text-start text-micro text-ink-secondary">
+          <p id={hintId} dir="ltr" className="px-3.5 pb-1 text-start text-micro text-ink-secondary">
             <span className="font-mono">/</span> commands · <span className="font-mono">@</span>{' '}
             files · <span className="font-mono">#</span> skills ·{' '}
-            <span className="font-mono">!</span> {runCommandEnabled ? 'shell' : 'shell (disabled)'}
+            <span className="font-mono">!</span> {shellHint}
           </p>
         ) : null}
 
@@ -502,103 +633,114 @@ export function FloatingComposer({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 pb-2.5 pt-1">
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept={ATTACHMENT_ACCEPT}
-            className="sr-only"
-            aria-label="Attach files"
-            tabIndex={-1}
-            disabled={attachmentsDisabled}
-            onChange={(event) => {
-              pickFiles(event.target.files);
-              // Reset so picking the same file again still fires `change`.
-              event.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            aria-label="Attach files"
-            disabled={attachmentsDisabled}
-            onClick={() => fileInputRef.current?.click()}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Paperclip aria-hidden="true" className="h-4 w-4" />
-          </button>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
-              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
-            >
-              <span>{SESSION_MODE_LABELS[mode]}</span>
-              <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
-            </DropdownMenuTrigger>
-
-            <DropdownMenuContent side="top" align="start" className="min-w-[160px]">
-              <DropdownMenuRadioGroup
-                value={mode}
-                onValueChange={(next) => onModeChange(next as SessionMode)}
-              >
-                {SESSION_MODES.map((option) => (
-                  <DropdownMenuRadioItem key={option} value={option} className="text-ink-secondary">
-                    {SESSION_MODE_LABELS[option]}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <PermissionSelector
-            value={permissionMode}
-            onChange={onPermissionChange}
-            disabled={streaming || permissionDisabled}
-          />
-
-          <button
-            type="button"
-            onClick={(event) => onOpenProviderModal(event.currentTarget)}
-            className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink"
-            title="Choose provider, model and reasoning effort"
-          >
-            <Cpu aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            {/* E3: the labels truncate instead of pushing the control past the
-                viewport edge on a phone. */}
-            <span className="min-w-0 max-w-[120px] truncate max-sm:max-w-[72px]">
-              {providerLabel}
-            </span>
-            <span className="min-w-0 max-w-[110px] truncate font-mono text-code text-ink max-sm:max-w-[72px]">
-              {modelLabel}
-            </span>
-            <span className="hidden shrink-0 font-mono text-code text-ink-secondary sm:inline">
-              {REASONING_EFFORT_LABELS[reasoningEffort]}
-            </span>
-          </button>
-
-          <span className="min-w-2 flex-1" />
-
-          {streaming ? (
-            <Button
+          <div className="flex shrink-0 items-center gap-1.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ATTACHMENT_ACCEPT}
+              className="sr-only"
+              aria-label="Attach files"
+              tabIndex={-1}
+              disabled={attachmentsDisabled}
+              onChange={(event) => {
+                pickFiles(event.target.files);
+                // Reset so picking the same file again still fires `change`.
+                event.target.value = '';
+              }}
+            />
+            <button
               type="button"
-              onClick={onStop}
-              aria-label="Stop the run"
-              size="icon-sm"
-              className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
+              aria-label="Attach files"
+              disabled={attachmentsDisabled}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-150 hover:bg-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Square aria-hidden="true" className="fill-current" />
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              disabled={!canSubmit}
-              aria-label="Send prompt"
-              size="icon-sm"
-              className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
+              <Paperclip aria-hidden="true" className="h-4 w-4" />
+            </button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={`Mode: ${SESSION_MODE_LABELS[mode]}`}
+                className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink data-open:bg-elevated data-open:text-ink"
+              >
+                <span>{SESSION_MODE_LABELS[mode]}</span>
+                <CaretDown aria-hidden="true" className="h-3 w-3 opacity-70" />
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent side="top" align="start" className="min-w-[160px]">
+                <DropdownMenuRadioGroup
+                  value={mode}
+                  onValueChange={(next) => onModeChange(next as SessionMode)}
+                >
+                  {SESSION_MODES.map((option) => (
+                    <DropdownMenuRadioItem
+                      key={option}
+                      value={option}
+                      className="text-ink-secondary"
+                    >
+                      {SESSION_MODE_LABELS[option]}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <div className="order-last flex w-full min-w-0 items-center gap-1.5 @lg/composer:order-none @lg/composer:w-auto @lg/composer:flex-1">
+            <PermissionSelector
+              value={permissionMode}
+              onChange={onPermissionChange}
+              disabled={streaming || permissionDisabled}
+            />
+
+            <button
+              type="button"
+              onClick={(event) => onOpenProviderModal(event.currentTarget)}
+              aria-label={`Provider and model: ${providerLabel}, ${modelLabel}, reasoning effort ${REASONING_EFFORT_LABELS[reasoningEffort]}`}
+              className="flex min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-ui text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              title="Choose provider, model and reasoning effort"
             >
-              <ArrowUp aria-hidden="true" />
-            </Button>
-          )}
+              <Cpu aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              {/* R28: provider details collapse into this labelled icon trigger
+                when the available composer width is insufficient. */}
+              <span className="hidden min-w-0 max-w-[120px] truncate @2xl/composer:inline">
+                {providerLabel}
+              </span>
+              <span className="hidden min-w-0 max-w-[110px] truncate font-mono text-code text-ink @2xl/composer:inline">
+                {modelLabel}
+              </span>
+              <span className="hidden shrink-0 font-mono text-code text-ink-secondary @2xl/composer:inline">
+                {REASONING_EFFORT_LABELS[reasoningEffort]}
+              </span>
+            </button>
+          </div>
+
+          <span className="hidden min-w-2 flex-1 @lg/composer:block" />
+
+          <div className="ms-auto flex shrink-0 items-center">
+            {streaming ? (
+              <Button
+                type="button"
+                onClick={onStop}
+                aria-label="Stop the run"
+                size="icon-sm"
+                className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
+              >
+                <Square aria-hidden="true" className="fill-current" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                disabled={!canSubmit}
+                aria-label="Send prompt"
+                size="icon-sm"
+                className="bg-cherry text-primary-foreground hover:bg-cherry-hover"
+              >
+                <ArrowUp aria-hidden="true" />
+              </Button>
+            )}
+          </div>
         </div>
       </form>
     </div>

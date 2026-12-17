@@ -40,7 +40,7 @@ export function PermissionSelector({
         disabled={disabled}
         aria-label={`VPS permission mode: ${PERMISSION_MODE_LABELS[value]}`}
         className={cn(
-          'flex items-center gap-1.5 rounded-md border px-2 py-1 text-ui transition-colors duration-150',
+          'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-ui transition-colors duration-150',
           'disabled:pointer-events-none disabled:opacity-60',
           isReadOnly
             ? 'border-emerald-border bg-emerald-bg text-emerald-text'

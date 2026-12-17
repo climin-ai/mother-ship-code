@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from '@phosphor-icons/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { dismissWelcomeTour } from '@/lib/welcome-tour';
 import { setPreferences } from '@/lib/preferences';
+import { useEscapeKey } from '@/hooks/use-escape-key';
 
 /**
  * G1 — first-login Welcome & Feature Tour.
@@ -22,7 +23,7 @@ const STEPS: Array<{ title: string; body: string }> = [
   },
   {
     title: '/next, @file & Sandboxed Tools',
-    body: 'Run the next PLAN.md task with /next and work through path-jailed file tools. On production, D2.1 keeps shell execution disabled — the Shell disabled badge is honest protection, not a missing feature.',
+    body: 'Run the next PLAN.md task with /next and work through path-jailed file tools. On production, shell execution is disabled by security policy — the Shell disabled badge is honest protection, not a missing feature.',
   },
   {
     title: 'Snapshot Diffs & One-Click PRs',
@@ -71,15 +72,15 @@ export function WelcomeTourDialog({
     onFinish?.();
   }
 
+  useEscapeKey(open, () => {
+    closeAndDismiss();
+    return true;
+  });
+
   useEffect(() => {
     if (!open) return;
 
     function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeAndDismiss();
-        return;
-      }
       if (event.key === 'ArrowRight') {
         event.preventDefault();
         setStep((currentStep) => Math.min(currentStep + 1, STEPS.length - 1));

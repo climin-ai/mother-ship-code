@@ -35,7 +35,7 @@ interface WorkspacePageProps {
 function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; domain: string }) {
   const { activeWorkspace, loading, error, refresh, drawer, setDrawer, openCloneModal } =
     useWorkspaceStore();
-  const { activeSession, tokensPerSecond, setQueuedPrompt } = useSessionStore();
+  const { activeSession, streaming, tokensPerSecond, setQueuedPrompt } = useSessionStore();
   const preferences = usePreferences();
   const [tourOpen, setTourOpen] = useState(
     () => preferences.showWelcomeTour && !isWelcomeTourDismissed(),
@@ -43,12 +43,12 @@ function WorkspaceShell({ onSignedOut, domain }: { onSignedOut: () => void; doma
 
   return (
     <div className="flex h-full max-h-full w-full min-w-0 flex-col overflow-hidden bg-canvas h-dvh pb-[env(safe-area-inset-bottom)]">
-      <TopWorkspaceBar tokensPerSecond={tokensPerSecond} />
+      <TopWorkspaceBar tokensPerSecond={tokensPerSecond} streaming={streaming} />
 
       <div className="relative flex min-h-0 flex-1 min-w-0 w-full overflow-hidden">
         <LeftSidebar onSignOut={onSignedOut} />
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main className="@container/canvas flex min-w-0 flex-1 flex-col overflow-hidden">
           <WorkspaceSubHeader />
 
           {loading ? (

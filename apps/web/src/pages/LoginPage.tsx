@@ -82,10 +82,10 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
   }
 
   return (
-    <main className="grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2 lg:p-8">
+    <main className="grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2 lg:p-8 max-sm:gap-3 max-sm:p-3">
       <section
         aria-label="Mothership Code showcase"
-        className="login-showcase-mesh relative flex min-h-[240px] flex-col overflow-hidden rounded-2xl border border-cherry-border p-5 sm:p-8 lg:min-h-0 lg:px-10 lg:py-8"
+        className="login-showcase-mesh relative flex min-h-[240px] flex-col overflow-hidden rounded-2xl border border-cherry-border p-5 sm:p-8 lg:min-h-0 lg:px-10 lg:py-8 max-sm:min-h-0 max-sm:p-4"
       >
         {/* Decorative horizontal ruler ticks along both edges. */}
         <div
@@ -102,7 +102,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
           <span className="text-ui font-semibold text-primary-foreground">Mothership Code</span>
         </div>
 
-        <div className="relative z-10 my-2 flex flex-col items-center justify-center lg:my-auto">
+        <div className="relative z-10 my-2 flex flex-col items-center justify-center lg:my-auto max-sm:my-1">
           <div aria-hidden="true" className="-mb-6 sm:-mb-8">
             <span className={CODE_WORDMARK_CLASS}>Code</span>
           </div>
@@ -111,32 +111,32 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
           </div>
         </div>
 
-        <div className="relative z-10 mt-5 max-w-xl lg:mt-auto">
+        <div className="relative z-10 mt-5 max-w-xl lg:mt-auto max-sm:mt-3">
           <h1 className="text-page-title font-semibold leading-tight text-primary-foreground sm:text-3xl">
             Ship code from any browser
           </h1>
-          <p className="mt-3 max-w-lg text-body text-[#F2F4F7]">
+          <p className="mt-3 max-w-lg text-body text-[#F2F4F7] max-sm:mt-2">
             Self-hosted AI coding workspace on your VPS with path-jailed tools, Nexus Auto vision,
             and one-click GitHub PRs.
           </p>
 
-          <p className="mt-5 max-w-xl border-b border-line pb-3 font-mono text-micro text-[#F2F4F7]">
+          <p className="mt-5 max-w-xl border-b border-line pb-3 font-mono text-micro text-[#F2F4F7] max-sm:mt-3">
             {SHOWCASE_FEATURES.join(' · ')}
           </p>
         </div>
       </section>
 
-      <section className="flex items-center justify-center px-0 py-8 lg:px-8 lg:py-0">
+      <section className="flex items-center justify-center px-0 py-8 lg:px-8 lg:py-0 max-sm:py-4">
         <div className="w-full max-w-[380px]">
           <div className="text-center">
             <h2 className="text-page-title text-ink">Operator sign in</h2>
-            <p className="mt-1 font-mono text-code text-ink-secondary">{displayDomain}</p>
+            <p className="mt-1 break-all font-mono text-code text-ink-secondary">{displayDomain}</p>
           </div>
 
           <form
             noValidate
             onSubmit={handleSubmit}
-            className="mt-6 rounded-xl border border-line bg-surface p-6"
+            className="mt-6 rounded-xl border border-line bg-surface p-6 max-sm:mt-4 max-sm:p-4"
           >
             <div>
               <label htmlFor={passwordId} className="mb-1.5 block text-ui text-ink-secondary">
@@ -161,7 +161,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
                     setError(null);
                   }
                 }}
-                className={cn('text-ui', hasError && 'border-crimson-border')}
+                className={cn('text-base sm:text-ui', hasError && 'border-destructive')}
               />
 
               {hasError && error ? (
@@ -177,7 +177,8 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
               aria-busy={isSubmitting}
               className={cn(
                 'mt-4 w-full',
-                hasError && 'border-crimson-border bg-crimson-bg text-crimson-text',
+                hasError &&
+                  'border-crimson-border bg-crimson-bg text-crimson-text hover:border-crimson-text hover:bg-surface hover:text-crimson-text',
               )}
             >
               {isSubmitting ? (
@@ -194,7 +195,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
               )}
             </Button>
 
-            <p className="mt-5 text-center text-micro text-ink-secondary">
+            <p className="mt-5 text-center text-micro text-ink-secondary max-sm:mt-3">
               Self-hosted VPS · HTTP-only JWT session
             </p>
           </form>
