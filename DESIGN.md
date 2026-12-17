@@ -437,9 +437,18 @@ Responsive two-column split (`grid min-h-dvh bg-canvas p-4 sm:p-6 lg:grid-cols-2
    `.login-showcase-mesh` obsidian-to-cherry radial mesh (`#111215`, `#2b1219`,
    `#8e132d`, `#a81837`; pure CSS, no `color-mix(`/blur, paused under reduced
    motion), decorative horizontal ruler ticks on both edges, `MothershipMark` +
-   `Mothership Code` lockup, animated orbital/beacon visual, display headline
-   `Ship code from any browser`, subtitle `Self-hosted AI coding workspace on
-   your VPS with path-jailed tools, Nexus Auto vision, and one-click GitHub PRs.`,
+   `Mothership Code` lockup, and an interactive 3D WebGL `cobe` globe
+   (`Globe` in `apps/web/src/components/ui/globe.tsx`, replacing the temporary
+   orbital icon box) sized responsively (`h-56 w-56` mobile, `sm:h-72 sm:w-72`,
+   `lg:h-80 lg:w-80`) between the lockup and headline. The globe uses the
+   obsidian/cherry palette (`baseColor [0.16, 0.12, 0.14]`, `markerColor
+   [0.91, 0.35, 0.46]`, `glowColor [0.32, 0.08, 0.14]`), crisp global node
+   markers (Tokyo, Mumbai, N. Virginia, Frankfurt, Singapore, São Paulo, London,
+   Sydney), horizontal pointer-drag rotation, paused idle spin under
+   `prefers-reduced-motion: reduce` with manual drag still active, and a guarded
+   no-WebGL fallback. Below it: display headline `Ship code from any browser`,
+   subtitle `Self-hosted AI coding workspace on your VPS with path-jailed tools,
+   Nexus Auto vision, and one-click GitHub PRs.`,
    and a cluster of crisp solid feature tiles (`Workspace Jail`,
    `Nexus Auto Vision`, `Git Diff & PRs`, `Isolated Shell`, `@file & /compact`)
    using solid `#16181D` / `#23262E` / `#F2F4F7` and subtle CSS float motion;

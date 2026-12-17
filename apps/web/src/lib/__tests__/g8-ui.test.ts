@@ -50,7 +50,9 @@ describe('G8 Option A split-screen login', () => {
     }
     expect(login).toContain('login-ruler-ticks');
     expect(login).toContain('login-float');
-    expect(login).toContain('login-orbit');
+    expect(login).toContain("import { Globe } from '@/components/ui/globe'");
+    expect(login).toContain('<Globe className="h-full w-full" />');
+    expect(login).not.toContain('login-orbit');
   });
 
   it('keeps the real single-admin password form with no fake OAuth and no text-white', () => {
@@ -78,7 +80,8 @@ describe('G8 Option A split-screen login', () => {
     expect(css).toContain('.login-showcase-mesh');
     expect(css).toContain('@keyframes login-mesh-drift');
     expect(css).toContain('@keyframes login-float');
-    expect(css).toContain('@keyframes login-orbit');
+    expect(css).not.toContain('@keyframes login-orbit');
+    expect(css).not.toContain('.login-orbit');
     expect(css).toContain('#111215');
     expect(css).toContain('#2b1219');
     expect(css).toContain('#8e132d');
@@ -168,6 +171,41 @@ describe('G8 layout polish contracts', () => {
     expect(details).toContain('timelineWidthClass(preferences.timelineWidth)');
     expect(details).toContain('px-6');
     expect(details).toContain('sm:px-8');
+  });
+
+  it('implements the cobe globe with WebGL, resize and reduced-motion guards', () => {
+    const globe = source('components/ui/globe.tsx');
+    expect(globe).toContain("from 'cobe'");
+    expect(globe).toContain('export function Globe');
+    expect(globe).toContain('GLOBE_CONFIG');
+    expect(globe).toContain('Math.min(window.devicePixelRatio || 1, 2)');
+    expect(globe).toContain('baseColor: [0.16, 0.12, 0.14]');
+    expect(globe).toContain('markerColor: [0.91, 0.35, 0.46]');
+    expect(globe).toContain('glowColor: [0.32, 0.08, 0.14]');
+    expect(globe).toContain('[39.04, -77.49]');
+    expect(globe).toContain('aria-label="Interactive global infrastructure globe"');
+    expect(globe).toContain('getContext(');
+    expect(globe).toContain("getContext('webgl')");
+    expect(globe).toContain('createGlobe(canvas');
+    expect(globe).toContain('ResizeObserver');
+    expect(globe).toContain("window.addEventListener('resize'");
+    expect(globe).toContain('prefers-reduced-motion: reduce');
+    expect(globe).toContain('onPointerDown');
+    expect(globe).toContain('onPointerMove');
+    expect(globe).toContain('onPointerUp');
+    expect(globe).toContain('onPointerCancel');
+    expect(globe).toContain('onPointerLeave');
+    expect(globe).toContain('touch-none');
+    expect(globe).toContain('cursor-grab');
+    expect(globe).toContain('cursor-grabbing');
+    expect(globe).toContain('phiRef');
+    expect(globe).toContain('widthRef');
+    expect(globe).toContain('pointerStartXRef');
+    expect(globe).toContain('dragOffsetRef');
+    expect(globe).toContain('reducedMotionRef');
+    expect(globe).not.toContain('text-white');
+    expect(globe).not.toContain('backdrop-blur');
+    expect(globe).not.toMatch(/\bany\b/);
   });
 
   it('wires the live activity indicator from useChat status into the feed', () => {

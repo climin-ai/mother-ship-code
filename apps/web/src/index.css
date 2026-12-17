@@ -205,12 +205,6 @@
   }
 }
 
-@keyframes login-orbit {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .agent-activity-orbit {
   animation: agent-activity-orbit 1.8s linear infinite;
 }
@@ -255,14 +249,6 @@
     transparent 1px,
     transparent 12px
   );
-}
-
-.login-orbit {
-  animation: login-orbit 16s linear infinite;
-}
-
-.login-orbit-reverse {
-  animation: login-orbit 24s linear infinite reverse;
 }
 
 /* ── Light ─────────────────────────────────────────────────────────────────── */
@@ -487,9 +473,7 @@
   .agent-activity-bar,
   .agent-activity-beacon,
   .login-showcase-mesh,
-  .login-float,
-  .login-orbit,
-  .login-orbit-reverse {
+  .login-float {
     animation: none !important;
   }
 }

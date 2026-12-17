@@ -1,9 +1,10 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react';
-import { CircleNotch, Code } from '@phosphor-icons/react';
+import { CircleNotch } from '@phosphor-icons/react';
 import { ApiClientError, api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { MothershipMark } from '@/components/brand/MothershipMark';
 import { Button } from '@/components/ui/button';
+import { Globe } from '@/components/ui/globe';
 import { Input } from '@/components/ui/input';
 
 interface LoginPageProps {
@@ -98,16 +99,8 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
           <span className="text-ui font-semibold text-primary-foreground">Mothership Code</span>
         </div>
 
-        <div
-          aria-hidden="true"
-          className="relative z-10 mx-auto mt-8 hidden h-44 w-44 items-center justify-center sm:flex"
-        >
-          <div className="absolute inset-0 rounded-full border border-[#23262E]" />
-          <div className="login-orbit absolute inset-4 rounded-full border border-t-transparent border-[#8E132D]" />
-          <div className="login-orbit-reverse absolute inset-9 rounded-full border border-b-transparent border-[#A81837]" />
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#23262E] bg-[#16181D]">
-            <Code aria-hidden="true" className="h-7 w-7 text-primary-foreground" />
-          </div>
+        <div className="relative z-10 mx-auto my-2 flex h-56 w-56 shrink-0 items-center justify-center sm:h-72 sm:w-72 lg:my-auto lg:h-80 lg:w-80">
+          <Globe className="h-full w-full" />
         </div>
 
         <div className="relative z-10 mt-5 max-w-xl lg:mt-auto">

@@ -4416,3 +4416,86 @@ sidecar on `:4322`, and headless Helium 0.23.1.1 / Chromium 159 via CDP on
 
 PLAN.md: G8 checked; R3 remains unchecked. All G8 changes are unstaged and
 uncommitted for review.
+
+---
+
+## 53. G8 — Login globe upgrade with `cobe` (17 Dec 2026)
+
+### Implemented
+* Installed the approved `cobe@2.2.1` dependency in `apps/web` (only package
+  added) and added `apps/web/src/components/ui/globe.tsx` exporting `Globe`
+  with `className` and partial `COBEOptions` config props, strict TypeScript
+  and zero `any`.
+* `GLOBE_CONFIG` uses `dark: 1`, `diffuse: 1.2`, `mapSamples: 16000`,
+  `mapBrightness: 6`, `theta: 0.25`, DPR capped at `Math.min(window.devicePixelRatio
+  || 1, 2)`, obsidian/cherry palette (`baseColor [0.16, 0.12, 0.14]`,
+  `markerColor [0.91, 0.35, 0.46]`, `glowColor [0.32, 0.08, 0.14]`) and crisp
+  markers for Tokyo, Mumbai, US East/N. Virginia `[39.04, -77.49]`, Frankfurt,
+  Singapore, São Paulo, London and Sydney.
+* Horizontal pointer drag (`onPointerDown`/`Move`/`Up`/`Cancel`/`Leave`,
+  pointer capture, `touch-none`, `grab`/`grabbing` cursor) updates `phiRef`
+  smoothly without recreating WebGL; `ResizeObserver` (fallback `window.resize`)
+  measures `canvas.offsetWidth`; reduced motion pauses idle spin while manual
+  drag stays active; a guarded `getContext('webgl2') ?? getContext('webgl')`
+  probe plus `try/catch` around `createGlobe` prevents WebGL-less environments
+  from throwing; listeners/observer/fade timer/globe are cleaned up on unmount.
+* `LoginPage` replaces the old `login-orbit` orbital/`</>` box with the
+  responsive `<Globe />` container (`h-56 w-56` / `sm:h-72 sm:w-72` /
+  `lg:h-80 lg:w-80`) between the brand lockup and the headline + capability
+  pills; unused `.login-orbit`/`.login-orbit-reverse`/`@keyframes login-orbit`
+  CSS was removed. The real single-admin password form is unchanged.
+* Updated `DESIGN.md` §6.1, `ARCHITECTURE.md` §2 and `PLAN.md` G8; added
+  `globe.test.tsx` (3 tests: palette/markers, SSR render without WebGL/window,
+  partial config overrides) and updated `g8-ui.test.ts` (globe wiring, guards,
+  zero forbidden tokens/`any`, removed `login-orbit`).
+
+### Isolated browser verification
+Fresh production build served by `apps/server` on `127.0.0.1:4330` with temp
+SQLite/workspaces and headless Helium 0.23.1.1 / Chromium 159 via CDP, plus a
+second Helium instance with WebGL/3D APIs disabled for fallback checks. All
+temporary processes/ports were stopped after the run.
+
+* **WebGL/SwiftShader enabled (`--use-gl=angle --use-angle=swiftshader
+  --enable-unsafe-swiftshader`):** WebGL available and canvas context active;
+  canvas opacity reached `1`.
+* **Dark 1440×900:** showcase `32..720` (`688×836`), globe canvas
+  `216..536` (`320×320`) fully inside the showcase, `scrollWidth = innerWidth =
+  1440`, visible logos `/mothership-logo-dark.png` (×2), one `Sign In` button,
+  5 feature tiles, 2 ruler tick sets.
+* **Light 1440×900:** same geometry/containment, `scrollWidth = innerWidth =
+  1440`, visible logos `/mothership-logo.png` (×2).
+* **Mobile Dark 390×844 (mobile emulation):** `scrollWidth = innerWidth =
+  clientWidth = 390` (no overflow), showcase `16..374` (`358×477`), globe
+  canvas `83..307` (`224×224`) fully inside the showcase, opacity `1`, dark
+  logo visible.
+* **Pointer drag:** canvas cursor switched `grab → grabbing → grab`, the same
+  canvas element remained mounted with opacity `1`, no JS errors.
+* **Real password sign-in:** `g8-globe-password` reached the authenticated
+  workspace shell (`VPS Projects` visible); `document.cookie` does not expose
+  `mothership_session`.
+* **WebGL-disabled fallback:** WebGL probe `false`; showcase, form and headline
+  rendered normally; globe canvas remained present at opacity `0` (guard
+  returned silently) with `scrollWidth = innerWidth = 1440`, 0 console errors,
+  0 exceptions.
+* **Console / CSP:** 0 runtime console API errors, 0 JS exceptions, 0 CSP
+  violations; only expected anonymous `GET /api/v1/auth/me` 401 network log
+  entries while loading `/login`.
+* **Screenshots** (`/tmp/opencode/g8-globe/shots/`): `login-dark-1440.png`,
+  `login-light-1440.png`, `login-dark-390.png`,
+  `login-dark-1440-dragged.png`, `login-dark-1440-fallback.png`,
+  `workspace-after-login.png`.
+
+### Verification (final)
+
+| Command | Result |
+| :--- | :--- |
+| `pnpm format:check` | `All matched files use Prettier code style!` |
+| `pnpm -r typecheck` | clean |
+| `pnpm lint` | clean (`$ eslint .`) |
+| `pnpm test` | **351 web passed** (30 files) + **443 server passed** (28 files) |
+| `pnpm --filter @mothership/server test:e2e` | **77 passed** (1 file) |
+| `pnpm -r build` | clean (server emits `dist/index.js` + `dist/runner.js`; web built) |
+| `git diff --check` | clean |
+
+PLAN.md: G8 checked; R3 remains unchecked. All globe-upgrade changes are
+unstaged and uncommitted for review.

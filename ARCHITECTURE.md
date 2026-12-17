@@ -146,10 +146,11 @@ mother-ship-code/
             │   ├── session-store.tsx   # Providers, sessions, streaming state and /compact handoff
             │   └── inspector-store.tsx # Diff, plan, file tree and telemetry fetches
             ├── pages/
-            │   ├── LoginPage.tsx     # G8: Option A split-screen showcase + real single-admin password auth
+            │   ├── LoginPage.tsx     # G8: Option A split-screen showcase (cobe globe) + real single-admin password auth
             │   └── WorkspacePage.tsx # 5-zone shell; drawers live inside the flex row for symmetric lg+ docking
             └── components/
                 ├── ui/               # shadcn/ui primitives styled strictly to DESIGN.md
+                │   └── globe.tsx     # G8: cobe WebGL globe (drag rotation, global markers, reduced-motion/no-WebGL guards)
                 ├── layout/
                 │   ├── TopWorkspaceBar.tsx   # Horizontal repo tabs, + Clone Repo, tok/s pill
                 │   ├── StatusBar.tsx          # G5: 28px IDE status bar (live, branch, changed, shell, tok/s)

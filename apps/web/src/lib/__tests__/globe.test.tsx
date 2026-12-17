@@ -1,0 +1,41 @@
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { GLOBE_CONFIG, Globe } from '../../components/ui/globe';
+
+describe('G8 cobe login globe', () => {
+  it('tunes the obsidian-and-cherry palette and global infrastructure markers', () => {
+    expect(GLOBE_CONFIG.dark).toBe(1);
+    expect(GLOBE_CONFIG.diffuse).toBe(1.2);
+    expect(GLOBE_CONFIG.mapSamples).toBe(16000);
+    expect(GLOBE_CONFIG.mapBrightness).toBe(6);
+    expect(GLOBE_CONFIG.theta).toBe(0.25);
+    expect(GLOBE_CONFIG.baseColor).toEqual([0.16, 0.12, 0.14]);
+    expect(GLOBE_CONFIG.markerColor).toEqual([0.91, 0.35, 0.46]);
+    expect(GLOBE_CONFIG.glowColor).toEqual([0.32, 0.08, 0.14]);
+    expect(GLOBE_CONFIG.markers?.map((marker) => marker.id)).toEqual([
+      'tokyo',
+      'mumbai',
+      'us-east',
+      'frankfurt',
+      'singapore',
+      'sao-paulo',
+      'london',
+      'sydney',
+    ]);
+    expect(GLOBE_CONFIG.markers?.find((marker) => marker.id === 'us-east')?.location).toEqual([
+      39.04, -77.49,
+    ]);
+  });
+
+  it('renders its accessible canvas on the server without WebGL or window', () => {
+    const html = renderToString(<Globe className="h-56 w-56" />);
+    expect(html).toContain('<canvas');
+    expect(html).toContain('aria-label="Interactive global infrastructure globe"');
+    expect(html).toContain('h-56 w-56');
+  });
+
+  it('accepts partial cobe overrides without throwing during render', () => {
+    const html = renderToString(<Globe config={{ phi: 1.2, theta: 0.4 }} />);
+    expect(html).toContain('Interactive global infrastructure globe');
+  });
+});
