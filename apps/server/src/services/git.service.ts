@@ -6,7 +6,8 @@ import { ApiError } from '@mothership/shared';
 import { shellEnv } from '../shell-env.js';
 import { config } from '../config.js';
 import { assertInsideRoot } from '../agent/tools/sandbox-core.js';
-import { parsePlan, PLAN_MAX_BYTES } from './plan-parser.js';
+import { parsePlan } from './plan-parser.js';
+import { readPlanFileSync } from './read-containment.js';
 
 /**
  * Git operations against the VPS SSD (ARCHITECTURE.md §3.1, §3.3).
@@ -1415,25 +1416,10 @@ export async function detectDefaultBranch(localPath: string): Promise<string> {
  * least one runnable `- [ ] **Title**` / `- [x] **Title**` slice at the root.
  * A PLAN.md containing only prose or tables is not a runnable plan.
  */
-export function detectPlanMd(localPath: string): boolean {
-  const root = path.resolve(localPath);
-  const planPath = path.join(root, 'PLAN.md');
-
+export function detectPlanMd(localPath: string, workspaceSlug?: string): boolean {
   try {
-    if (!fs.existsSync(planPath)) return false;
-
-    const realRoot = fs.realpathSync(root);
-    const realPlan = fs.realpathSync(planPath);
-    const relative = path.relative(realRoot, realPlan);
-
-    if (relative.length === 0 || relative.startsWith('..') || path.isAbsolute(relative)) {
-      return false;
-    }
-
-    const stats = fs.statSync(realPlan);
-    if (!stats.isFile() || stats.size > PLAN_MAX_BYTES) return false;
-
-    return parsePlan(fs.readFileSync(realPlan, 'utf8')).has_plan_md;
+    const plan = readPlanFileSync(localPath, workspaceSlug);
+    return plan.present ? parsePlan(plan.content).has_plan_md : false;
   } catch {
     return false;
   }

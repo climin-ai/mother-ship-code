@@ -1,11 +1,12 @@
-import fs from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import readline from 'node:readline';
+import { ApiError, TOOL_LIMITS, readFileArgsSchema, type ToolResult } from '@mothership/shared';
 import {
-  TOOL_LIMITS,
-  isProtectedPathSegment,
-  readFileArgsSchema,
-  type ToolResult,
-} from '@mothership/shared';
+  assertNotProtectedRequested,
+  openCanonicalReadFile,
+  pathHasProtectedSegment,
+} from '../../services/read-containment.js';
 import { resolveSandboxPath, type SandboxContext } from './sandbox.js';
 
 /**
@@ -17,26 +18,31 @@ import { resolveSandboxPath, type SandboxContext } from './sandbox.js';
  */
 export async function executeReadFile(ctx: SandboxContext, rawArgs: unknown): Promise<ToolResult> {
   const args = readFileArgsSchema.parse(rawArgs);
+  const requested = args.path.trim();
+
+  assertNotProtectedRequested(requested);
+
   const absolute = await resolveSandboxPath(ctx, args.path);
-
-  /**
-   * B3: the prompt told the model it could not read `.env`, and the tool happily
-   * returned it. The file is refused here so the claim is true; `.env.example`
-   * and `.env.sample` stay readable because they carry no credentials.
-   */
-  if (args.path.split('/').some((segment) => isProtectedPathSegment(segment))) {
-    return { ok: false, output: `Blocked read of protected path: ${args.path}` };
+  const rootReal = await fs.realpath(ctx.workspaceRoot).catch(() => {
+    throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
+  });
+  if (pathHasProtectedSegment(path.relative(rootReal, absolute))) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Blocked read of protected path');
   }
 
-  const stats = await fs.promises.stat(absolute).catch(() => null);
-
-  if (!stats) {
-    return { ok: false, output: `File not found: ${args.path}` };
-  }
-
-  if (stats.isDirectory()) {
-    return { ok: false, output: `Path is a directory, not a file: ${args.path}` };
-  }
+  const opened = await openCanonicalReadFile(ctx.workspaceRoot, absolute, {
+    missingCode: 'NOT_FOUND',
+    missingMessage: 'File not found',
+    nonRegularCode: 'VALIDATION_ERROR',
+    nonRegularMessage: 'Path is not a regular file',
+    directoryCode: 'VALIDATION_ERROR',
+    directoryMessage: 'Path is a directory, not a file',
+    symlinkCode: 'SANDBOX_VIOLATION',
+    symlinkMessage: 'Symbolic links cannot be read',
+    protectedMessage: 'Blocked read of protected path',
+    changedCode: 'CONFLICT',
+    changedMessage: 'File changed while it was being opened',
+  });
 
   const startLine = args.startLine ?? 1;
   const endLine = args.endLine ?? Number.POSITIVE_INFINITY;
@@ -46,32 +52,41 @@ export async function executeReadFile(ctx: SandboxContext, rawArgs: unknown): Pr
   let truncated = false;
   let lineNumber = 0;
 
-  const stream = fs.createReadStream(absolute, { encoding: 'utf8' });
-  const reader = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    const stream = opened.handle.createReadStream({ encoding: 'utf8', autoClose: false });
+    const reader = readline.createInterface({ input: stream, crlfDelay: Infinity });
 
-  for await (const line of reader) {
-    lineNumber += 1;
+    try {
+      for await (const line of reader) {
+        lineNumber += 1;
 
-    if (lineNumber < startLine) continue;
-    if (lineNumber > endLine) break;
+        if (lineNumber < startLine) continue;
+        if (lineNumber > endLine) break;
 
-    if (collected.length >= TOOL_LIMITS.READ_FILE_MAX_LINES) {
-      truncated = true;
-      break;
+        if (collected.length >= TOOL_LIMITS.READ_FILE_MAX_LINES) {
+          truncated = true;
+          break;
+        }
+
+        const lineBytes = Buffer.byteLength(line, 'utf8') + 1;
+        if (bytes + lineBytes > TOOL_LIMITS.READ_FILE_MAX_BYTES) {
+          truncated = true;
+          break;
+        }
+
+        bytes += lineBytes;
+        collected.push(line);
+      }
+    } finally {
+      reader.close();
+      stream.destroy();
     }
-
-    const lineBytes = Buffer.byteLength(line, 'utf8') + 1;
-    if (bytes + lineBytes > TOOL_LIMITS.READ_FILE_MAX_BYTES) {
-      truncated = true;
-      break;
-    }
-
-    bytes += lineBytes;
-    collected.push(line);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError('VALIDATION_ERROR', 'Unable to read file');
+  } finally {
+    await opened.handle.close().catch(() => undefined);
   }
-
-  reader.close();
-  stream.destroy();
 
   if (collected.length === 0) {
     return { ok: true, output: '(no lines in the requested range)' };

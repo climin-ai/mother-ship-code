@@ -1,11 +1,18 @@
 import fs from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import {
+  ApiError,
   IGNORED_PATH_SEGMENTS,
   TOOL_LIMITS,
+  isProtectedPathSegment,
   listFilesArgsSchema,
   type ToolResult,
 } from '@mothership/shared';
+import {
+  assertNotProtectedRequested,
+  pathHasProtectedSegment,
+} from '../../services/read-containment.js';
 import { resolveSandboxPath, type SandboxContext } from './sandbox.js';
 
 /**
@@ -16,7 +23,32 @@ import { resolveSandboxPath, type SandboxContext } from './sandbox.js';
  */
 export async function executeListFiles(ctx: SandboxContext, rawArgs: unknown): Promise<ToolResult> {
   const args = listFilesArgsSchema.parse(rawArgs ?? {});
-  const base = await resolveSandboxPath(ctx, args.path ?? '.');
+  const requested = args.path ?? '.';
+  assertNotProtectedRequested(requested.trim());
+
+  const base = await resolveSandboxPath(ctx, requested);
+  const rootReal = await fs.realpath(ctx.workspaceRoot).catch(() => {
+    throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
+  });
+  if (pathHasProtectedSegment(path.relative(rootReal, base))) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Blocked read of protected path');
+  }
+
+  const baseStats = await fs.lstat(base).catch(() => null);
+  if (!baseStats) {
+    throw new ApiError('NOT_FOUND', 'Path not found');
+  }
+  if (baseStats.isSymbolicLink()) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Symbolic link could not be resolved');
+  }
+
+  const relativeBase = path.relative(rootReal, base).split(path.sep).join('/') || '.';
+  if (baseStats.isFile()) {
+    return { ok: true, output: relativeBase };
+  }
+  if (!baseStats.isDirectory()) {
+    throw new ApiError('VALIDATION_ERROR', 'Path is not a directory or regular file');
+  }
 
   const maxDepth = args.maxDepth ?? 3;
   const entries: string[] = [];
@@ -28,18 +60,27 @@ export async function executeListFiles(ctx: SandboxContext, rawArgs: unknown): P
       return;
     }
 
-    const children = await fs.readdir(directory, { withFileTypes: true });
+    let children: Dirent[];
+    try {
+      children = await fs.readdir(directory, { withFileTypes: true });
+    } catch {
+      throw new ApiError('VALIDATION_ERROR', 'Directory could not be read');
+    }
     children.sort((a, b) => a.name.localeCompare(b.name));
 
     for (const child of children) {
-      if (IGNORED_PATH_SEGMENTS.includes(child.name as (typeof IGNORED_PATH_SEGMENTS)[number])) {
-        continue;
+      if (isIgnoredChild(child.name)) continue;
+      if (entries.length >= TOOL_LIMITS.LIST_FILES_MAX_ENTRIES) {
+        truncated = true;
+        return;
       }
 
       const absolute = path.join(directory, child.name);
-      const relative = path.relative(ctx.workspaceRoot, absolute) || '.';
+      const relative = path.relative(rootReal, absolute).split(path.sep).join('/') || '.';
 
       if (child.isDirectory()) {
+        const stats = await fs.lstat(absolute).catch(() => null);
+        if (!stats || stats.isSymbolicLink() || !stats.isDirectory()) continue;
         entries.push(`${relative}/`);
 
         if (depth < maxDepth) {
@@ -58,12 +99,6 @@ export async function executeListFiles(ctx: SandboxContext, rawArgs: unknown): P
     }
   }
 
-  const stats = await fs.stat(base).catch(() => null);
-
-  if (stats?.isFile()) {
-    return { ok: true, output: path.relative(ctx.workspaceRoot, base) };
-  }
-
   await walk(base, 1);
 
   return {
@@ -71,4 +106,11 @@ export async function executeListFiles(ctx: SandboxContext, rawArgs: unknown): P
     output: entries.length > 0 ? entries.join('\n') : '(empty directory)',
     ...(truncated ? { truncated: true } : {}),
   };
+}
+
+function isIgnoredChild(name: string): boolean {
+  return (
+    IGNORED_PATH_SEGMENTS.includes(name as (typeof IGNORED_PATH_SEGMENTS)[number]) ||
+    isProtectedPathSegment(name)
+  );
 }

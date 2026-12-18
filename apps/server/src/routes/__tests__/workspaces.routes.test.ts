@@ -261,3 +261,155 @@ function mocksOwnershipChange(rawSentinel: string): void {
     throw Object.assign(new Error(rawSentinel), { code: 'SQLITE_IOERR' });
   };
 }
+
+describe('B2 workspace read endpoint containment', () => {
+  async function createDemoWorkspace(): Promise<{ id: string; localPath: string }> {
+    const response = await createWorkspace();
+    expect(response.status).toBe(201);
+    const payload = (await response.json()) as { id: string };
+    return { id: payload.id, localPath: path.join(config.workspacesDir, 'routes-demo') };
+  }
+
+  function expectSanitized(text: string, extra: string[] = []): void {
+    expect(text).not.toContain(config.workspacesDir);
+    expect(text).not.toContain(tempRoot);
+    for (const value of extra) expect(text).not.toContain(value);
+    expect(text).not.toMatch(/ENOENT|EACCES|ENOTDIR/);
+  }
+
+  it('enforces /files per-repository containment, protected paths and clean errors', async () => {
+    const { id, localPath } = await createDemoWorkspace();
+    const sibling = path.join(config.workspacesDir, 'sibling-route');
+    await fs.mkdir(sibling, { recursive: true });
+    await fs.writeFile(path.join(sibling, 'secret.txt'), 'sibling-route-secret\n');
+    await fs.writeFile(path.join(localPath, '.env'), 'ROUTE_ENV_SECRET=1\n');
+    await fs.writeFile(path.join(localPath, '.env.example'), 'EXAMPLE=1\n');
+    await fs.writeFile(path.join(localPath, 'README.md'), '# routes\n');
+    await fs.symlink(path.join(localPath, '.env'), path.join(localPath, 'leak.txt'));
+    await fs.symlink(sibling, path.join(localPath, 'sibling-link'));
+    execFileSync('mkfifo', [path.join(localPath, 'fifo')]);
+
+    try {
+      for (const target of [
+        `../${path.basename(sibling)}`,
+        '.git',
+        '.env',
+        'leak.txt',
+        'sibling-link',
+      ]) {
+        const response = await api(
+          `/api/v1/workspaces/${id}/files?path=${encodeURIComponent(target)}`,
+        );
+        expect(response.status, target).toBe(403);
+        const text = await response.text();
+        expect(JSON.parse(text)).toMatchObject({ error: { code: 'SANDBOX_VIOLATION' } });
+        expectSanitized(text, [sibling]);
+      }
+
+      const missing = await api(`/api/v1/workspaces/${id}/files?path=missing-dir`);
+      expect(missing.status).toBe(404);
+      expectSanitized(await missing.text());
+
+      const file = await api(`/api/v1/workspaces/${id}/files?path=README.md`);
+      expect(file.status).toBe(400);
+      expect(await file.json()).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
+
+      const started = Date.now();
+      const fifo = await api(`/api/v1/workspaces/${id}/files?path=fifo`);
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(fifo.status).toBe(400);
+      expectSanitized(await fifo.text());
+
+      const tree = await api(`/api/v1/workspaces/${id}/files`);
+      expect(tree.status).toBe(200);
+      const body = (await tree.json()) as { files: Array<{ path: string }> };
+      const paths = body.files.map((entry) => entry.path);
+      expect(paths).toContain('README.md');
+      expect(paths).toContain('.env.example');
+      expect(paths).not.toContain('.env');
+      expect(paths).not.toContain('.git');
+    } finally {
+      await fs.rm(sibling, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+
+  it('enforces /file and /plan containment, symlink-root rejection and sanitized errors', async () => {
+    const { id, localPath } = await createDemoWorkspace();
+    const outsidePlan = path.join(tempRoot, 'outside-route-plan.md');
+    await fs.writeFile(outsidePlan, '# PLAN\n\n- [ ] **T-ONE Outside**\n');
+    await fs.writeFile(path.join(localPath, '.env'), 'ROUTE_FILE_SECRET=1\n');
+    await fs.writeFile(path.join(localPath, 'README.md'), '# routes\n');
+    await fs.symlink(path.join(localPath, '.env'), path.join(localPath, 'leak.txt'));
+    await fs.symlink(outsidePlan, path.join(localPath, 'PLAN.md'));
+    execFileSync('mkfifo', [path.join(localPath, 'fifo')]);
+
+    const protectedFile = await api(`/api/v1/workspaces/${id}/file?path=.env`);
+    expect(protectedFile.status).toBe(403);
+    expectSanitized(await protectedFile.text());
+
+    const symlinkFile = await api(`/api/v1/workspaces/${id}/file?path=leak.txt`);
+    expect(symlinkFile.status).toBe(403);
+    expectSanitized(await symlinkFile.text());
+
+    const traversal = await api(`/api/v1/workspaces/${id}/file?path=../sibling`);
+    expect(traversal.status).toBe(403);
+    expectSanitized(await traversal.text());
+
+    const missingFile = await api(`/api/v1/workspaces/${id}/file?path=missing.txt`);
+    expect(missingFile.status).toBe(404);
+    expectSanitized(await missingFile.text());
+
+    const started = Date.now();
+    const fifoFile = await api(`/api/v1/workspaces/${id}/file?path=fifo`);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(fifoFile.status).toBe(400);
+    expectSanitized(await fifoFile.text());
+
+    const okFile = await api(`/api/v1/workspaces/${id}/file?path=README.md`);
+    expect(okFile.status).toBe(200);
+
+    const outsidePlanResponse = await api(`/api/v1/workspaces/${id}/plan`);
+    expect(outsidePlanResponse.status).toBe(403);
+    const outsideText = await outsidePlanResponse.text();
+    expect(JSON.parse(outsideText)).toMatchObject({ error: { code: 'SANDBOX_VIOLATION' } });
+    expectSanitized(outsideText, [outsidePlan]);
+
+    await fs.unlink(path.join(localPath, 'PLAN.md'));
+    await fs.writeFile(path.join(localPath, 'PLAN.md'), '# PLAN\n\n- [ ] **T-ONE Inside**\n');
+    const okPlan = await api(`/api/v1/workspaces/${id}/plan`);
+    expect(okPlan.status).toBe(200);
+    expect(await okPlan.json()).toMatchObject({ has_plan_md: true });
+
+    const displaced = path.join(tempRoot, 'routes-demo-displaced');
+    await fs.rename(localPath, displaced);
+    const missingCheckoutPlan = await api(`/api/v1/workspaces/${id}/plan`);
+    expect(missingCheckoutPlan.status).toBe(200);
+    expect(await missingCheckoutPlan.json()).toMatchObject({ has_plan_md: false });
+
+    const sibling = path.join(config.workspacesDir, 'sibling-route-root');
+    await fs.mkdir(path.join(sibling, '.git'), { recursive: true });
+    await fs.writeFile(path.join(sibling, 'README.md'), '# sibling\n');
+    await fs.symlink(sibling, localPath);
+    try {
+      for (const endpoint of [
+        `/api/v1/workspaces/${id}/files`,
+        `/api/v1/workspaces/${id}/file?path=README.md`,
+        `/api/v1/workspaces/${id}/plan`,
+        `/api/v1/workspaces/${id}/diff`,
+      ]) {
+        const response = await api(endpoint);
+        expect(response.status, endpoint).toBe(403);
+        const text = await response.text();
+        expect(JSON.parse(text), endpoint).toMatchObject({
+          error: { code: 'SANDBOX_VIOLATION' },
+        });
+        expectSanitized(text, [sibling]);
+      }
+    } finally {
+      await fs.unlink(localPath).catch(() => undefined);
+      await fs.rm(sibling, { recursive: true, force: true }).catch(() => undefined);
+      await fs.rm(displaced, { recursive: true, force: true }).catch(() => undefined);
+      await fs.rm(outsidePlan, { force: true }).catch(() => undefined);
+    }
+  });
+});

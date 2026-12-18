@@ -522,7 +522,9 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   // G7.4: bounded root AGENTS.md; invalid/missing files safely return null.
   // Chat Mode has no repository, so it skips repository instructions entirely.
   const repoInstructions =
-    !isChatMode && workspace ? await readRepoInstructions(workspace.local_path) : null;
+    !isChatMode && workspace
+      ? await readRepoInstructions(workspace.local_path, workspace.slug)
+      : null;
 
   /**
    * D6: completed-step usage. `streamText` only reports `totalUsage` once the

@@ -1,11 +1,12 @@
 import type { ToolName } from '@mothership/shared';
 import { config } from '../../config.js';
+import { assertTrustedReadRoot } from '../../services/read-containment.js';
 import {
   assertNotProtected,
   assertToolAllowed,
   checkCommand as checkCommandCore,
   requiresApproval,
-  resolveSandboxPath,
+  resolveSandboxPath as resolveSandboxPathCore,
   type CommandCheck,
   type SandboxContext,
 } from './sandbox-core.js';
@@ -18,8 +19,26 @@ export {
   assertNotProtected,
   assertToolAllowed,
   requiresApproval,
-  resolveSandboxPath,
 } from './sandbox-core.js';
+
+/**
+ * Server-side read/tool path-jail wrapper.
+ *
+ * When the application supplies `workspaceSlug`, the workspace root is bound
+ * strictly to `${WORKSPACES_DIR}/${slug}` and validated as a real directory with
+ * matching device/inode identity. Callers without a slug (unit fixtures and
+ * isolated runner helpers) still get non-symlink root validation in the core.
+ */
+export async function resolveSandboxPath(
+  ctx: SandboxContext,
+  requested: string,
+  options: { forWrite?: boolean } = {},
+): Promise<string> {
+  await assertTrustedReadRoot(ctx.workspaceRoot, {
+    ...(ctx.workspaceSlug !== undefined ? { workspaceSlug: ctx.workspaceSlug } : {}),
+  });
+  return resolveSandboxPathCore(ctx, requested, options);
+}
 
 /**
  * D2.1: deployment policy, checked before permission and before approval.

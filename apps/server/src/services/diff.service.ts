@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ApiError, isProtectedPathSegment } from '@mothership/shared';
+import { ApiError } from '@mothership/shared';
 import {
   attachPullRequestPr,
   findPullRequestBySnapshot,
@@ -10,6 +10,11 @@ import {
   insertPullRequest,
 } from '../db/queries.js';
 import { assertNotProtected, resolveSandboxPath } from '../agent/tools/sandbox.js';
+import {
+  assertTrustedReadRootSync,
+  openCanonicalReadFile,
+  pathHasProtectedSegment,
+} from './read-containment.js';
 import {
   assertApprovedWorkspaceRemote,
   assertInsideWorkspaces,
@@ -39,6 +44,9 @@ import {
 
 /** The HTTP preview cap. The LLM's `git_diff` tool keeps its own 50 KB cap. */
 export const DIFF_PREVIEW_MAX_BYTES = 250 * 1024;
+
+/** Defensive ceiling before allocating a reviewed worktree file. */
+export const MAX_REVIEWED_FILE_BYTES = 16 * 1024 * 1024;
 
 /** Lockfiles are collapsed out of the preview but stay in the reviewed snapshot. */
 export const COLLAPSIBLE_LOCKFILES: ReadonlySet<string> = new Set([
@@ -79,7 +87,7 @@ export interface DiffPreview {
 }
 
 function isProtected(relativePath: string): boolean {
-  return relativePath.split('/').some((segment) => isProtectedPathSegment(segment));
+  return pathHasProtectedSegment(relativePath);
 }
 
 interface StatusEntry {
@@ -252,15 +260,28 @@ async function captureReviewedFile(
   root: string,
   relative: string,
 ): Promise<{ content: Buffer; mode: string }> {
-  if (isProtected(relative)) {
-    throw new ApiError('SANDBOX_VIOLATION' as never, 'unreachable');
+  const normalized = path.posix.normalize(relative);
+  if (
+    relative.includes('\0') ||
+    path.isAbsolute(relative) ||
+    normalized === '.' ||
+    normalized === '..' ||
+    normalized.startsWith('../') ||
+    normalized.includes('/../') ||
+    isProtected(relative) ||
+    isProtected(normalized)
+  ) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Blocked read of protected path');
   }
 
+  assertTrustedReadRootSync(root);
   const realRoot = await fs.promises.realpath(root);
-  const absolute = path.join(realRoot, relative);
+  const absolute = path.resolve(realRoot, relative);
+  if (absolute !== realRoot && !absolute.startsWith(realRoot + path.sep)) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Resolved path escapes the repository root');
+  }
 
   const link = await fs.promises.lstat(absolute).catch(() => null);
-
   if (!link) {
     throw new ApiError('CONFLICT', `The file ${relative} could not be read for review — retry`, {
       path: relative,
@@ -268,40 +289,61 @@ async function captureReviewedFile(
   }
 
   let realPath = absolute;
-
   if (link.isSymbolicLink()) {
-    realPath = await fs.promises.realpath(absolute).catch(() => {
-      throw new ApiError('CONFLICT', `The symlink ${relative} could not be resolved — retry`, {
-        path: relative,
-      });
-    });
-
+    try {
+      realPath = await fs.promises.realpath(absolute);
+    } catch {
+      throw new ApiError('SANDBOX_VIOLATION', `The symlink ${relative} could not be resolved`);
+    }
     if (realPath !== realRoot && !realPath.startsWith(realRoot + path.sep)) {
-      throw new ApiError('SANDBOX_VIOLATION', `The symlink ${relative} escapes the repository`, {
+      throw new ApiError('SANDBOX_VIOLATION', `The symlink ${relative} escapes the repository`);
+    }
+    if (isProtected(path.relative(realRoot, realPath))) {
+      throw new ApiError('SANDBOX_VIOLATION', 'Blocked read of protected path');
+    }
+  }
+
+  const opened = await openCanonicalReadFile(realRoot, realPath, {
+    missingCode: 'CONFLICT',
+    missingMessage: `The file ${relative} could not be read for review — retry`,
+    nonRegularCode: 'CONFLICT',
+    nonRegularMessage: `${relative} is not a regular file and cannot be reviewed`,
+    directoryCode: 'CONFLICT',
+    directoryMessage: `${relative} is not a regular file and cannot be reviewed`,
+    symlinkCode: 'CONFLICT',
+    symlinkMessage: `${relative} is not a regular file and cannot be reviewed`,
+    protectedMessage: 'Blocked read of protected path',
+    changedCode: 'CONFLICT',
+    changedMessage: `The file ${relative} changed while it was being read — retry`,
+  });
+
+  try {
+    const stats = opened.stats;
+    if (stats.size > MAX_REVIEWED_FILE_BYTES) {
+      throw new ApiError('CONFLICT', `${relative} is too large to review`, {
         path: relative,
       });
     }
 
-    assertNotProtected(realRoot, realPath);
+    const content = Buffer.alloc(stats.size);
+    let offset = 0;
+    while (offset < stats.size) {
+      const { bytesRead } = await opened.handle.read(content, offset, stats.size - offset, offset);
+      if (bytesRead <= 0) break;
+      offset += bytesRead;
+    }
+    if (offset !== stats.size) {
+      throw new ApiError(
+        'CONFLICT',
+        `The file ${relative} changed while it was being read — retry`,
+        { path: relative },
+      );
+    }
+
+    return { content, mode: stats.mode & 0o111 ? '100755' : '100644' };
+  } finally {
+    await opened.handle.close().catch(() => undefined);
   }
-
-  const stats = await fs.promises.stat(realPath).catch(() => null);
-
-  if (!stats || !stats.isFile()) {
-    throw new ApiError('CONFLICT', `${relative} is not a regular file and cannot be reviewed`, {
-      path: relative,
-    });
-  }
-
-  const content = await fs.promises.readFile(realPath).catch(() => null);
-
-  if (!content) {
-    throw new ApiError('CONFLICT', `The file ${relative} could not be read for review — retry`, {
-      path: relative,
-    });
-  }
-
-  return { content, mode: stats.mode & 0o111 ? '100755' : '100644' };
 }
 
 /**
@@ -376,6 +418,7 @@ export async function diffFromCapturedContent(input: {
  */
 async function reviewWorkspaceUnsafe(workspaceId: string, root: string): Promise<ReviewResult> {
   assertInsideWorkspaces(root);
+  assertTrustedReadRootSync(root);
 
   const { stdout: headOut } = await runGit(['rev-parse', 'HEAD'], {
     context: workspaceGitContext(root),

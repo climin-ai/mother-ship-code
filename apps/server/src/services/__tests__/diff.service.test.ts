@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../../config.js';
 import { runGit } from '../git.service.js';
 import { getDiff, revertWorkspaceChanges } from '../diff.service.js';
@@ -280,5 +281,102 @@ describe('G7.5 revertWorkspaceChanges', () => {
         paths: ['link.txt'],
       }),
     ).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+  });
+});
+
+describe('B2 diff review containment', () => {
+  const O = fsSync.constants;
+
+  it('rejects a symlinked workspace root and sanitizes the error', async () => {
+    const rootLink = path.join(path.dirname(root), 'root-link');
+    await fs.symlink(root, rootLink);
+    try {
+      const error = await getDiff('ws-b2', rootLink).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: 'SANDBOX_VIOLATION' });
+      const value = error as { message?: string; details?: unknown };
+      const serialized = JSON.stringify({ message: value.message, details: value.details });
+      expect(serialized).not.toContain(root);
+      expect(serialized).not.toContain(config.workspacesDir);
+    } finally {
+      await fs.unlink(rootLink).catch(() => undefined);
+    }
+  });
+
+  it('refuses a symlink swapped into a reviewed file between lstat and open', async () => {
+    const target = path.join(root, 'README.md');
+    const backup = path.join(root, 'README-original.md');
+    const outside = path.join(path.dirname(root), 'outside-review-secret.txt');
+    await fs.writeFile(target, 'review-original\n');
+    await fs.writeFile(outside, 'outside-review-sentinel\n');
+
+    const originalOpen = fs.open.bind(fs);
+    let triggered = false;
+    const spy = vi.spyOn(fs, 'open').mockImplementation((async (
+      file: Parameters<typeof fs.open>[0],
+      flags?: Parameters<typeof fs.open>[1],
+      mode?: Parameters<typeof fs.open>[2],
+    ) => {
+      if (
+        !triggered &&
+        String(file) === target &&
+        typeof flags === 'number' &&
+        (flags & (O.O_NOFOLLOW ?? 0)) !== 0
+      ) {
+        triggered = true;
+        fsSync.renameSync(target, backup);
+        fsSync.symlinkSync(outside, target);
+      }
+      return originalOpen(file, flags, mode);
+    }) as typeof fs.open);
+
+    try {
+      await expect(getDiff('ws-b2', root)).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+      expect(triggered).toBe(true);
+      expect(await fs.readFile(outside, 'utf8')).toBe('outside-review-sentinel\n');
+      expect(await fs.readFile(backup, 'utf8')).toBe('review-original\n');
+    } finally {
+      spy.mockRestore();
+      await fs.unlink(target).catch(() => undefined);
+      await fs.unlink(backup).catch(() => undefined);
+      await fs.unlink(outside).catch(() => undefined);
+    }
+  });
+
+  it('refuses a FIFO swapped into a reviewed file between lstat and open without blocking', async () => {
+    const target = path.join(root, 'README.md');
+    const backup = path.join(root, 'README-fifo-original.md');
+    await fs.writeFile(target, 'review-fifo-original\n');
+
+    const originalOpen = fs.open.bind(fs);
+    let triggered = false;
+    const spy = vi.spyOn(fs, 'open').mockImplementation((async (
+      file: Parameters<typeof fs.open>[0],
+      flags?: Parameters<typeof fs.open>[1],
+      mode?: Parameters<typeof fs.open>[2],
+    ) => {
+      if (
+        !triggered &&
+        String(file) === target &&
+        typeof flags === 'number' &&
+        (flags & (O.O_NOFOLLOW ?? 0)) !== 0
+      ) {
+        triggered = true;
+        fsSync.renameSync(target, backup);
+        execFileSync('mkfifo', [target]);
+      }
+      return originalOpen(file, flags, mode);
+    }) as typeof fs.open);
+
+    try {
+      const started = Date.now();
+      await expect(getDiff('ws-b2', root)).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(triggered).toBe(true);
+      expect(await fs.readFile(backup, 'utf8')).toBe('review-fifo-original\n');
+    } finally {
+      spy.mockRestore();
+      await fs.unlink(target).catch(() => undefined);
+      await fs.unlink(backup).catch(() => undefined);
+    }
   });
 });

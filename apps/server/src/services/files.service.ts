@@ -1,8 +1,21 @@
 import fs from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
 import path from 'node:path';
-import { ApiError, IGNORED_PATH_SEGMENTS, TOOL_LIMITS } from '@mothership/shared';
-import { assertInsideWorkspaces, runGitRaw, workspaceGitContext } from './git.service.js';
-import { assertNotProtected, resolveSandboxPath } from '../agent/tools/sandbox.js';
+import {
+  ApiError,
+  IGNORED_PATH_SEGMENTS,
+  TOOL_LIMITS,
+  isProtectedPathSegment,
+} from '@mothership/shared';
+import { runGitRaw, workspaceGitContext } from './git.service.js';
+import {
+  assertNotProtectedRequested,
+  assertTrustedReadRoot,
+  openNoSymlinkReadFile,
+  pathHasProtectedSegment,
+  readHandleBytes,
+} from './read-containment.js';
+import { resolveSandboxPath } from '../agent/tools/sandbox.js';
 
 /**
  * VPS Files drawer data (docs/API.md §3.3, docs/FEATURES.md Feature 6).
@@ -47,33 +60,86 @@ async function statusMap(root: string): Promise<Map<string, string>> {
   return map;
 }
 
+function isIgnoredChild(name: string): boolean {
+  return (
+    IGNORED_PATH_SEGMENTS.includes(name as (typeof IGNORED_PATH_SEGMENTS)[number]) ||
+    isProtectedPathSegment(name)
+  );
+}
+
 export async function listWorkspaceFiles(
   workspaceId: string,
   root: string,
-  options: { path?: string; maxDepth?: number } = {},
+  options: { path?: string; maxDepth?: number; workspaceSlug?: string } = {},
 ): Promise<WorkspaceFileTree> {
-  const base = assertInsideWorkspaces(path.join(root, options.path ?? '.'));
+  const requested = options.path ?? '.';
+  assertNotProtectedRequested(requested.trim());
+
+  const rootPath = await assertTrustedReadRoot(root, {
+    ...(options.workspaceSlug !== undefined ? { workspaceSlug: options.workspaceSlug } : {}),
+    allowMissing: true,
+  });
+  const rootStats = await fs.lstat(rootPath).catch(() => null);
+  if (!rootStats) {
+    throw new ApiError('NOT_FOUND', 'Workspace directory not found');
+  }
+  if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
+  }
+  const realRoot = await fs.realpath(rootPath).catch(() => {
+    throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
+  });
+
+  const base = await resolveSandboxPath(
+    { workspaceRoot: rootPath, mode: 'workspace_jail' },
+    requested,
+  );
+  if (pathHasProtectedSegment(path.relative(realRoot, base))) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Blocked read of protected path');
+  }
+
+  const baseStats = await fs.lstat(base).catch(() => null);
+  if (!baseStats) {
+    throw new ApiError('NOT_FOUND', 'Directory not found');
+  }
+  if (baseStats.isSymbolicLink()) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Symbolic link could not be resolved');
+  }
+  if (!baseStats.isDirectory()) {
+    throw new ApiError('VALIDATION_ERROR', 'Path is not a directory');
+  }
+
   const maxDepth = Math.min(Math.max(options.maxDepth ?? 3, 1), 10);
-  const statuses = await statusMap(root);
+  let statuses: Map<string, string>;
+  try {
+    statuses = await statusMap(rootPath);
+  } catch {
+    statuses = new Map();
+  }
 
   const files: WorkspaceFileEntry[] = [];
 
   async function walk(directory: string, depth: number): Promise<void> {
     if (files.length >= MAX_ENTRIES) return;
 
-    const children = await fs.readdir(directory, { withFileTypes: true });
+    let children: Dirent[];
+    try {
+      children = await fs.readdir(directory, { withFileTypes: true });
+    } catch {
+      throw new ApiError('VALIDATION_ERROR', 'Directory could not be read');
+    }
     children.sort((a, b) => a.name.localeCompare(b.name));
 
     for (const child of children) {
       if (files.length >= MAX_ENTRIES) return;
-      if (IGNORED_PATH_SEGMENTS.includes(child.name as (typeof IGNORED_PATH_SEGMENTS)[number])) {
-        continue;
-      }
+      if (isIgnoredChild(child.name)) continue;
 
       const absolute = path.join(directory, child.name);
-      const relative = path.relative(root, absolute) || '.';
+      const relative = path.relative(realRoot, absolute).split(path.sep).join('/') || '.';
 
       if (child.isDirectory()) {
+        const stats = await fs.lstat(absolute).catch(() => null);
+        if (!stats || stats.isSymbolicLink() || !stats.isDirectory()) continue;
         files.push({ path: relative, type: 'dir', git_status: 'clean' });
         if (depth < maxDepth) await walk(absolute, depth + 1);
       } else {
@@ -106,6 +172,7 @@ export async function readWorkspaceFile(
   workspaceId: string,
   root: string,
   requestedPath: string,
+  workspaceSlug?: string,
 ): Promise<WorkspaceFilePreview> {
   const trimmed = requestedPath.trim();
   if (trimmed.length === 0) {
@@ -118,74 +185,80 @@ export async function readWorkspaceFile(
     throw new ApiError('SANDBOX_VIOLATION', 'Path contains a null byte');
   }
 
-  const rootPath = assertInsideWorkspaces(root);
+  assertNotProtectedRequested(trimmed);
+
+  const rootPath = await assertTrustedReadRoot(root, {
+    ...(workspaceSlug !== undefined ? { workspaceSlug } : {}),
+    allowMissing: true,
+  });
+  const rootStats = await fs.lstat(rootPath).catch(() => null);
+  if (!rootStats) {
+    throw new ApiError('NOT_FOUND', 'Workspace checkout is missing');
+  }
+  if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
+  }
+  const realRoot = await fs.realpath(rootPath).catch(() => {
+    throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
+  });
+
   const resolved = await resolveSandboxPath(
     { workspaceRoot: rootPath, mode: 'workspace_jail' },
     trimmed,
   );
-  assertNotProtected(rootPath, resolved);
-
-  const lexical = path.resolve(rootPath, trimmed);
-  const relative = path.relative(rootPath, lexical);
-  let cursor = rootPath;
-  for (const segment of relative.split(path.sep)) {
-    cursor = path.join(cursor, segment);
-    const linkStats = await fs.lstat(cursor).catch(() => null);
-    if (!linkStats) {
-      throw new ApiError('NOT_FOUND', 'File not found');
-    }
-    if (linkStats.isSymbolicLink()) {
-      throw new ApiError('VALIDATION_ERROR', 'Symbolic links cannot be previewed');
-    }
+  if (pathHasProtectedSegment(path.relative(realRoot, resolved))) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Blocked read of protected path');
   }
 
-  const stats = await fs.stat(resolved).catch(() => null);
-  if (!stats) {
-    throw new ApiError('NOT_FOUND', 'File not found');
-  }
-  if (stats.isDirectory()) {
-    throw new ApiError('VALIDATION_ERROR', 'Path is a directory, not a file');
-  }
+  const opened = await openNoSymlinkReadFile(rootPath, trimmed, {
+    missingCode: 'NOT_FOUND',
+    missingMessage: 'File not found',
+    nonRegularCode: 'VALIDATION_ERROR',
+    nonRegularMessage: 'Path is not a regular file',
+    directoryCode: 'VALIDATION_ERROR',
+    directoryMessage: 'Path is a directory, not a file',
+    symlinkCode: 'VALIDATION_ERROR',
+    symlinkMessage: 'Symbolic links cannot be previewed',
+    protectedMessage: 'Blocked read of protected path',
+    changedCode: 'VALIDATION_ERROR',
+    changedMessage: 'File changed while it was being opened',
+  });
 
-  // Read a bounded prefix so a pathological file cannot exhaust memory. The
-  // 50 KB byte cap and 500-line cap match the `read_file` tool.
-  const byteCap = TOOL_LIMITS.READ_FILE_MAX_BYTES;
-  const handle = await fs.open(resolved, 'r');
-  let buffer: Buffer;
   try {
-    const readSize = Math.min(stats.size, byteCap);
-    buffer = Buffer.alloc(readSize);
-    if (readSize > 0) await handle.read(buffer, 0, readSize, 0);
+    const { bytes, truncated: byteTruncated } = await readHandleBytes(
+      opened.handle,
+      TOOL_LIMITS.READ_FILE_MAX_BYTES,
+    );
+
+    if (bytes.includes(0)) {
+      throw new ApiError('VALIDATION_ERROR', 'Binary files cannot be previewed');
+    }
+
+    let truncated = byteTruncated;
+    let text = bytes.toString('utf8');
+    if (truncated) {
+      // Avoid showing a half-written final line at the byte boundary.
+      const lastNewline = text.lastIndexOf('\n');
+      if (lastNewline !== -1) text = text.slice(0, lastNewline);
+    }
+
+    let lines = text.length === 0 ? [] : text.split(/\r\n|\r|\n/);
+    if (text.endsWith('\n') || text.endsWith('\r')) lines.pop();
+    if (lines.length > TOOL_LIMITS.READ_FILE_MAX_LINES) {
+      lines = lines.slice(0, TOOL_LIMITS.READ_FILE_MAX_LINES);
+      truncated = true;
+    }
+
+    return {
+      workspace_id: workspaceId,
+      path: opened.relative,
+      content: lines.join('\n'),
+      total_lines: lines.length,
+      truncated,
+    };
   } finally {
-    await handle.close();
+    await opened.handle.close().catch(() => undefined);
   }
-
-  if (buffer.includes(0)) {
-    throw new ApiError('VALIDATION_ERROR', 'Binary files cannot be previewed');
-  }
-
-  let truncated = stats.size > byteCap;
-  let text = buffer.toString('utf8');
-  if (truncated) {
-    // Avoid showing a half-written final line at the byte boundary.
-    const lastNewline = text.lastIndexOf('\n');
-    if (lastNewline !== -1) text = text.slice(0, lastNewline);
-  }
-
-  let lines = text.length === 0 ? [] : text.split(/\r\n|\r|\n/);
-  if (text.endsWith('\n') || text.endsWith('\r')) lines.pop();
-  if (lines.length > TOOL_LIMITS.READ_FILE_MAX_LINES) {
-    lines = lines.slice(0, TOOL_LIMITS.READ_FILE_MAX_LINES);
-    truncated = true;
-  }
-
-  return {
-    workspace_id: workspaceId,
-    path: path.relative(rootPath, resolved).split(path.sep).join('/'),
-    content: lines.join('\n'),
-    total_lines: lines.length,
-    truncated,
-  };
 }
 
 export const REPO_INSTRUCTIONS_MAX_BYTES = 16 * 1024;
@@ -207,59 +280,64 @@ export interface RepoInstructions {
  */
 export async function readRepoInstructions(
   workspaceRoot: string,
+  workspaceSlug?: string,
 ): Promise<RepoInstructions | null> {
   try {
-    const rootPath = assertInsideWorkspaces(workspaceRoot);
-    const lexical = path.resolve(rootPath, 'AGENTS.md');
+    const rootPath = await assertTrustedReadRoot(workspaceRoot, {
+      ...(workspaceSlug !== undefined ? { workspaceSlug } : {}),
+      allowMissing: true,
+    });
+    const rootStats = await fs.lstat(rootPath).catch(() => null);
+    if (!rootStats || rootStats.isSymbolicLink() || !rootStats.isDirectory()) return null;
 
-    const linkStats = await fs.lstat(lexical).catch(() => null);
-    if (!linkStats || linkStats.isSymbolicLink() || !linkStats.isFile()) return null;
+    const opened = await openNoSymlinkReadFile(rootPath, 'AGENTS.md', {
+      missingCode: 'NOT_FOUND',
+      missingMessage: 'File not found',
+      nonRegularCode: 'VALIDATION_ERROR',
+      nonRegularMessage: 'Path is not a regular file',
+      directoryCode: 'VALIDATION_ERROR',
+      directoryMessage: 'Path is a directory, not a file',
+      symlinkCode: 'VALIDATION_ERROR',
+      symlinkMessage: 'Symbolic links cannot be read',
+      protectedMessage: 'Blocked read of protected path',
+      changedCode: 'VALIDATION_ERROR',
+      changedMessage: 'File changed while it was being opened',
+    });
 
-    const resolved = await resolveSandboxPath(
-      { workspaceRoot: rootPath, mode: 'workspace_jail' },
-      'AGENTS.md',
-    );
-    assertNotProtected(rootPath, resolved);
-
-    const stats = await fs.stat(resolved).catch(() => null);
-    if (!stats || !stats.isFile()) return null;
-
-    const byteCap = REPO_INSTRUCTIONS_MAX_BYTES;
-    const handle = await fs.open(resolved, 'r');
-    let buffer: Buffer;
     try {
-      const readSize = Math.min(stats.size, byteCap);
-      buffer = Buffer.alloc(readSize);
-      if (readSize > 0) await handle.read(buffer, 0, readSize, 0);
+      const { bytes, truncated: byteTruncated } = await readHandleBytes(
+        opened.handle,
+        REPO_INSTRUCTIONS_MAX_BYTES,
+      );
+
+      if (bytes.includes(0)) return null;
+
+      let truncated = byteTruncated;
+      let text = bytes.toString('utf8');
+
+      if (truncated) {
+        // Drop a replacement character produced by cutting a multi-byte code point.
+        if (text.endsWith('\uFFFD')) text = text.slice(0, -1);
+        const lastNewline = text.lastIndexOf('\n');
+        if (lastNewline > 0) text = text.slice(0, lastNewline);
+      }
+
+      let lines = text.length === 0 ? [] : text.split(/\r\n|\r|\n/);
+      if (text.endsWith('\n') || text.endsWith('\r')) lines.pop();
+
+      if (lines.length > REPO_INSTRUCTIONS_MAX_LINES) {
+        lines = lines.slice(0, REPO_INSTRUCTIONS_MAX_LINES);
+        truncated = true;
+      }
+
+      return {
+        path: 'AGENTS.md',
+        content: lines.join('\n'),
+        truncated,
+      };
     } finally {
-      await handle.close();
+      await opened.handle.close().catch(() => undefined);
     }
-
-    if (buffer.includes(0)) return null;
-
-    let truncated = stats.size > byteCap;
-    let text = buffer.toString('utf8');
-
-    if (truncated) {
-      // Drop a replacement character produced by cutting a multi-byte code point.
-      if (text.endsWith('\uFFFD')) text = text.slice(0, -1);
-      const lastNewline = text.lastIndexOf('\n');
-      if (lastNewline > 0) text = text.slice(0, lastNewline);
-    }
-
-    let lines = text.length === 0 ? [] : text.split(/\r\n|\r|\n/);
-    if (text.endsWith('\n') || text.endsWith('\r')) lines.pop();
-
-    if (lines.length > REPO_INSTRUCTIONS_MAX_LINES) {
-      lines = lines.slice(0, REPO_INSTRUCTIONS_MAX_LINES);
-      truncated = true;
-    }
-
-    return {
-      path: 'AGENTS.md',
-      content: lines.join('\n'),
-      truncated,
-    };
   } catch {
     return null;
   }

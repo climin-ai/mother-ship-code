@@ -47,6 +47,68 @@ function violation(message: string, details?: Record<string, unknown>): ApiError
   return new ApiError('SANDBOX_VIOLATION', message, details);
 }
 
+const O = fsSync.constants;
+const NO_FOLLOW = O.O_NOFOLLOW ?? 0;
+const DIRECTORY_FLAGS = O.O_RDONLY | (O.O_DIRECTORY ?? 0) | NO_FOLLOW;
+
+function assertRealDirectoryRootSync(rootPath: string): void {
+  let entry: fsSync.Stats;
+  try {
+    entry = fsSync.lstatSync(rootPath);
+  } catch {
+    throw violation('Workspace root is not accessible');
+  }
+  if (entry.isSymbolicLink()) throw violation('Workspace root cannot be a symbolic link');
+  if (!entry.isDirectory()) throw violation('Workspace root is not accessible');
+
+  let fd: number | null = null;
+  try {
+    fd = fsSync.openSync(rootPath, DIRECTORY_FLAGS);
+    const opened = fsSync.fstatSync(fd);
+    if (!opened.isDirectory()) throw violation('Workspace root is not accessible');
+    if (opened.dev !== entry.dev || opened.ino !== entry.ino) {
+      throw violation('Workspace root identity changed during validation');
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw violation('Workspace root is not accessible');
+  } finally {
+    if (fd !== null) {
+      try {
+        fsSync.closeSync(fd);
+      } catch {
+        // Descriptor cleanup is best effort.
+      }
+    }
+  }
+}
+
+async function assertRealDirectoryRoot(rootPath: string): Promise<void> {
+  let entry: fsSync.Stats;
+  try {
+    entry = await fs.lstat(rootPath);
+  } catch {
+    throw violation('Workspace root is not accessible');
+  }
+  if (entry.isSymbolicLink()) throw violation('Workspace root cannot be a symbolic link');
+  if (!entry.isDirectory()) throw violation('Workspace root is not accessible');
+
+  let handle: Awaited<ReturnType<typeof fs.open>> | null = null;
+  try {
+    handle = await fs.open(rootPath, DIRECTORY_FLAGS);
+    const opened = await handle.stat({ bigint: false });
+    if (!opened.isDirectory()) throw violation('Workspace root is not accessible');
+    if (opened.dev !== entry.dev || opened.ino !== entry.ino) {
+      throw violation('Workspace root identity changed during validation');
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw violation('Workspace root is not accessible');
+  } finally {
+    if (handle) await handle.close().catch(() => undefined);
+  }
+}
+
 /**
  * C2: canonical containment check for a workspaces root. Shared by the server
  * and the isolated runner so both enforce the same realpath-aware jail.
@@ -59,12 +121,41 @@ export function assertInsideRoot(target: string, workspacesDir: string): string 
     candidate === base || !candidate.startsWith(base + path.sep);
 
   if (escapes(resolved, root)) {
-    throw new ApiError('SANDBOX_VIOLATION', `Path escapes ${root}`, { path: resolved });
+    throw violation('Path escapes the permitted workspace root');
   }
 
-  const realRoot = fsSync.existsSync(root) ? fsSync.realpathSync(root) : root;
-  let real = resolved;
+  assertRealDirectoryRootSync(root);
 
+  try {
+    const entry = fsSync.lstatSync(resolved);
+    if (entry.isSymbolicLink()) {
+      throw violation('Symbolic links cannot be used as workspace roots');
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+  }
+
+  const relative = path.relative(root, resolved);
+  const firstSegment = relative.split(path.sep)[0];
+  if (firstSegment && firstSegment !== '..') {
+    try {
+      const first = fsSync.lstatSync(path.join(root, firstSegment));
+      if (first.isSymbolicLink()) {
+        throw violation('Path escapes the permitted workspace root through a symlink');
+      }
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+    }
+  }
+
+  let realRoot: string;
+  try {
+    realRoot = fsSync.realpathSync(root);
+  } catch {
+    throw violation('Workspace root is not accessible');
+  }
+
+  let real = resolved;
   try {
     real = fsSync.realpathSync(resolved);
   } catch {
@@ -76,9 +167,7 @@ export function assertInsideRoot(target: string, workspacesDir: string): string 
   }
 
   if (escapes(real, realRoot)) {
-    throw new ApiError('SANDBOX_VIOLATION', `Path escapes ${realRoot} through a symlink`, {
-      path: real,
-    });
+    throw violation('Path escapes the permitted workspace root through a symlink');
   }
 
   return resolved;
@@ -118,9 +207,7 @@ async function canonicalExisting(candidate: string): Promise<string> {
   try {
     return await fs.realpath(candidate);
   } catch {
-    throw new ApiError('NOT_FOUND', 'Path does not exist inside the workspace', {
-      path: candidate,
-    });
+    throw new ApiError('NOT_FOUND', 'Path does not exist inside the workspace');
   }
 }
 
@@ -143,7 +230,11 @@ export async function resolveSandboxPath(
   const primaryRoot = roots[0] as string;
 
   if (requested.includes('\0')) {
-    throw violation('Path contains a null byte', { path: requested });
+    throw violation('Path contains a null byte');
+  }
+
+  for (const root of roots) {
+    await assertRealDirectoryRoot(root);
   }
 
   const trimmed = requested.trim();
@@ -155,21 +246,23 @@ export async function resolveSandboxPath(
   // filesystem work, and it keeps the error message useful.
   const lexicallyAllowed = roots.some((root) => isInside(root, target));
   if (!lexicallyAllowed) {
-    throw violation('Path escapes the permitted workspace roots', { path: requested });
+    throw violation('Path escapes the permitted workspace roots');
   }
 
   const canonical = await canonicalFor(target, options.forWrite === true);
 
-  const canonicalRoots = await Promise.all(
-    roots.map((root) => fs.realpath(root).catch(() => root)),
-  );
+  const canonicalRoots: string[] = [];
+  for (const root of roots) {
+    try {
+      canonicalRoots.push(await fs.realpath(root));
+    } catch {
+      throw violation('Workspace root is not accessible');
+    }
+  }
   const matchedRoot = canonicalRoots.find((root) => isInside(root, canonical));
 
   if (!matchedRoot) {
-    throw violation('Resolved path escapes the permitted workspace roots', {
-      path: requested,
-      resolved: canonical,
-    });
+    throw violation('Resolved path escapes the permitted workspace roots');
   }
 
   return canonical;
@@ -183,18 +276,14 @@ async function canonicalFor(target: string, forWrite: boolean): Promise<string> 
     if (!forWrite) {
       // Reads may not invent paths; let the tool report a clean NOT_FOUND.
       const parent = await canonicalExisting(path.dirname(target)).catch(() => {
-        throw new ApiError('NOT_FOUND', 'Path does not exist inside the workspace', {
-          path: target,
-        });
+        throw new ApiError('NOT_FOUND', 'Path does not exist inside the workspace');
       });
       return path.join(parent, path.basename(target));
     }
 
     // Writes must land in an existing directory (docs/AUTH_SECURITY.md §5).
     const parent = await fs.realpath(path.dirname(target)).catch(() => {
-      throw new ApiError('VALIDATION_ERROR', 'Parent directory does not exist', {
-        path: path.dirname(target),
-      });
+      throw new ApiError('VALIDATION_ERROR', 'Parent directory does not exist');
     });
 
     return path.join(parent, path.basename(target));

@@ -40,6 +40,7 @@ import {
 import { getDiff, revertWorkspaceChanges, shipPullRequest } from '../services/diff.service.js';
 import { listWorkspaceFiles, readWorkspaceFile } from '../services/files.service.js';
 import { readPlan } from '../services/plan.service.js';
+import { assertTrustedReadRootSync } from '../services/read-containment.js';
 import { heavyOperationRateLimit } from '../middleware/rate-limit.js';
 
 /**
@@ -66,6 +67,13 @@ function toSlug(name: string): string {
     .replace(/[^a-z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80);
+}
+
+function assertReadableWorkspaceRoot(workspace: { slug: string; local_path: string }): void {
+  assertTrustedReadRootSync(workspace.local_path, {
+    workspaceSlug: workspace.slug,
+    allowMissing: true,
+  });
 }
 
 export function createWorkspaceRoutes(): Hono {
@@ -155,7 +163,7 @@ export function createWorkspaceRoutes(): Hono {
         local_path: localPath,
         github_pat_encrypted: github_pat ? encryptSecret(github_pat) : null,
         default_permission_mode: default_permission_mode ?? 'workspace_jail',
-        has_plan_md: detectPlanMd(localPath),
+        has_plan_md: detectPlanMd(localPath, slug),
       });
     } catch (error) {
       const cleanup = cleanupOwnedClone(ownership);
@@ -268,6 +276,8 @@ export function createWorkspaceRoutes(): Hono {
     if (!existing) {
       throw new ApiError('NOT_FOUND', 'Workspace not found');
     }
+
+    assertReadableWorkspaceRoot(existing);
 
     if (!workspaceCheckoutExists(existing.local_path)) {
       throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
@@ -426,6 +436,8 @@ export function createWorkspaceRoutes(): Hono {
       throw new ApiError('NOT_FOUND', 'Workspace not found');
     }
 
+    assertReadableWorkspaceRoot(existing);
+
     if (!workspaceCheckoutExists(existing.local_path)) {
       throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
     }
@@ -438,6 +450,7 @@ export function createWorkspaceRoutes(): Hono {
       await listWorkspaceFiles(id, existing.local_path, {
         ...(requestedPath ? { path: requestedPath } : {}),
         ...(maxDepth !== undefined && Number.isFinite(maxDepth) ? { maxDepth } : {}),
+        workspaceSlug: existing.slug,
       }),
     );
   });
@@ -450,6 +463,8 @@ export function createWorkspaceRoutes(): Hono {
       throw new ApiError('NOT_FOUND', 'Workspace not found');
     }
 
+    assertReadableWorkspaceRoot(existing);
+
     if (!workspaceCheckoutExists(existing.local_path)) {
       throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
     }
@@ -459,7 +474,7 @@ export function createWorkspaceRoutes(): Hono {
       throw new ApiError('VALIDATION_ERROR', 'path query parameter is required');
     }
 
-    return c.json(await readWorkspaceFile(id, existing.local_path, requestedPath));
+    return c.json(await readWorkspaceFile(id, existing.local_path, requestedPath, existing.slug));
   });
 
   workspaces.get('/:id/plan', (c) => {
@@ -470,7 +485,9 @@ export function createWorkspaceRoutes(): Hono {
       throw new ApiError('NOT_FOUND', 'Workspace not found');
     }
 
-    return c.json(readPlan(existing.local_path));
+    assertReadableWorkspaceRoot(existing);
+
+    return c.json(readPlan(existing.local_path, existing.slug));
   });
 
   return workspaces;

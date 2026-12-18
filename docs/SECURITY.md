@@ -38,8 +38,9 @@ repository you did not write.
 
 | Control | Where | What it stops |
 | :--- | :--- | :--- |
-| **Canonical path-jail** | `agent/tools/sandbox.ts`, `git.service.ts` | `..` traversal, absolute paths outside the workspace, null bytes, and symlinks that resolve outside the jail (`realpath` is checked for the target and its parent); every tool and the files drawer resolve through these |
-| **Protected paths** | `packages/shared/tools.schema.ts` | reads, writes **and search hits** for `.git` and `.env` — `search_code` filters its own output with the same rule, so a search cannot return what `read_file` refuses; `.env.example` / `.env.sample` stay usable |
+| **Canonical path-jail** | `agent/tools/sandbox.ts`, `agent/tools/sandbox-core.ts`, `git.service.ts` | `..` traversal, absolute paths outside the workspace, null bytes, and symlinks that resolve outside the jail (`realpath` is checked for the target and its parent). Read paths reject symlinked/missing/non-directory workspace roots and compare `lstat`/`fstat` device+inode identity; when `workspaceSlug` is supplied the normal workspace root is bound strictly to `${config.workspacesDir}/${slug}`. Path-jail errors are sanitized and never include host roots or resolved paths. Every tool and workspace reader resolves through these checks. |
+| **Protected paths** | `packages/shared/tools.schema.ts`, read services/tools | reads, writes **and search hits** for `.git` and `.env` across direct paths, traversal/normalization, canonical targets and symlink aliases; `search_code` filters single-file and directory results, `git_diff` excludes protected paths from its diff, and workspace file/plan/diff readers refuse protected paths. `.env.example` / `.env.sample` stay usable, and `list_files`/`listWorkspaceFiles` hide protected children while skipping `.git`/`node_modules`. |
+| **Read-path containment (Security B2)** | `agent/tools/read-file.ts`, `list-files.ts`, `search-code.ts`, `git-diff.ts`, `services/files.service.ts`, `services/plan.service.ts`, `services/diff.service.ts`, `services/read-containment.ts`, `routes/workspaces.routes.ts` | `read_file` checks protected paths lexically and canonically, opens the resolved regular file with `O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK`, validates handle `fstat` type/device+inode identity and `/proc/self/fd` actual-path containment, rejects FIFOs/special files without blocking, and closes descriptors on every path. `list_files` rejects protected/missing/non-directory/special starts and symlink aliases, avoids following symlinked directories, and hides protected children. `search_code` blocks protected/escaped search roots before spawning `rg`, always passes `--with-filename`, keeps default no-follow behavior, re-resolves and filters result paths against protected/containment rules, strips root prefixes safely and sanitizes `rg` failures. `git_diff` validates root trust and filters protected paths from `--name-only` before producing the diff. `listWorkspaceFiles` enforces per-repository containment (not just `WORKSPACES_DIR`), protected starts/children and clean 400/403/404 errors with status-map failure fallback. `readWorkspaceFile` and `readRepoInstructions` reject all symlinks and use anchored `O_DIRECTORY \| O_NOFOLLOW` traversal plus non-blocking descriptor `fstat` validation; `readWorkspaceFile` preserves 50 KB/500-line/NUL rules and `readRepoInstructions` remains null-safe. `readPlan`/`detectPlanMd` share a bounded sync descriptor reader that allows only intra-repository non-protected `PLAN.md` symlinks, rejects outside/sibling/protected/FIFO/directory/>1 MB cases and sanitizes errors. `captureReviewedFile` allows intra-repo non-protected symlinks, refuses outside/sibling/protected/non-regular entries, uses descriptor `fstat` validation and a 16 MB defensive allocation ceiling. HTTP read routes validate `local_path` against the authorized slug and reject symlink/contradictory roots. See §3.10 for residual limits. |
 | **Write-file containment (Security B1, B1-R1–B1-R3)** | `agent/tools/write-file.ts` | `write_file` uses a dedicated containment path. The normal workspace root is established from trusted server configuration and the authorized workspace identity: `ctx.workspaceRoot` must equal `${config.workspacesDir}/${workspaceSlug}` (validated slug), the configured workspaces root is opened with `O_DIRECTORY \| O_NOFOLLOW`, and the slug directory is opened through that descriptor with `O_DIRECTORY \| O_NOFOLLOW`; `lstat`/`fstat` device+inode identity is compared for the workspaces root, direct/anchored workspace entries and acquired workspace handle. Missing, inaccessible, non-directory, symlinked, path-contradictory and identity-mismatched workspace roots fail closed before mutation. Explicitly provisioned elevated roots are acquired through their own operator-configured root identity check (the unavailable modes remain unavailable by default). Lexical/canonical containment is checked; `.git`/`.env` segments are rejected before filesystem lookup and again after root validation. Directory components are walked with `O_DIRECTORY \| O_NOFOLLOW`, anchored through `/proc/self/fd/<parent-fd>/<name>` to the validated parent descriptor; symlinks (including dangling ones), non-regular entries and multi-link files (`nlink > 1`) are refused. Only a verified `ENOENT` under an open existing parent is classified as a new file; new files use atomic `O_CREAT \| O_EXCL \| O_NOFOLLOW` (mode `0666` subject to umask), while existing regular files are opened without `O_TRUNC`, validated on the handle (`fstat` type, link count and device/inode identity) and only then truncated/written. Permissions and UTF-8 byte counts are preserved and filesystem failures return sanitized messages without raw paths/errno details. Failed newly created files are **preserved** (possibly empty or partial) because Node.js exposes no ownership-safe unlink-by-handle primitive; a pathname `lstat`-then-`unlink` could delete an unrelated replacement entry. The sanitized failure message states that a newly created file may remain, and descriptors are closed on every exit path. This is Linux/procfs-dependent and is write-path hardening, not complete filesystem isolation — see §3.9. |
 | **Data-volume guard** | `checkCommand` | `rm -rf /app/data`, `rm -rf /workspaces/*`, `rm -rf --no-preserve-root /`, and writes (not only deletes) into a sibling workspace or the data directory through `rm`, `mv`, `cp`, `tee`, `dd`, `ln`, `chmod`, `chown`, `touch`, `mkdir`, `truncate` |
 | **Non-root, read-only rootfs** | `Dockerfile`, `docker-compose.yml` | privilege escalation, writes to the image, `cap_drop: [ALL]`, `no-new-privileges` |
@@ -64,8 +65,8 @@ the control regresses; "live" means a command run against the running container.
 
 | # | Control | Evidence |
 | :--- | :--- | :--- |
-| 1 | Protected paths | `sandbox.test.ts` (55 cases) — `.git`, `.env`, `.env.local` refused for read and write; `src/environment.ts` allowed; `.env.example` / `.env.sample` allowed |
-| 2 | Workspace boundary | `sandbox.test.ts` traversal, absolute, sibling-workspace and symlink cases; `files.service.test.ts` (5) and `plan-read.test.ts` (8) for the symlink-aware jail |
+| 1 | Protected paths | `sandbox.test.ts` (55 cases) — `.git`, `.env`, `.env.local` refused for read and write; `src/environment.ts` allowed; `.env.example` / `.env.sample` allowed; `read-containment.test.ts` (11) covers direct/nested/symlink protected targets across `read_file`, `list_files`, `search_code` and `git_diff`, plus FIFO/symlink/root-swap races and sanitized errors |
+| 2 | Workspace boundary | `sandbox.test.ts` traversal, absolute, sibling-workspace and symlink cases; `files.service.test.ts` (19) covers per-repository `listWorkspaceFiles`, strict symlink refusal, FIFO/race/root-symlink checks; `plan-read.test.ts` (14) covers PLAN.md boundary/symlink/FIFO/race checks; `diff.service.test.ts` (19) covers reviewed-file symlink/FIFO/root checks; `workspaces.routes.test.ts` (9) covers HTTP `/files`, `/file`, `/plan` and `/diff` containment and sanitized errors |
 | 3 | Shell environment filtering | `shell-env.test.ts` (3) plus `tools.test.ts` "never leaks server secrets or config into the shell": no `MOTHERSHIP_*`, `NODE_ENV` or `PORT`; `PATH`/`HOME`/`LANG` kept |
 | 4 | Read-only enforcement | `sandbox.test.ts` read-only matrix; e2e "keeps a read_only workspace read-only while running the slice" — write refused, no file created |
 | 5 | Ask and Plan | e2e refuses `/next` in both modes before the model is called; ask-mode write blocked |
@@ -77,6 +78,7 @@ the control regresses; "live" means a command run against the running container.
 | 11 | C2 isolated runner smoke | `docker compose -p mothership-c2-smoke` hardened runner: `/app/data` absent (`No such file or directory`), child `env` zero `MOTHERSHIP_*`/`RUNNER_*`, `/proc/1/environ` zero `MOTHERSHIP_ENCRYPTION_KEY`/`MOTHERSHIP_JWT_SECRET`/`MOTHERSHIP_ADMIN_PASSWORD`, `node -v && pnpm --version` exit 0, timeout/abort leave zero child processes; `VERIFICATION.md` §51 |
 | 12 | Git hardening, canonical identity, PR reconciliation, clone ownership and credential safety (SEC-01/02/07 and A-R1–A-R13) | `git-hardening.test.ts` (41 cases: explicit contexts, missing metadata, parent-discovery prevention, planted hooks/config, changed/unreadable config, bounded metadata layouts/traversal fail-closed, incremental directory budget/handle closure, Git boolean semantics, include non-following, canonical idempotence, shared object-ID validation, PR URL validation, remote consistency, local-fixture-only transport, askpass prompt binding/destination refusal, fail-closed credential root/permissions/cleanup on success/failure/timeout/abort, clone reservation/concurrency), `ship.service.test.ts` (76 cases including mismatched/inconsistent/multiple remote refusal, incompatible publishing config refusal, single-ref push assertions, API redirect policy, exact remote-ref response grammar, fail-closed PR lookup/creation identity validation and call counts, credential-free ship args), `ship-persistence.test.ts` (8 cases), `diff.service.test.ts` (16 cases), `files.service.test.ts` (14 cases), `workspaces.routes.test.ts` (7 route-level clone ownership/registration/cleanup cases); `VERIFICATION.md` §71 follow-ups |
 | 13 | Write-file containment (Security B1 and corrections B1-R1–B1-R3) | `write-containment.test.ts` (33 cases: UTF-8 content/byte counts/empty/short overwrite/mode preservation/Unicode/env templates; protected `.git`/`.env` and nested paths; dangling/existing/final/parent symlinks; multi-link and directory/FIFO entries; missing/invalid/unavailable roots and sanitized permission errors; trusted workspace-root validation for contradictory paths/slugs, missing/non-directory/inaccessible/symbolic-link roots and deterministic identity swaps for updates and creates; deterministic concurrent destination symlink/regular-file planting, destination inode swap and parent-directory pathname swap; failed-create creation/validation/partial-write/close-failure and ownership-change preservation with descriptor-close assertions); corrected mutation checks in `VERIFICATION.md` §72 |
+| 14 | Read-path containment (Security B2) | `read-containment.test.ts` (11 cases: protected direct/nested/symlink targets for `read_file`/`list_files`/`search_code`/`git_diff`, internal symlink and template preservation, escape/sibling/dangling/FIFO refusals, deterministic symlink/FIFO swap races, bounded descriptor close, root symlink/contradictory/missing rejection); `files.service.test.ts` (19: per-repo `listWorkspaceFiles`, protected starts/children, strict symlink/FIFO/root-symlink/race cases, sanitized errors), `plan-read.test.ts` (14: FIFO, internal/outside/sibling/protected PLAN symlinks, `detectPlanMd` boundary parity, sync race), `diff.service.test.ts` (19: symlink-root, symlink/FIFO race, existing protected/outside/sibling/FIFO cases), `workspaces.routes.test.ts` (9: HTTP read endpoints containment/sanitization), `tools.test.ts` (45), `sandbox.test.ts` (55), `runner.test.ts` (12); mutation checks in `VERIFICATION.md` §73 |
 
 ---
 
@@ -319,15 +321,64 @@ is a per-tool control, not a filesystem-wide atomic boundary:
   and remove a reported failed artifact.
 - **Platform and scope.** The anchor relies on Linux `/proc/self/fd` and
   `O_NOFOLLOW`/`O_DIRECTORY` support; procfs must be mounted and readable in the
-  app/runner environment. Read tools (`read_file`, `list_files`, `search_code`,
-  `git_diff`), the VPS Files preview and shell execution keep their existing
-  path-jail behavior and residual races. B1 does not harden read paths or the
-  command runner.
+  app/runner environment. B1 is write-path hardening; Security B2 separately
+  hardens the read surfaces described in §3.10. Neither replaces C2 runner
+  isolation or hardens the command runner's shell read scope.
 - Legitimate files with multiple hard links (`nlink > 1`) are refused by
   `write_file`; this is intentional aliasing protection, not a general file
   management restriction.
 - B1 does not replace C2 runner isolation or the unimplemented app-owned Git
   metadata volume described in §3.1.
+
+### 3.10 Read-path containment is not complete filesystem isolation (B2)
+
+Security B2 adds dedicated read-path containment, but it is still per-surface
+filesystem hardening rather than a kernel namespace boundary:
+
+- **Workspace-root trust.** Read tools and workspace read services reject
+  symlinked, missing (where required), non-directory and identity-mismatched
+  roots with `lstat`/`fstat` checks. When `workspaceSlug` is present, the normal
+  workspace root is bound to `${config.workspacesDir}/${slug}` just like B1;
+  HTTP read routes validate `local_path` against the stored slug. Unit fixtures
+  that omit `workspaceSlug` still receive non-symlink root validation, while
+  explicitly provisioned elevated roots remain separately bounded and are not
+  enabled by default. The trust boundary starts at `WORKSPACES_DIR`; ancestors
+  above that configured path are assumed operator-controlled.
+- **Descriptor and namespace limits.** `read_file`, `readWorkspaceFile`,
+  `readRepoInstructions`, `readPlan`/`detectPlanMd` and `captureReviewedFile`
+  use non-blocking descriptor opens and `fstat` regular-file/identity checks;
+  the no-symlink surfaces anchor traversal through `/proc/self/fd` with
+  `O_DIRECTORY | O_NOFOLLOW`. This is Linux/procfs-dependent. Descriptor checks
+  close race windows for the opened file, but do not freeze the shared
+  workspace volume: another process with write access can still rename, replace
+  or remove files/directories around a read. No historical inode identity is
+  persisted in SQLite, so a shared-volume process could replace a directory at
+  an authorized path before validation; pathname-based `list_files`/
+  `listWorkspaceFiles` recursion and `search_code`/`git_diff` invocations also
+  remain subject to concurrent namespace changes after root validation.
+- **Distinct symlink contracts.** `read_file` allows internal non-protected
+  symlinks after canonical resolution while always refusing outside,
+  sibling-workspace, dangling and protected-target symlinks. `list_files` and
+  `listWorkspaceFiles` do not follow symlinked child directories; `search_code`
+  keeps ripgrep's default no-follow behavior and re-resolves result paths;
+  `git_diff` filters protected paths from its file list before generating the
+  diff. `readWorkspaceFile` and `readRepoInstructions` refuse **all** symlinks
+  (the latter returning `null`). `readPlan`/`detectPlanMd` and
+  `captureReviewedFile` allow safe intra-repository non-protected symlinks and
+  refuse outside/sibling/protected/dangling targets. FIFOs and special files
+  are refused without blocking. These differences are intentional surface
+  contracts, not an inconsistency to collapse.
+- **Bounded reads.** `read_file` keeps its 500-line/50 KB stream cap and closes
+  its descriptor on every exit; `readWorkspaceFile` keeps 50 KB/500-line/NUL
+  rules; `readRepoInstructions` keeps 16 KB/200-line rules; `readPlan` keeps the
+  1 MB ceiling; `captureReviewedFile` applies a defensive 16 MB ceiling before
+  allocating a reviewed file buffer. `git_diff` still caps returned output at
+  50 KB and filters protected paths before generating the diff.
+- **Sanitized errors.** Agent tool failures and HTTP read errors avoid host
+  paths and raw errno text; unexpected tool errors are reduced to safe generic
+  messages while Zod argument guidance remains available. This does not change
+  the shared-volume read exposure of the C2 runner shell (`RUNNER_SANDBOX=off`)
+  or the unimplemented app-owned Git metadata volume in §3.1.
 
 ## 4. Operator checklist
 

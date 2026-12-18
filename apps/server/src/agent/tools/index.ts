@@ -43,7 +43,7 @@ export async function runTool(
     if (error instanceof ApiError) {
       return { ok: false, output: error.message, blocked: 'sandbox_violation' };
     }
-    return { ok: false, output: error instanceof Error ? error.message : 'Tool blocked' };
+    return { ok: false, output: 'Tool blocked' };
   }
 
   try {
@@ -61,10 +61,8 @@ export async function runTool(
       return { ok: false, output: `Invalid arguments for ${tool}: ${error.message}` };
     }
 
-    return {
-      ok: false,
-      output: error instanceof Error ? error.message : `${tool} failed unexpectedly`,
-    };
+    // Unexpected filesystem/process errors can contain host paths or errno text.
+    return { ok: false, output: `${tool} failed safely` };
   }
 }
 

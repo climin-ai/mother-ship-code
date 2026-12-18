@@ -1,4 +1,6 @@
+import path from 'node:path';
 import { TOOL_LIMITS, gitDiffArgsSchema, type ToolResult } from '@mothership/shared';
+import { assertTrustedReadRoot, pathHasProtectedSegment } from '../../services/read-containment.js';
 import { runGit, workspaceGitContext } from '../../services/git.service.js';
 import type { SandboxContext } from './sandbox.js';
 
@@ -10,16 +12,32 @@ import type { SandboxContext } from './sandbox.js';
  */
 export async function executeGitDiff(ctx: SandboxContext, rawArgs: unknown): Promise<ToolResult> {
   const args = gitDiffArgsSchema.parse(rawArgs ?? {});
+  await assertTrustedReadRoot(ctx.workspaceRoot, {
+    ...(ctx.workspaceSlug !== undefined ? { workspaceSlug: ctx.workspaceSlug } : {}),
+  });
+
   // H1: runs through the hardened git helper (no hooks, no fsmonitor, config
   // preflight) and without external diff or textconv programs.
-  const diffArgs = ['diff', '--no-color', '--no-ext-diff', '--no-textconv'];
+  const baseArgs = ['diff', '--no-color', '--no-ext-diff', '--no-textconv'];
+  if (args.staged === true) baseArgs.push('--cached');
+  const context = workspaceGitContext(ctx.workspaceRoot);
 
-  if (args.staged === true) {
-    diffArgs.push('--cached');
+  const { stdout: namesOut } = await runGit([...baseArgs, '--name-only', '-z'], {
+    context,
+    timeoutMs: 30_000,
+  });
+  const safePaths = namesOut
+    .split('\0')
+    .filter((name) => name.length > 0)
+    .filter((name) => !path.isAbsolute(name) && !name.split('/').includes('..'))
+    .filter((name) => !pathHasProtectedSegment(name));
+
+  if (safePaths.length === 0) {
+    return { ok: true, output: 'Working tree clean — no changes against HEAD' };
   }
 
-  const { stdout } = await runGit(diffArgs, {
-    context: workspaceGitContext(ctx.workspaceRoot),
+  const { stdout } = await runGit([...baseArgs, '--', ...safePaths], {
+    context,
     timeoutMs: 30_000,
   });
 
