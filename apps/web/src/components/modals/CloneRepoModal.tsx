@@ -94,7 +94,9 @@ export function CloneRepoModal() {
 
       if (caught instanceof ApiClientError) {
         if (caught.status === 409) {
-          setError('That repository is already cloned on this VPS.');
+          setError(
+            'That repository is already cloned or its /workspaces folder still exists on this VPS.',
+          );
         } else if (caught.status === 502) {
           setError('git clone failed. Check the URL, and add a PAT for private repositories.');
         } else if (caught.status === 400) {

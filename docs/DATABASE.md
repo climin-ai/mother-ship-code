@@ -56,16 +56,18 @@ Stores GitHub repositories cloned onto the VPS SSD inside `/workspaces/<slug>`.
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Unique workspace ID. |
 | `name` | `TEXT` | `NOT NULL` | Repository display name (e.g., `mother-ship-code`). |
-| `slug` | `TEXT` | `NOT NULL UNIQUE` | Single directory segment matching `^[a-z0-9_-]+$` under `/workspaces/<slug>`. |
+| `slug` | `TEXT` | `NOT NULL` | Single directory segment matching `^[a-z0-9_-]+$` under `/workspaces/<slug>`. Uniqueness applies to **active** rows only through the partial unique index `idx_workspaces_active_slug ... WHERE deleted_at IS NULL`. |
 | `repo_url` | `TEXT` | `NOT NULL` | GitHub HTTPS clone URL. |
 | `default_branch` | `TEXT` | `NOT NULL DEFAULT 'main'` | Default git branch name. |
-| `local_path` | `TEXT` | `NOT NULL UNIQUE` | Canonical path on VPS (e.g., `/workspaces/mother-ship-code`). |
+| `local_path` | `TEXT` | `NOT NULL` | Canonical path on VPS (e.g., `/workspaces/mother-ship-code`). Uniqueness applies to **active** rows only through the partial unique index `idx_workspaces_active_path ... WHERE deleted_at IS NULL`. |
 | `github_pat_encrypted` | `TEXT` | `DEFAULT NULL` | Optional AES-256-GCM encrypted GitHub PAT for private repos/PRs. |
 | `default_permission_mode` | `TEXT` | `NOT NULL DEFAULT 'workspace_jail' CHECK (default_permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd'))` | Default VPS SSD permission mode for this workspace. |
 | `has_plan_md` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (has_plan_md IN (0, 1))` | `1` if a root `PLAN.md` with runnable `- [ ] **Title**` / `- [x] **Title**` slices was detected. |
 | `created_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Creation timestamp (UTC). |
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Last update timestamp (UTC). |
 | `deleted_at` | `TEXT` | `DEFAULT NULL` | Soft-delete timestamp. |
+
+Active-row uniqueness for `workspaces.slug` and `workspaces.local_path` is enforced by partial unique indexes (`WHERE deleted_at IS NULL`) rather than inline `UNIQUE` constraints. Historical soft-deleted workspaces keep their rows and linked `pull_requests`, `sessions`, and `runs` intact under the old workspace ID, while the slug and path become available for a fresh workspace ID after the old `/workspaces/<slug>` directory is purged/absent.
 
 ### 2.3 `sessions`
 Stores Code Mode coding sessions nested under a workspace and repo-free Chat Mode sessions (`workspace_id = NULL`) in the left sidebar.
@@ -273,10 +275,10 @@ erDiagram
     workspaces {
         TEXT id PK
         TEXT name
-        TEXT slug UK
+        TEXT slug
         TEXT repo_url
         TEXT default_branch
-        TEXT local_path UK
+        TEXT local_path
         TEXT github_pat_encrypted
         TEXT default_permission_mode
         INTEGER has_plan_md
@@ -384,6 +386,12 @@ erDiagram
   of interrupted `processing` rows and the abandoned-upload sweep.
 * `idx_sessions_kind_activity ON sessions(kind, last_activity_at DESC)` — G9
   Code/Chat session listing, including repo-free Chat Mode sessions.
+* `idx_workspaces_active_slug ON workspaces(slug) WHERE deleted_at IS NULL` —
+  partial unique index for active workspace slugs; soft-deleted history does not
+  reserve the slug.
+* `idx_workspaces_active_path ON workspaces(local_path) WHERE deleted_at IS NULL` —
+  partial unique index for active workspace paths; soft-deleted history does not
+  reserve the path.
 
 
 At most one active provider can be the default. When switching defaults, clear the previous active flag and set the new one in the same transaction. Soft-deleted rows do not count. The other indexes support the sidebar, message replay, telemetry and workspace PR history.
@@ -393,6 +401,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_providers_single_default ON providers(is_d
 
 -- Active (non-deleted) workspaces for Top Workspace Bar & Left Sidebar
 CREATE INDEX IF NOT EXISTS idx_workspaces_active ON workspaces(deleted_at, updated_at DESC);
+
+-- Active-row uniqueness only: soft-deleted history never blocks a re-clone
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_active_slug
+  ON workspaces(slug) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_active_path
+  ON workspaces(local_path) WHERE deleted_at IS NULL;
 
 -- Active sessions per workspace sorted by recent activity (Left Sidebar accordion)
 CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active ON sessions(workspace_id, deleted_at, last_activity_at DESC);
@@ -445,6 +459,7 @@ Migrations run synchronously and idempotently (`CREATE TABLE IF NOT EXISTS`) on 
 10. `011_create_attachments` — F0: `attachments` table plus its two indexes (`CREATE TABLE IF NOT EXISTS`, so re-running is a no-op)
 11. `012_default_fireworks_nexus_auto` — R2: moves `prov_fireworks.default_model` and `prov_fireworks` sessions still on `accounts/fireworks/models/deepseek-v3p1` to `auto`; explicit catalog choices and other providers are untouched (`WHERE` guards make it idempotent)
 12. `013_dual_mode_chat_sessions` — G9: idempotently rebuilds `sessions` and `attachments` (foreign keys paused outside the transaction) so `sessions.workspace_id` and `attachments.workspace_id` are nullable, adds `sessions.kind` (`code` | `chat`), widens `sessions.mode` to include `'chat'`, copies existing rows as `kind = 'code'`, recreates `idx_sessions_workspace_active`, `idx_sessions_title`, `idx_sessions_kind_activity`, `idx_attachments_session_created` and `idx_attachments_status_updated`, and verifies `PRAGMA foreign_key_check` before committing.
+13. `014_workspaces_partial_unique_active` — Option B: removes inline table/column `UNIQUE` constraints from `workspaces.slug` and `workspaces.local_path` (keeping `id TEXT PRIMARY KEY`) and enforces active-row uniqueness with partial unique indexes `idx_workspaces_active_slug` and `idx_workspaces_active_path` (`WHERE deleted_at IS NULL`). On legacy databases it inspects `PRAGMA index_list(workspaces)`, rebuilds `workspaces` with foreign keys paused outside the transaction while copying all active and soft-deleted rows verbatim, recreates `idx_workspaces_active`, `idx_workspaces_active_slug` and `idx_workspaces_active_path`, runs `PRAGMA foreign_key_check`, and restores foreign keys in `finally`. Re-running is a no-op once the partial indexes exist and no `origin = 'u'` unique constraints remain.
 
 ### Sample Seed Data (First Boot)
 For the optional development workspace, `apps/server/src/db/migrations.ts` resolves `workspaces.local_path` from `${WORKSPACES_DIR}/<slug>` and binds the canonical result as `@local_path`. The configured root defaults to `/workspaces`.

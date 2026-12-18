@@ -87,7 +87,7 @@ Clones public or private GitHub repositories onto the VPS SSD (`/workspaces/<slu
 - [ ] Cloning a public repo creates `/workspaces/<slug>`, inserts a `workspaces` row, and opens a horizontal tab.
 - [ ] Optional GitHub PAT is stored encrypted (`has_github_pat: true`) and never returned in plaintext.
 - [ ] Switching horizontal tabs updates the active workspace context immediately.
-- [ ] Deleting a workspace soft-deletes the workspace and its active sessions together and purges `/workspaces/<slug>` when requested. The slug remains reserved, including after purge.
+- [ ] Deleting a workspace soft-deletes the workspace and its active sessions together, removes attachments, and purges `/workspaces/<slug>` when requested. Historical records remain under the old `workspace_id`; active-row uniqueness uses partial unique indexes (`WHERE deleted_at IS NULL`), so the same repository can be re-cloned cleanly once `/workspaces/<slug>` is purged/absent.
 
 ---
 

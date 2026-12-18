@@ -48,8 +48,10 @@ import { heavyOperationRateLimit } from '../middleware/rate-limit.js';
  * Workspaces resource (docs/API.md §3.3).
  *
  * A workspace is one cloned repository on the VPS SSD. Its `slug` is the single
- * directory segment under WORKSPACES_DIR and is reserved forever, even after a
- * soft delete and file purge.
+ * directory segment under WORKSPACES_DIR. Active-row uniqueness is enforced by
+ * partial unique indexes (`WHERE deleted_at IS NULL`), so historical
+ * soft-deleted workspaces keep their child records while the same repository
+ * can be re-cloned after `/workspaces/<slug>` is purged/absent.
  */
 
 function isWorkspaceUniqueConflict(error: unknown): boolean {
@@ -126,7 +128,11 @@ export function createWorkspaceRoutes(): Hono {
 
     const localPath = path.join(config.workspacesDir, slug);
 
-    // Slugs and paths stay reserved even for soft-deleted workspaces.
+    // Only active rows block a clone; soft-deleted history does not reserve
+    // the slug/path. cloneRepository rejects a pre-existing /workspaces/<slug>
+    // directory with 409 CONFLICT without overwriting it, and the partial
+    // unique indexes + isWorkspaceUniqueConflict handle concurrent same-slug
+    // registration races.
     const existing = findWorkspaceBySlugOrPath(slug, localPath);
     if (existing) {
       throw new ApiError('CONFLICT', 'A workspace with this slug or path already exists', {

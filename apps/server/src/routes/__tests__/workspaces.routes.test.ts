@@ -202,20 +202,28 @@ describe('A-R11 clone ownership through database registration', () => {
     );
   });
 
-  it('maps uniqueness failures to a clean conflict and removes the owned checkout', async () => {
-    const rawSentinel = 'UNIQUE constraint failed: workspaces.slug RAW-UNIQUE-SENTINEL';
-    mocks.insertFailure = () => {
-      throw Object.assign(new Error(rawSentinel), { code: 'SQLITE_CONSTRAINT_UNIQUE' });
-    };
+  it('maps partial unique index conflicts for slug and local_path to a clean conflict and removes the owned checkout', async () => {
+    for (const column of ['slug', 'local_path'] as const) {
+      const rawSentinel = `UNIQUE constraint failed: workspaces.${column} RAW-UNIQUE-SENTINEL`;
+      const sqliteMessage = `UNIQUE constraint failed: workspaces.${column} RAW-UNIQUE-SENTINEL`;
+      mocks.insertFailure = () => {
+        throw Object.assign(new Error(sqliteMessage), { code: 'SQLITE_CONSTRAINT_UNIQUE' });
+      };
 
-    const response = await createWorkspace();
-    expect(response.status).toBe(409);
-    const text = await response.text();
-    expect(text).not.toContain('RAW-UNIQUE-SENTINEL');
-    expect(text).not.toContain(rawSentinel);
-    expect(text).not.toContain('ghp_synthetic_route_token');
-    expect(fsSync.existsSync(path.join(config.workspacesDir, 'routes-demo'))).toBe(false);
-    expect(stagingEntries()).toEqual([]);
+      const response = await createWorkspace();
+      expect(response.status, column).toBe(409);
+      const text = await response.text();
+      expect(text).not.toContain('RAW-UNIQUE-SENTINEL');
+      expect(text).not.toContain(rawSentinel);
+      expect(text).not.toContain(sqliteMessage);
+      expect(text).not.toContain('ghp_synthetic_route_token');
+      expect(fsSync.existsSync(path.join(config.workspacesDir, 'routes-demo'))).toBe(false);
+      expect(stagingEntries()).toEqual([]);
+      expect(
+        (getDb().prepare('SELECT COUNT(*) AS n FROM workspaces').get() as { n: number }).n,
+      ).toBe(0);
+      mocks.insertFailure = null;
+    }
   });
 
   it('preserves a replacement destination when ownership changes before cleanup', async () => {
@@ -235,19 +243,102 @@ describe('A-R11 clone ownership through database registration', () => {
     expect(stagingEntries()).toEqual([]);
   });
 
-  it('preserves soft-delete slug reservation', async () => {
-    const created = await createWorkspace();
-    expect(created.status).toBe(201);
+  it('re-clones the same repo after a purged soft delete while preserving old history', async () => {
+    const first = await createWorkspace();
+    expect(first.status).toBe(201);
+    const firstWorkspace = (await first.json()) as { id: string; slug: string; local_path: string };
     const localPath = path.join(config.workspacesDir, 'routes-demo');
-    await fs.rm(localPath, { recursive: true, force: true });
+    expect(firstWorkspace.local_path).toBe(localPath);
+
     getDb()
-      .prepare('UPDATE workspaces SET deleted_at = ? WHERE slug = ?')
-      .run(new Date().toISOString(), 'routes-demo');
+      .prepare(
+        `INSERT INTO pull_requests
+           (id, workspace_id, session_id, branch_name, commit_sha, pr_number, pr_url, title, status)
+         VALUES ('pr-history', ?, NULL, 'feat/old', 'abc123', 7,
+                 'https://github.com/fixture/routes-demo/pull/7', 'Historical PR', 'open')`,
+      )
+      .run(firstWorkspace.id);
+
+    const deleted = await api(`/api/v1/workspaces/${firstWorkspace.id}?purge_files=true`, {
+      method: 'DELETE',
+    });
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toMatchObject({
+      deleted: true,
+      id: firstWorkspace.id,
+      files_purged: true,
+    });
+    expect(fsSync.existsSync(localPath)).toBe(false);
+
+    const oldRow = getDb()
+      .prepare('SELECT id, deleted_at FROM workspaces WHERE id = ?')
+      .get(firstWorkspace.id) as { id: string; deleted_at: string | null } | undefined;
+    expect(oldRow?.id).toBe(firstWorkspace.id);
+    expect(oldRow?.deleted_at).toEqual(expect.any(String));
+    expect(
+      getDb().prepare('SELECT workspace_id FROM pull_requests WHERE id = ?').get('pr-history'),
+    ).toEqual({ workspace_id: firstWorkspace.id });
+
+    const second = await createWorkspace();
+    expect(second.status).toBe(201);
+    const secondWorkspace = (await second.json()) as { id: string };
+    expect(secondWorkspace.id).not.toBe(firstWorkspace.id);
+    expect(await fs.readFile(path.join(localPath, 'README.md'), 'utf8')).toContain(
+      'routes fixture',
+    );
+    expect(
+      (
+        getDb().prepare('SELECT COUNT(*) AS n FROM workspaces WHERE deleted_at IS NULL').get() as {
+          n: number;
+        }
+      ).n,
+    ).toBe(1);
+    expect(
+      getDb().prepare('SELECT workspace_id FROM pull_requests WHERE id = ?').get('pr-history'),
+    ).toEqual({ workspace_id: firstWorkspace.id });
+    expect((getDb().prepare('SELECT COUNT(*) AS n FROM workspaces').get() as { n: number }).n).toBe(
+      2,
+    );
+
+    const duplicate = await createWorkspace();
+    expect(duplicate.status).toBe(409);
+    expect(stagingEntries()).toEqual([]);
+  });
+
+  it('rejects re-cloning while the unpurged workspace directory still exists and leaves it untouched', async () => {
+    const first = await createWorkspace();
+    expect(first.status).toBe(201);
+    const firstWorkspace = (await first.json()) as { id: string };
+    const localPath = path.join(config.workspacesDir, 'routes-demo');
+
+    const deleted = await api(`/api/v1/workspaces/${firstWorkspace.id}`, { method: 'DELETE' });
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toMatchObject({
+      deleted: true,
+      id: firstWorkspace.id,
+      files_purged: false,
+    });
+    expect(fsSync.existsSync(localPath)).toBe(true);
+    expect(await fs.readFile(path.join(localPath, 'README.md'), 'utf8')).toContain(
+      'routes fixture',
+    );
 
     const again = await createWorkspace();
     expect(again.status).toBe(409);
-    expect(fsSync.existsSync(localPath)).toBe(false);
+    expect(await fs.readFile(path.join(localPath, 'README.md'), 'utf8')).toContain(
+      'routes fixture',
+    );
     expect(stagingEntries()).toEqual([]);
+    expect((getDb().prepare('SELECT COUNT(*) AS n FROM workspaces').get() as { n: number }).n).toBe(
+      1,
+    );
+    expect(
+      (
+        getDb().prepare('SELECT COUNT(*) AS n FROM workspaces WHERE deleted_at IS NULL').get() as {
+          n: number;
+        }
+      ).n,
+    ).toBe(0);
   });
 });
 

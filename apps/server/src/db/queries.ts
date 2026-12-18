@@ -304,14 +304,14 @@ export function findWorkspaceById(id: string): WorkspaceRow | undefined {
     .get(id);
 }
 
-/** Includes soft-deleted rows: slugs and paths stay reserved forever. */
+/** Active-row lookup only; soft-deleted history does not reserve a slug/path. */
 export function findWorkspaceBySlugOrPath(
   slug: string,
   localPath: string,
 ): WorkspaceRow | undefined {
   return getDb()
     .prepare<[string, string], WorkspaceRow>(
-      `SELECT * FROM workspaces WHERE slug = ? OR local_path = ? LIMIT 1`,
+      `SELECT * FROM workspaces WHERE (slug = ? OR local_path = ?) AND deleted_at IS NULL LIMIT 1`,
     )
     .get(slug, localPath);
 }
@@ -365,7 +365,9 @@ export function updateWorkspacePermissionMode(id: string, mode: PermissionMode):
 
 export function updateWorkspacePlanFlag(id: string, hasPlan: boolean): void {
   getDb()
-    .prepare(`UPDATE workspaces SET has_plan_md = ?, updated_at = ${NOW} WHERE id = ?`)
+    .prepare(
+      `UPDATE workspaces SET has_plan_md = ?, updated_at = ${NOW} WHERE id = ? AND deleted_at IS NULL`,
+    )
     .run(hasPlan ? 1 : 0, id);
 }
 

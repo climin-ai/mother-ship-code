@@ -1,6 +1,10 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
-import { MIGRATION_IDS, runMigrations } from '../migrations.js';
+import { config } from '../../config.js';
+import { MIGRATION_IDS, runMigrations, seedDatabase } from '../migrations.js';
 
 /**
  * R2: Fireworks Nexus defaults to `auto`. Existing rows that still point at the
@@ -171,5 +175,257 @@ describe('013_dual_mode_chat_sessions', () => {
 
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     db.close();
+  });
+});
+
+interface IndexListRow {
+  name?: string;
+  unique?: number;
+  origin?: string;
+  partial?: number;
+}
+
+interface IndexInfoRow {
+  name?: string;
+}
+
+function workspaceIndexes(db: Database.Database): IndexListRow[] {
+  return db.prepare('PRAGMA index_list(workspaces)').all() as IndexListRow[];
+}
+
+function indexColumns(db: Database.Database, name: string): string[] {
+  return (db.prepare(`PRAGMA index_info("${name}")`).all() as IndexInfoRow[]).map(
+    (row) => row.name ?? '',
+  );
+}
+
+function downgradeWorkspacesToLegacyUnique(db: Database.Database): void {
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.exec(`
+      CREATE TABLE workspaces_legacy (
+        id                       TEXT PRIMARY KEY,
+        name                     TEXT NOT NULL,
+        slug                     TEXT NOT NULL UNIQUE,
+        repo_url                 TEXT NOT NULL,
+        default_branch           TEXT NOT NULL DEFAULT 'main',
+        local_path               TEXT NOT NULL UNIQUE,
+        github_pat_encrypted     TEXT DEFAULT NULL,
+        default_permission_mode  TEXT NOT NULL DEFAULT 'workspace_jail'
+                                   CHECK (default_permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd')),
+        has_plan_md              INTEGER NOT NULL DEFAULT 0 CHECK (has_plan_md IN (0, 1)),
+        created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        deleted_at               TEXT DEFAULT NULL
+      );
+
+      INSERT INTO workspaces_legacy
+        (id, name, slug, repo_url, default_branch, local_path, github_pat_encrypted,
+         default_permission_mode, has_plan_md, created_at, updated_at, deleted_at)
+      SELECT
+        id, name, slug, repo_url, default_branch, local_path, github_pat_encrypted,
+        default_permission_mode, has_plan_md, created_at, updated_at, deleted_at
+      FROM workspaces;
+
+      DROP TABLE workspaces;
+      ALTER TABLE workspaces_legacy RENAME TO workspaces;
+      CREATE INDEX idx_workspaces_active ON workspaces(deleted_at, updated_at DESC);
+    `);
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+}
+
+describe('014_workspaces_partial_unique_active', () => {
+  it('is registered in migration order', () => {
+    expect(MIGRATION_IDS).toContain('014_workspaces_partial_unique_active');
+  });
+
+  it('creates partial unique indexes on a fresh database with no inline unique constraints', () => {
+    const db = new Database(':memory:');
+    runMigrations(db);
+
+    const indexes = workspaceIndexes(db);
+    expect(indexes.some((index) => index.origin === 'u')).toBe(false);
+    expect(indexes.some((index) => index.origin === 'pk')).toBe(true);
+
+    for (const [name, column] of [
+      ['idx_workspaces_active_slug', 'slug'],
+      ['idx_workspaces_active_path', 'local_path'],
+    ] as const) {
+      const index = indexes.find((entry) => entry.name === name);
+      expect(index, name).toMatchObject({ unique: 1, partial: 1, origin: 'c' });
+      expect(indexColumns(db, name)).toEqual([column]);
+      const definition = db
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .get(name) as { sql?: string } | undefined;
+      expect(definition?.sql).toMatch(/where\s+deleted_at\s+is\s+null/i);
+    }
+
+    db.prepare(
+      `INSERT INTO workspaces (id, name, slug, repo_url, local_path, deleted_at)
+       VALUES ('ws-old', 'demo', 'demo', 'https://github.com/fixture/demo', '/workspaces/demo', '2026-01-01T00:00:00.000Z')`,
+    ).run();
+    expect(() => {
+      db.prepare(
+        `INSERT INTO workspaces (id, name, slug, repo_url, local_path)
+         VALUES ('ws-new', 'demo', 'demo', 'https://github.com/fixture/demo', '/workspaces/demo')`,
+      ).run();
+    }).not.toThrow();
+    expect(() => {
+      db.prepare(
+        `INSERT INTO workspaces (id, name, slug, repo_url, local_path)
+         VALUES ('ws-duplicate', 'demo', 'demo', 'https://github.com/fixture/demo', '/workspaces/demo')`,
+      ).run();
+    }).toThrow(/UNIQUE constraint failed: workspaces\.(slug|local_path)/);
+
+    db.close();
+  });
+
+  it('rebuilds a legacy inline-UNIQUE schema, preserves history/children, and is idempotent', () => {
+    const db = new Database(':memory:');
+    runMigrations(db);
+
+    db.prepare(
+      `INSERT INTO workspaces (id, name, slug, repo_url, local_path, has_plan_md)
+       VALUES ('ws-active', 'active', 'active', 'https://github.com/fixture/active', '/workspaces/active', 1)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO workspaces (id, name, slug, repo_url, local_path, deleted_at)
+       VALUES ('ws-deleted', 'reclone', 'reclone', 'https://github.com/fixture/reclone', '/workspaces/reclone', '2026-01-01T00:00:00.000Z')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO sessions (id, workspace_id, title, model_id, kind, mode, reasoning_effort)
+       VALUES ('sess-active', 'ws-active', 'active session', 'auto', 'code', 'build', 'max')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO sessions (id, workspace_id, title, model_id, kind, mode, reasoning_effort, deleted_at)
+       VALUES ('sess-deleted', 'ws-deleted', 'old session', 'auto', 'code', 'build', 'max', '2026-01-01T00:00:00.000Z')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO runs (id, session_id, model_id, status, output_tokens)
+       VALUES ('run-old', 'sess-deleted', 'auto', 'completed', 42)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO pull_requests (id, workspace_id, session_id, branch_name, commit_sha, pr_number, pr_url, title)
+       VALUES ('pr-old', 'ws-deleted', 'sess-deleted', 'feat/old', 'abc123', 7, 'https://github.com/fixture/reclone/pull/7', 'old PR')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO attachments (id, session_id, workspace_id, original_name, media_type, size_bytes, kind, storage_key, status)
+       VALUES ('att-old', 'sess-deleted', 'ws-deleted', 'notes.md', 'text/markdown', 5, 'text', 'sess-deleted/att-old', 'ready')`,
+    ).run();
+
+    downgradeWorkspacesToLegacyUnique(db);
+    const legacyIndexes = workspaceIndexes(db);
+    expect(legacyIndexes.filter((index) => index.origin === 'u').length).toBeGreaterThanOrEqual(2);
+    expect(legacyIndexes.some((index) => index.name === 'idx_workspaces_active_slug')).toBe(false);
+
+    runMigrations(db);
+
+    expect(db.prepare('SELECT COUNT(*) AS n FROM workspaces').get()).toEqual({ n: 2 });
+    expect(
+      db.prepare("SELECT id, deleted_at FROM workspaces WHERE id = 'ws-deleted'").get(),
+    ).toEqual({ id: 'ws-deleted', deleted_at: '2026-01-01T00:00:00.000Z' });
+    expect(db.prepare("SELECT workspace_id FROM sessions WHERE id = 'sess-deleted'").get()).toEqual(
+      { workspace_id: 'ws-deleted' },
+    );
+    expect(db.prepare("SELECT session_id FROM runs WHERE id = 'run-old'").get()).toEqual({
+      session_id: 'sess-deleted',
+    });
+    expect(db.prepare("SELECT workspace_id FROM pull_requests WHERE id = 'pr-old'").get()).toEqual({
+      workspace_id: 'ws-deleted',
+    });
+    expect(db.prepare("SELECT workspace_id FROM attachments WHERE id = 'att-old'").get()).toEqual({
+      workspace_id: 'ws-deleted',
+    });
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    const migratedIndexes = workspaceIndexes(db);
+    expect(migratedIndexes.some((index) => index.origin === 'u')).toBe(false);
+    expect(
+      migratedIndexes.find((index) => index.name === 'idx_workspaces_active_slug'),
+    ).toMatchObject({ unique: 1, partial: 1, origin: 'c' });
+    expect(
+      migratedIndexes.find((index) => index.name === 'idx_workspaces_active_path'),
+    ).toMatchObject({ unique: 1, partial: 1, origin: 'c' });
+
+    // Re-cloning the same slug/path is allowed once the old row is soft-deleted.
+    db.prepare(
+      `INSERT INTO workspaces (id, name, slug, repo_url, local_path)
+       VALUES ('ws-recloned', 'reclone', 'reclone', 'https://github.com/fixture/reclone', '/workspaces/reclone')`,
+    ).run();
+    expect(() => {
+      db.prepare(
+        `INSERT INTO workspaces (id, name, slug, repo_url, local_path)
+         VALUES ('ws-duplicate-slug', 'reclone', 'reclone', 'https://github.com/fixture/reclone', '/workspaces/other')`,
+      ).run();
+    }).toThrow(/UNIQUE constraint failed: workspaces\.slug/);
+    expect(() => {
+      db.prepare(
+        `INSERT INTO workspaces (id, name, slug, repo_url, local_path)
+         VALUES ('ws-duplicate-path', 'other', 'other', 'https://github.com/fixture/other', '/workspaces/reclone')`,
+      ).run();
+    }).toThrow(/UNIQUE constraint failed: workspaces\.local_path/);
+
+    const snapshot = {
+      workspaces: db.prepare('SELECT * FROM workspaces ORDER BY id').all(),
+      sessions: db.prepare('SELECT * FROM sessions ORDER BY id').all(),
+      pullRequests: db.prepare('SELECT * FROM pull_requests ORDER BY id').all(),
+      attachments: db.prepare('SELECT * FROM attachments ORDER BY id').all(),
+      indexes: workspaceIndexes(db)
+        .map((index) => index.name)
+        .sort(),
+    };
+    expect(() => {
+      runMigrations(db);
+      runMigrations(db);
+    }).not.toThrow();
+    expect(db.prepare('SELECT * FROM workspaces ORDER BY id').all()).toEqual(snapshot.workspaces);
+    expect(db.prepare('SELECT * FROM sessions ORDER BY id').all()).toEqual(snapshot.sessions);
+    expect(db.prepare('SELECT * FROM pull_requests ORDER BY id').all()).toEqual(
+      snapshot.pullRequests,
+    );
+    expect(db.prepare('SELECT * FROM attachments ORDER BY id').all()).toEqual(snapshot.attachments);
+    expect(
+      workspaceIndexes(db)
+        .map((index) => index.name)
+        .sort(),
+    ).toEqual(snapshot.indexes);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db.close();
+  });
+});
+
+describe('seedDatabase workspace history safety', () => {
+  it('does not resurrect a soft-deleted ws_mothership demo workspace on reboot', async () => {
+    const originalWorkspacesDir = config.workspacesDir;
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mothership-seed-'));
+    config.workspacesDir = tempDir;
+    const db = new Database(':memory:');
+    try {
+      await fs.mkdir(path.join(tempDir, 'mother-ship-code', '.git'), { recursive: true });
+      runMigrations(db);
+      seedDatabase(db);
+      expect(
+        db.prepare("SELECT id, deleted_at FROM workspaces WHERE id = 'ws_mothership'").get(),
+      ).toEqual({ id: 'ws_mothership', deleted_at: null });
+      const deletedAt = '2026-01-01T00:00:00.000Z';
+      db.prepare("UPDATE workspaces SET deleted_at = ? WHERE id = 'ws_mothership'").run(deletedAt);
+      db.prepare("UPDATE sessions SET deleted_at = ? WHERE workspace_id = 'ws_mothership'").run(
+        deletedAt,
+      );
+      const sessionCount = db.prepare('SELECT COUNT(*) AS n FROM sessions').get();
+
+      seedDatabase(db);
+
+      expect(
+        db.prepare("SELECT id, deleted_at FROM workspaces WHERE slug = 'mother-ship-code'").all(),
+      ).toEqual([{ id: 'ws_mothership', deleted_at: deletedAt }]);
+      expect(db.prepare('SELECT COUNT(*) AS n FROM sessions').get()).toEqual(sessionCount);
+    } finally {
+      db.close();
+      config.workspacesDir = originalWorkspacesDir;
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
   });
 });

@@ -276,7 +276,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
   }
   ```
 * **Success Response (`201 Created`):** Returns the created workspace object.
-* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `409 CONFLICT` (slug exists, including soft-deleted workspaces), `429 RATE_LIMITED`, `502 UPSTREAM_ERROR` (git clone failed).
+* **Error Responses:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `409 CONFLICT` (an active (`deleted_at IS NULL`) workspace owns the slug/path, or `/workspaces/<slug>` already exists on the VPS disk), `429 RATE_LIMITED`, `502 UPSTREAM_ERROR` (git clone failed).
 
 #### `PATCH /api/v1/workspaces/:id`
 * **Purpose:** Add, rotate or remove a workspace PAT without recloning. Require an authenticated admin and a verified same-origin JSON request.
@@ -285,7 +285,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 * **Errors:** `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 SANDBOX_VIOLATION`, `404 NOT_FOUND`.
 
 #### `DELETE /api/v1/workspaces/:id`
-* **Purpose:** Soft-delete the workspace and its active sessions in one transaction and optionally remove `/workspaces/<slug>` from VPS SSD (`?purge_files=true`). Retain history and reserve the slug and path even after purge.
+* **Purpose:** Soft-delete the workspace and its active sessions in one transaction, remove its attachments, and optionally remove `/workspaces/<slug>` from the VPS SSD (`?purge_files=true`). Historical records (`pull_requests`, sessions, runs) remain intact under the old `workspace_id`; the slug/path are freed for active re-cloning once `/workspaces/<slug>` is purged/absent.
 * **Auth Required:** Yes (`admin`)
 * **Request Headers:** `Cookie: mothership_session=<jwt>`
 * **Success Response (`200 OK`):**

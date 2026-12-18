@@ -32,10 +32,10 @@ const MIGRATIONS: readonly { id: string; sql: string }[] = [
       CREATE TABLE IF NOT EXISTS workspaces (
         id                       TEXT PRIMARY KEY,
         name                     TEXT NOT NULL,
-        slug                     TEXT NOT NULL UNIQUE,
+        slug                     TEXT NOT NULL,
         repo_url                 TEXT NOT NULL,
         default_branch           TEXT NOT NULL DEFAULT 'main',
-        local_path               TEXT NOT NULL UNIQUE,
+        local_path               TEXT NOT NULL,
         github_pat_encrypted     TEXT DEFAULT NULL,
         default_permission_mode  TEXT NOT NULL DEFAULT 'workspace_jail'
                                    CHECK (default_permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd')),
@@ -153,6 +153,12 @@ const MIGRATIONS: readonly { id: string; sql: string }[] = [
       CREATE INDEX IF NOT EXISTS idx_workspaces_active
         ON workspaces(deleted_at, updated_at DESC);
 
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_active_slug
+        ON workspaces(slug) WHERE deleted_at IS NULL;
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_active_path
+        ON workspaces(local_path) WHERE deleted_at IS NULL;
+
       CREATE INDEX IF NOT EXISTS idx_sessions_workspace_active
         ON sessions(workspace_id, deleted_at, last_activity_at DESC);
 
@@ -224,6 +230,13 @@ const MIGRATIONS: readonly { id: string; sql: string }[] = [
     // G9: dual-mode sessions. Implemented below with a guarded table rebuild
     // because SQLite cannot drop NOT NULL or widen a CHECK in place.
     id: '013_dual_mode_chat_sessions',
+    sql: '',
+  },
+  {
+    // Option B: active-row uniqueness for workspaces. Implemented below with a
+    // guarded rebuild because SQLite cannot drop inline UNIQUE constraints in
+    // place. Historical soft-deleted rows keep their old IDs and child records.
+    id: '014_workspaces_partial_unique_active',
     sql: '',
   },
 ];
@@ -370,6 +383,130 @@ function migrateDualModeChatSessions(db: Db): void {
   }
 }
 
+interface WorkspaceIndexListRow {
+  name?: string;
+  unique?: number;
+  origin?: string;
+  partial?: number;
+}
+
+interface WorkspaceIndexInfoRow {
+  name?: string;
+}
+
+const WORKSPACE_PARTIAL_UNIQUE_INDEXES = [
+  { name: 'idx_workspaces_active_slug', column: 'slug' },
+  { name: 'idx_workspaces_active_path', column: 'local_path' },
+] as const;
+
+function workspaceIndexMatches(db: Db, index: WorkspaceIndexListRow, column: string): boolean {
+  if (index.unique !== 1 || index.partial !== 1 || index.origin !== 'c' || !index.name) {
+    return false;
+  }
+
+  const info = db
+    .prepare(`PRAGMA index_info("${index.name.replaceAll('"', '""')}")`)
+    .all() as WorkspaceIndexInfoRow[];
+  const definition = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+    .get(index.name) as { sql?: string | null } | undefined;
+  const sql = definition?.sql ?? '';
+
+  return (
+    info.length === 1 && info[0]?.name === column && /where\s+deleted_at\s+is\s+null/i.test(sql)
+  );
+}
+
+/**
+ * Option B — active-row uniqueness for workspaces.
+ *
+ * Legacy databases carry inline UNIQUE constraints on workspaces.slug and
+ * workspaces.local_path, which reserve those values forever even after a soft
+ * delete. Rebuild the table with foreign keys paused so historical rows and
+ * their child records stay intact under the old workspace_id, while partial
+ * unique indexes enforce uniqueness only for active rows (`deleted_at IS NULL`).
+ */
+function migrateWorkspacesActiveUniqueness(db: Db): void {
+  const indexes = db.prepare('PRAGMA index_list(workspaces)').all() as WorkspaceIndexListRow[];
+  const legacyUniqueConstraint = indexes.some(
+    (index) => index.origin === 'u' && index.partial === 0,
+  );
+  const partialIndexesReady = WORKSPACE_PARTIAL_UNIQUE_INDEXES.every((definition) => {
+    const index = indexes.find((entry) => entry.name === definition.name);
+    return index !== undefined && workspaceIndexMatches(db, index, definition.column);
+  });
+
+  if (partialIndexesReady && !legacyUniqueConstraint) return;
+
+  if (!legacyUniqueConstraint) {
+    const repair = db.transaction(() => {
+      for (const definition of WORKSPACE_PARTIAL_UNIQUE_INDEXES) {
+        db.exec(`DROP INDEX IF EXISTS ${definition.name}`);
+        db.exec(
+          `CREATE UNIQUE INDEX IF NOT EXISTS ${definition.name}
+             ON workspaces(${definition.column}) WHERE deleted_at IS NULL`,
+        );
+      }
+    });
+    repair();
+    return;
+  }
+
+  db.pragma('foreign_keys = OFF');
+  try {
+    const rebuild = db.transaction(() => {
+      db.exec(`
+        DROP TABLE IF EXISTS workspaces_new;
+
+        CREATE TABLE workspaces_new (
+          id                       TEXT PRIMARY KEY,
+          name                     TEXT NOT NULL,
+          slug                     TEXT NOT NULL,
+          repo_url                 TEXT NOT NULL,
+          default_branch           TEXT NOT NULL DEFAULT 'main',
+          local_path               TEXT NOT NULL,
+          github_pat_encrypted     TEXT DEFAULT NULL,
+          default_permission_mode  TEXT NOT NULL DEFAULT 'workspace_jail'
+                                     CHECK (default_permission_mode IN ('workspace_jail', 'read_only', 'extended_path', 'full_ssd')),
+          has_plan_md              INTEGER NOT NULL DEFAULT 0 CHECK (has_plan_md IN (0, 1)),
+          created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          deleted_at               TEXT DEFAULT NULL
+        );
+
+        INSERT INTO workspaces_new
+          (id, name, slug, repo_url, default_branch, local_path, github_pat_encrypted,
+           default_permission_mode, has_plan_md, created_at, updated_at, deleted_at)
+        SELECT
+          id, name, slug, repo_url, default_branch, local_path, github_pat_encrypted,
+          default_permission_mode, has_plan_md, created_at, updated_at, deleted_at
+        FROM workspaces;
+
+        DROP TABLE workspaces;
+        ALTER TABLE workspaces_new RENAME TO workspaces;
+
+        CREATE INDEX IF NOT EXISTS idx_workspaces_active
+          ON workspaces(deleted_at, updated_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_active_slug
+          ON workspaces(slug) WHERE deleted_at IS NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_active_path
+          ON workspaces(local_path) WHERE deleted_at IS NULL;
+      `);
+
+      const violations = db.prepare('PRAGMA foreign_key_check').all() as Array<
+        Record<string, unknown>
+      >;
+      if (violations.length > 0) {
+        throw new Error('Migration 014 failed foreign_key_check');
+      }
+    });
+
+    rebuild();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+}
+
 export function runMigrations(db: Db): void {
   const apply = db.transaction(() => {
     for (const migration of MIGRATIONS) {
@@ -383,6 +520,7 @@ export function runMigrations(db: Db): void {
 
   apply();
   migrateDualModeChatSessions(db);
+  migrateWorkspacesActiveUniqueness(db);
 }
 
 /**
@@ -441,8 +579,12 @@ export function seedDatabase(db: Db): void {
     const demoSlug = 'mother-ship-code';
     const demoPath = path.resolve(config.workspacesDir, demoSlug);
 
+    // Include soft-deleted history and the reserved fixture ID so a deleted
+    // ws_mothership row is never silently resurrected on reboot.
     const demoAlreadyTracked = db
-      .prepare<[string], { id: string }>(`SELECT id FROM workspaces WHERE slug = ? LIMIT 1`)
+      .prepare<[string], { id: string }>(
+        `SELECT id FROM workspaces WHERE slug = ? OR id = 'ws_mothership' LIMIT 1`,
+      )
       .get(demoSlug);
 
     if (!demoAlreadyTracked && fs.existsSync(path.join(demoPath, '.git'))) {
@@ -468,7 +610,9 @@ export function seedDatabase(db: Db): void {
       // skipped insert would leave a dangling FK and SQLite's OR IGNORE does not
       // apply to foreign keys.
       const seededWorkspace = db
-        .prepare<[], { id: string }>(`SELECT id FROM workspaces WHERE id = 'ws_mothership' LIMIT 1`)
+        .prepare<[], { id: string }>(
+          `SELECT id FROM workspaces WHERE id = 'ws_mothership' AND deleted_at IS NULL LIMIT 1`,
+        )
         .get();
 
       if (seededWorkspace) {
