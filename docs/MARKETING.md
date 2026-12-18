@@ -2,7 +2,7 @@
 
 > Live product: <https://mothership.zvirox.in>
 > Source: <https://github.com/climin-ai/mother-ship-code>
-> Current production application release: commit `8cf6568` (Phase G G1–G8 + C2, Geist typography, R1–R42 UI polish, and the final R3.3 Settings/Tour disclosure and keyboard-focus corrections, 17 Dec 2026; previous production release `cbf45c5`)
+> Current production application release: commit `b89eab5` (Phase G G1–G9 + C2, self-hosted Geist typography, R1–R42 UI polish, R3.3 Settings/Tour disclosure and keyboard-focus corrections, Slice G9 Code/Chat dual mode + docked Document Canvas + Markdown export, Security A–B4 hardening, and dependency maintenance, 18 Dec 2026; previous production release `cbf45c5`)
 
 ---
 
@@ -61,8 +61,8 @@ VPS.
 Nexus is configured with the `auto` (Nexus Auto) model. Streaming inference was
 historically measured at up to **1,036 tok/s** on `https://mothership.zvirox.in`
 (throughput excluding tool time) during earlier live verification. Actual Nexus
-Auto inference on the current `8cf6568` release remains an R3.4 pre-record
-check. Tokens, tool calls, usage, and context telemetry stream into the canvas
+Auto inference on the current `b89eab5` release remains an R3.4 (Stage 2B)
+pre-record check. Tokens, tool calls, usage, and context telemetry stream into the canvas
 in real time.
 
 **Launch features shipped in Phase G (G1–G8 + C2) and the R1–R42 correction cycle.**
@@ -89,6 +89,8 @@ in real time.
   sidecar behind Bearer-authenticated `/exec`, with strict request validation,
   canonical workspace path-jail, command denylist, 20 KB output cap, timeout and
   client-abort process-tree kill, and a safe child environment allowlist.
+* **G9 dual-mode Code/Chat workspace:** a sidebar Code Mode / Chat Mode switcher, repo-free Chat Mode sessions with a toolless system prompt, per-session docked **Document Canvas** (Preview/Edit, presets, Copy, `Export .md`), transcript **Export .md**, and responsive desktop/mobile Dark/Light rendering.
+* **Security A–B4 hardening:** Git trust boundary/canonical repository identity/argv-free askpass credential transport (Security A), write-path containment (B1), read-path containment (B2), proxy-aware rate limiting/sliding JWT rotation/header and error sanitization/SSRF guard/Git revert containment/PR URL UI check (B3 batches 1–2), and dependency upgrades (`zod@4.6.7`, `@hono/node-server@2.1.13`, `vitest@4.1.12`, `vite@6.4.6`, `esbuild@0.25.12`) reducing `pnpm audit` from 36 to 18 advisories with 0 critical (remaining transitive `undici@5.29.0`/`@fastify/busboy` documented in `SECURITY.md` §3.13).
 * **G8 workspace & visual polish:** responsive tabbed workspace shell with a
   resizable 180–380px sidebar, container-aware sub-header/composer/diff layout,
   docked/overlay `VPS Files` drawer and mobile-safe shell, Option A responsive
@@ -125,8 +127,8 @@ Text/code files and PNG/JPEG/WebP images can be attached in the composer
 normalized (≤1568 px, EXIF/metadata stripped) and sent as previews only when the
 selected model supports vision. `fireworks/auto` (**Nexus Auto**) was
 live-verified with image input during G2 on 16 December 2026. End-to-end
-screenshot vision on the current application release `8cf6568` remains an R3.4
-pre-record verification requirement. Custom/unknown models fall back safely
+screenshot vision on the current application release `b89eab5` remains an R3.4
+(Stage 2B) pre-record verification requirement. Custom/unknown models fall back safely
 with an honest text notice rather than sending bytes they cannot use. Cards
 persist in the conversation with authorized previews and downloads.
 
@@ -138,35 +140,37 @@ Appearance**.
 
 **Honest C2 production security posture.** The C2 isolation was originally
 live-verified on commit `c080af0` (16 Dec 2026): `run_command` executes inside
-the isolated C2 `runner` sidecar — never in the app container. That historical
+the isolated C2 `runner` sidecar — never in the app container. Historical
 verification confirmed the runner has no `/app/data`, no SQLite, no
 `MOTHERSHIP_ENCRYPTION_KEY` / `MOTHERSHIP_JWT_SECRET` / admin password, and no
 provider keys or PATs, and that its child `env` contains zero `MOTHERSHIP_*` or
-`RUNNER_*` values. The previous `cbf45c5` release deployment check (17 Dec
-2026) re-confirmed the hardened Compose posture structurally: the `runner` had
-no `MOTHERSHIP_*` environment keys and kept `read_only: true`, `cap_drop:
-[ALL]`, and `no-new-privileges:true`; that historical check also recorded the
-runner mounts only `mothership_workspaces` and `mothership_cache` (no
-`mothership_data`). The current `8cf6568` release EC2 report (17 Dec 2026)
-confirms the named volumes exist, the `runner` is healthy, the same hardening
-flags remain configured, and `MOTHERSHIP_*` environment keys are absent. That
-saved report does **not** independently enumerate the current runner's actual
-volume mount destinations. `RUNNER_URL` and `RUNNER_SHARED_SECRET` are required
-together; standalone production with `RUN_COMMAND_ENABLED=true` still refuses to
-boot, and Compose defaults `RUN_COMMAND_ENABLED=false` unless explicitly enabled
-with the runner configured. `RUNNER_SANDBOX=off` is the verified default
-because bubblewrap cannot create namespaces under the hardened Docker container
-on this kernel; sibling-workspace reads on the shared `/workspaces` volume
-remain possible when `off` (writes to siblings are blocked by the denylist),
-documented honestly in [`SECURITY.md`](SECURITY.md) §3.1/§3.7. Elevated
+`RUNNER_*` values. The current `b89eab5` release Stage 2A deployment (18 Dec
+2026) directly re-verified the hardened Compose posture: `app` and `runner`
+both run as `10001:10001` with `read_only: true`, `cap_drop: [ALL]` and
+`no-new-privileges:true`; only `caddy` publishes host ports (80/443 TCP and
+443 UDP) while `app` and `runner` have empty `PortBindings` and expose no host
+ports. The runner's actual mounts were enumerated: only
+`mothership_workspaces:/workspaces` and `mothership_cache:/cache` plus tmpfs
+`/app` (mode 1777) and `/tmp` (mode 1777); `mothership_data` is not mounted,
+`/app/data` is absent, and zero `MOTHERSHIP_*` environment key names exist in
+the runner's configuration or `/proc/1/environ`. A single non-destructive
+`bwrap` probe inside the running runner exited 1 with `bwrap: No permissions to
+create new namespace, likely because the kernel does not allow non-privileged
+user namespaces.`; `RUNNER_SANDBOX=off` remains the verified setting, so
+bubblewrap namespaces are unavailable under the hardened container on this
+kernel and sibling-workspace reads on the shared `/workspaces` volume remain
+possible when `off` (writes to siblings are blocked by the denylist), documented
+honestly in [`SECURITY.md`](SECURITY.md) §3.1/§3.7. `RUNNER_URL` and
+`RUNNER_SHARED_SECRET` are required together; standalone production with
+`RUN_COMMAND_ENABLED=true` still refuses to boot, and the deployed app reports
+`run_command_enabled: true` because the isolated runner is configured. Elevated
 filesystem modes (`extended_path`, `full_ssd`) remain unavailable unless
 explicitly provisioned. Authenticated `GET /api/v1/system` returned HTTP 200
-with `run_command_enabled: true` on `8cf6568`; that boolean confirms advertised
-availability, not successful runner command execution. Actual runner mounts and
-a real C2 `Shell` tool-card command remain R3.4 pre-record checks below. The
-previous documentation reconciliation `29405aa` recorded the `cbf45c5` release
-status; this document now tracks `8cf6568`. The demo never claims host-level
-access; shell commands run only inside the C2 runner sidecar.
+with `run_command_enabled: true` on `b89eab5`; that boolean confirms advertised
+availability, not successful runner command execution. Actual C2 **Shell**
+tool-card command execution and the remaining workspace/demo workflows are
+R3.4 (Stage 2B) pre-record checks below. The demo never claims host-level access;
+shell commands run only inside the C2 runner sidecar.
 
 ### Links
 
@@ -188,35 +192,28 @@ access; shell commands run only inside the C2 runner sidecar.
 
 ## 2. 90-second live-VPS demo script
 
-**Recording target:** <https://mothership.zvirox.in> (current application release `8cf6568`; previous production release `cbf45c5`; prior documentation reconciliation `29405aa`)
-**Release verification status (17 Dec 2026):**
+**Recording target:** <https://mothership.zvirox.in> (current application release `b89eab5`; previous production release `cbf45c5`; prior documentation reconciliation `29405aa`)
+**Release verification status (18 Dec 2026):**
 
-**Verified on `8cf6568`:**
-* Public HTTPS and health endpoints.
-* Public desktop/mobile Dark and Light login rendering.
-* Geist fonts and theme-aware logos.
-* Production asset fingerprint matching.
-* Existing authenticated operator session: `GET /api/v1/system` returned HTTP 200 with `run_command_enabled: true`.
-* Enabled Shell Policy label and accurate helper.
-* Welcome Tour cards 1 and 3 corrected copy.
-* All five tour titles.
-* Settings and Welcome Tour keyboard focus restoration.
-* Authenticated mobile 390 and desktop 1440 overflow checks.
-* Application and runner healthy, Caddy running.
-* Recorded container hardening evidence.
+**Verified on `b89eab5`:**
+* Normal fast-forward push to `origin/main`; local `HEAD`, `origin/main`, and `git ls-remote origin refs/heads/main` match `b89eab5654cd2547a0369cee0a54040a2469bf6f7268e3ddf178005378618143`.
+* VPS checkout fast-forwarded cleanly to `b89eab5`; `docker compose build` and `docker compose up -d` completed with `app` healthy, `runner` healthy, and `caddy` running. Only `caddy` publishes host ports (80/443 TCP, 443 UDP); `app` and `runner` have empty `PortBindings` and expose no host ports.
+* `app` and `runner` run as `10001:10001` with `read_only: true`, `cap_drop: [ALL]`, and `no-new-privileges:true`. Runner mounts are only `mothership_workspaces:/workspaces` and `mothership_cache:/cache` plus tmpfs `/app` and `/tmp`; no `mothership_data`, `/app/data` absent, and zero `MOTHERSHIP_*` env key names in runner config or `/proc/1/environ`.
+* Non-destructive `bwrap` probe inside runner exited 1 (`No permissions to create new namespace`); `RUNNER_SANDBOX=off` remains verified and unchanged.
+* Public HTTPS `/healthz` (`ok`), `/api/v1/health` (`{"status":"ok"}`), security headers (HSTS, strict CSP, nosniff, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`), and live Caddyfile match local `header_up X-Forwarded-For` / `X-Real-IP` overwrite configuration.
+* Production asset fingerprints match the local `b89eab5` build for `index.html`, `theme.js`, `csp-eval-guard.js`, primary JS/CSS chunks, and self-hosted Geist fonts.
+* Public desktop 1440 and mobile 390 Dark/Light login render with Geist Sans/Mono loaded, no horizontal overflow, and 0 unexpected console/CSP/network errors (only expected anonymous `GET /api/v1/auth/me` 401).
+* Fresh isolated browser login succeeded once (no failed attempts and no brute-force triggering): `mothership_session` is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`; `GET /api/v1/system` returned HTTP 200 with `run_command_enabled: true`; G9 Code/Chat toggle, Chat Mode, docked Document Canvas (Preview/Edit/Export `.md`), and Dark/Light workspace shell rendered without errors or overflow; logged out and cleared temporary browser state without creating permanent workspaces.
 
-**Still pending before recording:**
-* Authenticated workspace and session workflows.
-* Workspace tabs and active identity.
-* Composer focus, multiline input and attachments.
-* `@file` and slash-command palettes.
-* File tree, previews and Context telemetry.
-* Actual C2 runner shell command execution.
-* Actual Nexus Auto inference and screenshot vision.
-* Complete `/next` workflow.
-* Reviewed diff, disposable GitHub PR and shipped history.
+**Still pending before recording (R3.4 / Stage 2B pre-record checks):**
+* Authenticated workspace/session workflows (clone/create/select, workspace tabs/active identity).
+* Composer focus, multiline input, attachments, `@file` and slash-command palettes.
+* File tree, previews, and Context telemetry.
+* Actual C2 runner shell command execution through a Mothership **Shell** tool card (for example `node -v && pnpm --version`).
+* Actual Nexus Auto inference and end-to-end screenshot vision on `b89eab5`.
+* Complete `/next` workflow, reviewed diff, disposable GitHub PR, and shipped history.
 
-The enabled capability boolean confirms advertised availability. It does not establish successful runner command execution. The new application release has not completed a live runner command or end-to-end screenshot-vision verification; those remain R3.4 pre-record checks below.
+The enabled capability boolean confirms advertised availability. It does not establish successful runner command execution. The current application release has not completed a live runner command or end-to-end screenshot-vision verification; those remain R3.4 (Stage 2B) pre-record checks below.
 
 **Subsequent recording and submission sequence:**
 1. Complete R3.4 live verification and rehearsal.
@@ -238,7 +235,7 @@ verified per the R3.4 pre-record checklist below.
 | **0:18–0:30** | **2. Attach notes + screenshot (Nexus Auto vision)** | After the R3.4 screenshot-vision verification succeeds, demonstrate the actual workflow in the composer: attach a small `.md` notes/plan file and a screenshot, then show upload progress, the disclosure text, EXIF-stripped preview cards, `Download`, and the selected **Fireworks Nexus → Nexus Auto** model. Mention that Nexus Auto was live-verified with image input during G2 on 16 December 2026 and that custom/unknown models fall back safely with an honest text notice. Do not narrate pending verification tasks during the final recording. |
 | **0:30–0:52** | **3. Run `/next` on Nexus Auto** | Type exactly `/next` in Build mode and send. Show streaming text, live `tok/s`, a grouped read-only tool batch (`Explored …`), and a C2 runner **Shell** card executing a real check (e.g. `node -v && pnpm --version` or the slice verify command) inside the isolated `runner` sidecar. Mention auto-loaded bounded `AGENTS.md` guidance, prompt caching, old-tool-output pruning, the 3-strike `doom_loop` breaker, and `@file` / `/` composer palettes. |
 | **0:52–1:12** | **4. Review diff → Discard changes / Commit & Open PR** | Open the inline **Changed files** diff card, show the snapshot-bound preview and file list, and open the **Discard changes** confirmation dialog (show it, then Cancel — or demonstrate on a scratch change). Click **Commit & Open PR**, switch to GitHub, and show the opened PR with the pushed commit and matching files. Mention Shipped PR history and that stale snapshots are refused. |
-| **1:12–1:22** | **5. Launch controls & `/compact`** | Briefly open full-pane **Settings → Providers** and **Models** to show `+ Add Provider`, live `/models`, and `All / Free / Paid` filters; show **About** and Welcome Tour replay. Open the Context drawer briefly to show the **Compact** `/compact` continuation handoff action. |
+| **1:12–1:22** | **5. Launch controls, G9 & `/compact`** | Briefly open full-pane **Settings → Providers** and **Models** to show `+ Add Provider`, live `/models`, and `All / Free / Paid` filters; show **About** and Welcome Tour replay. Switch to **Chat Mode** briefly to show the G9 dual-mode workspace and docked **Document Canvas** with Markdown export, and open the Context drawer to show the **Compact** `/compact` continuation handoff action. |
 | **1:22–1:30** | **6. Appearance switch + close** | Return to **Settings → Appearance** and switch **Dark ↔ Light**. Show the workspace re-render cleanly in the other theme. Close on the live URL: “Clone, `/next`, isolated runner shell, diff undo, PR, and Dark/Light — self-hosted on one VPS.” |
 
 **Truthfulness guardrails during recording:**
@@ -254,8 +251,8 @@ verified per the R3.4 pre-record checklist below.
   [`SECURITY.md`](SECURITY.md)).
 * Do not claim vision works for custom/unknown models; only Nexus Auto was
   live-verified with image input during G2 on 16 December 2026, while others
-  show the honest text fallback. Complete the R3.4 end-to-end screenshot-vision
-  verification on `8cf6568` before recording; do not narrate pending internal
+  show the honest text fallback. Complete the R3.4 (Stage 2B) end-to-end
+  screenshot-vision verification on `b89eab5` before recording; do not narrate pending internal
   verification tasks during the final recording.
 * Close or note the demo PR/branch only after recording; never leave disposable
   credentials behind.
@@ -282,43 +279,38 @@ verified per the R3.4 pre-record checklist below.
 - [ ] Screen recording layout excludes browser devtools/network panels that
   could reveal cookies, tokens, headers, `.env`, API keys, PATs, or
   `RUNNER_SHARED_SECRET`.
-- [ ] Live VPS at commit `8cf6568` is healthy and reachable:
-  `docker compose ps` shows `app` running and healthy, `runner` running and
-  healthy, and `caddy` running (Caddy has no Docker healthcheck; validate it
-  externally). `docker-compose.yml` configures Caddy to publish HTTP/HTTPS ports
-  80/443 and publishes no host ports on `app`/`runner`; the saved `8cf6568` EC2
-  evidence confirms no published `app`/`runner` ports but does not independently
-  list Caddy's actual runtime port bindings. HTTPS certificate validation
-  succeeds for `https://mothership.zvirox.in`, `GET /healthz` returns `ok`, and
-  `GET /api/v1/health` returns `{"status":"ok"}`. The public HTTPS/health checks
-  and authenticated `GET /api/v1/system` (`run_command_enabled: true`) were
-  verified on the current `8cf6568` release; historical C2 runner hardening was
-  live-verified on `c080af0` and re-checked structurally on `cbf45c5`. The
-  saved `8cf6568` EC2 report confirms the named volumes exist, the runner is
-  healthy, hardening flags remain configured and `MOTHERSHIP_*` environment keys
-  are absent; it does not independently enumerate the current runner's actual
-  volume mount destinations.
-- [ ] Authenticated production smoke test on `8cf6568`: on 17 Dec 2026, an
-  existing authenticated operator session was used to verify Settings, Shell
-  Policy, Welcome Tour copy, keyboard focus restoration and responsive layout.
-  The separate public login rendering verification covered desktop/mobile Dark
-  and Light login; no fresh production authentication or credential-validation
-  flow was performed during this release. Still pending before recording:
-  workspace and sidebar render, active workspace identity, composer focus with
-  no inner pill, `@file` and `/` palettes open and dismiss, responsive
-  Files/Context drawer behavior, Dark/Light switch in an authenticated
-  workspace, and no CSP or JavaScript errors.
-- [ ] R3.4 pre-record isolated runner and shell verification on `8cf6568`:
-  authenticated `/api/v1/system` returned HTTP 200 with
-  `run_command_enabled: true` (advertised availability only; it does not
-  establish successful runner command execution). Before recording, verify
-  actual runner mounts include only approved workspace/cache named volumes,
-  alongside required temporary filesystems; no `mothership_data` mount;
-  `/app/data` is absent; no application credentials are exposed to the runner;
-  a harmless shell command (for example `node -v && pnpm --version`) completes
-  through an actual Mothership C2 **Shell** tool card; and the documented
-  sibling-workspace read limitation under `RUNNER_SANDBOX=off` remains disclosed
-  accurately from [`SECURITY.md`](SECURITY.md) §3.1/§3.7.
+- [ ] Live VPS at commit `b89eab5` is healthy and reachable:
+  `docker compose ps` shows `app` healthy, `runner` healthy, and `caddy` running.
+  Verified on 18 Dec 2026: only `caddy` publishes host ports (80/443 TCP and
+  443 UDP); `app` and `runner` have empty `PortBindings` and no host ports;
+  `app`/`runner` run as `10001:10001` with `read_only: true`,
+  `cap_drop: [ALL]`, and `no-new-privileges:true`; runner mounts are only
+  `mothership_workspaces:/workspaces` and `mothership_cache:/cache` plus tmpfs
+  `/app` and `/tmp`, with no `mothership_data`, `/app/data` absent, and zero
+  `MOTHERSHIP_*` env key names. `RUNNER_SANDBOX=off` and the `bwrap` probe
+  (`No permissions to create new namespace`) remain accurately documented.
+  HTTPS certificate validation succeeds for `https://mothership.zvirox.in`,
+  `GET /healthz` returns `ok`, and `GET /api/v1/health` returns
+  `{"status":"ok"}`.
+- [ ] Authenticated production smoke test on `b89eab5`: fresh isolated login
+  succeeded once (no failed attempts), session cookie flags verified, and
+  `/api/v1/system` returned HTTP 200 with `run_command_enabled: true`. G9
+  Code/Chat toggle, Chat Mode, Document Canvas (Preview/Edit/Export `.md`),
+  and Dark/Light workspace shell rendered without errors or overflow; temporary
+  browser state was logged out and cleared without creating permanent
+  workspaces. **Stage 2B pending checks:** authenticated workspace/session
+  workflows, workspace tabs/active identity, composer focus/multiline input,
+  attachments, `@file` and `/` palettes, file tree/previews/Context telemetry,
+  and full desktop/mobile interaction rehearsal.
+- [ ] R3.4 pre-record isolated runner and shell verification on `b89eab5`:
+  Stage 2A verified the runner's actual mounts (`mothership_workspaces` ->
+  `/workspaces`, `mothership_cache` -> `/cache`, tmpfs `/app` and `/tmp`; no
+  `mothership_data`), `/app/data` absent, zero `MOTHERSHIP_*` env keys, and
+  `bwrap` namespace refusal with `RUNNER_SANDBOX=off`. **Stage 2B pending
+  check:** a harmless shell command (for example `node -v && pnpm --version`)
+  must still complete through an actual Mothership C2 **Shell** tool card, and
+  the documented sibling-workspace read limitation under `RUNNER_SANDBOX=off`
+  remains disclosed accurately from [`SECURITY.md`](SECURITY.md) §3.1/§3.7.
 - [ ] Dry-run launch features in a fresh session: `+ Add Provider` / live
   `/models` + `All / Free / Paid`, `@file` / `/` palettes, `/next`, `/compact`,
   bounded `AGENTS.md` + prompt caching + output pruning + `doom_loop` breaker,
