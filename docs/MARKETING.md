@@ -2,7 +2,7 @@
 
 > Live product: <https://mothership.zvirox.in>
 > Source: <https://github.com/climin-ai/mother-ship-code>
-> Current production application release: commit `df31feb` (Blocker 1 vision-bundle fix: inline data-URL decoding and fail-closed `experimental_download` guard; built on `b89eab5` with Phase G G1–G9 + C2, self-hosted Geist typography, R1–R42 UI polish, R3.3 Settings/Tour disclosure and keyboard-focus corrections, Slice G9 Code/Chat dual mode + docked Document Canvas + Markdown export, and Security A–B4 hardening plus dependency maintenance, 18 Dec 2026; previous production release `b89eab5`, docs commit `b7a27b7`)
+> Current production application release: commit `51ca00b` (Option B active-only workspace uniqueness/re-cloning: partial unique indexes `idx_workspaces_active_slug`/`idx_workspaces_active_path` `WHERE deleted_at IS NULL`, FK-checked migration `014_workspaces_partial_unique_active`, historical soft-deleted rows preserved, live UI purge + re-clone verified on 18 Dec 2026; built on `df31feb` Blocker 1 vision-bundle fix: inline data-URL decoding and fail-closed `experimental_download` guard, itself built on `b89eab5` with Phase G G1–G9 + C2, self-hosted Geist typography, R1–R42 UI polish, R3.3 Settings/Tour disclosure and keyboard-focus corrections, Slice G9 Code/Chat dual mode + docked Document Canvas + Markdown export, and Security A–B4 hardening plus dependency maintenance, 18 Dec 2026; previous production release `df31feb`, docs commit `b7a27b7`)
 
 ---
 
@@ -61,7 +61,7 @@ VPS.
 Nexus is configured with the `auto` (Nexus Auto) model. Streaming inference was
 historically measured at up to **1,036 tok/s** on `https://mothership.zvirox.in`
 (throughput excluding tool time) during earlier live verification. Actual Nexus
-Auto inference on the current `df31feb` release was re-verified live on 18 Dec 2026 at **582.35 tok/s** (run `completed`, 7,793 output tokens). Tokens, tool calls, usage, and context telemetry stream into the canvas
+Auto inference on the current `51ca00b` release (verified live on `df31feb`; inference code unchanged) was re-verified on 18 Dec 2026 at **582.35 tok/s** (run `completed`, 7,793 output tokens). Tokens, tool calls, usage, and context telemetry stream into the canvas
 in real time.
 
 **Launch features shipped in Phase G (G1–G8 + C2) and the R1–R42 correction cycle.**
@@ -145,9 +145,10 @@ the isolated C2 `runner` sidecar — never in the app container. Historical
 verification confirmed the runner has no `/app/data`, no SQLite, no
 `MOTHERSHIP_ENCRYPTION_KEY` / `MOTHERSHIP_JWT_SECRET` / admin password, and no
 provider keys or PATs, and that its child `env` contains zero `MOTHERSHIP_*` or
-`RUNNER_*` values. The current `df31feb` production deployment (rebuilt 18 Dec
-2026; Stage 2A hardening posture first verified on `b89eab5`) directly
-re-verified the hardened Compose posture: `app` and `runner`
+`RUNNER_*` values. The current `51ca00b` production deployment (rebuilt 18 Dec
+2026 on the `df31feb` Blocker 1 build; Stage 2A hardening posture first verified
+on `b89eab5` and Stage 2B on `df31feb`) directly re-verified the hardened
+Compose posture: `app` and `runner`
 both run as `10001:10001` with `read_only: true`, `cap_drop: [ALL]` and
 `no-new-privileges:true`; only `caddy` publishes host ports (80/443 TCP and
 443 UDP) while `app` and `runner` have empty `PortBindings` and expose no host
@@ -170,10 +171,13 @@ filesystem modes (`extended_path`, `full_ssd`) remain unavailable unless
 explicitly provisioned. Authenticated `GET /api/v1/system` returned HTTP 200
 with `run_command_enabled: true` on both `b89eab5` and `df31feb`; the `df31feb`
 deployment also re-verified container hardening, mounts, ports, compiled guard
-strings and public endpoints. That boolean confirms advertised availability, not
-successful runner command execution; the actual C2 **Shell** tool-card execution
-was verified live on `df31feb` (`node scripts/verify.mjs`, `EXIT 0`, `PASS
-verification complete`). The demo never claims host-level access;
+strings and public endpoints, and the current `51ca00b` rebuild re-verified
+container hardening, mounts/tmpfs, zero `MOTHERSHIP_*` env keys, HTTPS
+endpoints/headers, Caddyfile parity and local asset parity. That boolean
+confirms advertised availability, not successful runner command execution; the
+actual C2 **Shell** tool-card execution was verified live on `df31feb` (`node
+scripts/verify.mjs`, `EXIT 0`, `PASS verification complete`). The demo never
+claims host-level access;
 shell commands run only inside the C2 runner sidecar.
 
 ### Links
@@ -196,12 +200,17 @@ shell commands run only inside the C2 runner sidecar.
 
 ## 2. 90-second live-VPS demo script
 
-**Recording target:** <https://mothership.zvirox.in> (current application release `df31feb`; previous production release `b89eab5`; reviewed Stage 2A documentation commit `b7a27b7`; prior documentation reconciliation `29405aa`)
+**Recording target:** <https://mothership.zvirox.in> (current application release `51ca00b`; previous production release `df31feb`; reviewed Stage 2A documentation commit `b7a27b7`; prior documentation reconciliation `29405aa`)
 **Release verification status (18 Dec 2026):**
 
-**Stage 2B live R3.4 rehearsal status — VERIFIED on `df31feb` (18 Dec 2026):**
+**Current release `51ca00b` — Option B live verification (18 Dec 2026):**
 
-* **Current deployed build `df31feb` runtime deployment verified (18 Dec 2026):** normal fast-forward push `b7a27b7..df31feb`; VPS checkout fast-forwarded to `df31feb`; `docker compose build` and `docker compose up -d` recreated `app` and `runner` healthy while `caddy` stayed running; port bindings, `10001:10001` read-only/no-cap/no-new-privileges hardening, runner mounts/tmpfs, zero `MOTHERSHIP_*` env keys, compiled Blocker 1 guard strings, HTTPS endpoints/headers, Caddyfile parity and local asset parity all verified.
+* **Push, VPS rebuild and migration `014` verified:** normal fast-forward push `df31feb..51ca00b` (including `33abd18`); local `HEAD`, `origin/main` and `git ls-remote origin refs/heads/main` all match `51ca00b`; VPS checkout fast-forwarded cleanly to `51ca00b`; temporary pre-migration SQLite consistency backup was taken and deleted after verification; `docker compose build` and `docker compose up -d` recreated `app` and `runner` healthy while `caddy` stayed running; live `PRAGMA index_list(workspaces)` confirmed `idx_workspaces_active_slug` and `idx_workspaces_active_path` (`unique=1`, `partial=1`, `origin='c'`, `WHERE deleted_at IS NULL`), zero `origin='u'` constraints, `pk` preserved, and `PRAGMA foreign_key_check` returned `0` violations.
+* **Live UI purge + re-clone verified:** fresh isolated browser login; `GET /api/v1/workspaces` and `/api/v1/sessions` `total: 0`; UI clone of public `https://github.com/climin-ai/orbit-status-demo` returned HTTP `201` (`id_1` `7b0b6834-8078-4cc1-ab0a-ab35676df8d3`) and opened with `PLAN.md detected`; **Remove Repo** with **Also delete repository files from `/workspaces`** returned HTTP `200` `files_purged: true` and returned to the empty state; immediate UI re-clone returned HTTP `201` with a new ID (`id_2` `fa5c8730-a43c-4662-9e99-617dbedfcbe0`, `id_2 !== id_1`) and no 409 conflict copy. Cleanup removed `id_2` with `?purge_files=true` (`files_purged: true`), deleted no sessions (none created), logged out HTTP `200` `{authenticated:false}`, cleared cookies/storage, removed the temporary profile, and left `GET /api/v1/workspaces` and `/api/v1/sessions` `total: 0`, `/workspaces/orbit-status-demo` absent, `/app/data/attachments` empty, `GIT_AUTH_HELPERS=0`, and both historical soft-deleted rows intact under their old IDs. Hardening, runner mounts/tmpfs, zero `MOTHERSHIP_*` env keys, Caddyfile parity, HTTPS endpoints/headers and local asset parity were re-verified on `51ca00b`.
+
+**Stage 2B live R3.4 rehearsal status — VERIFIED on `df31feb` (18 Dec 2026; retained as base-build evidence included in current `51ca00b`):**
+
+* **Previous deployed build `df31feb` runtime deployment verified (18 Dec 2026):** normal fast-forward push `b7a27b7..df31feb`; VPS checkout fast-forwarded to `df31feb`; `docker compose build` and `docker compose up -d` recreated `app` and `runner` healthy while `caddy` stayed running; port bindings, `10001:10001` read-only/no-cap/no-new-privileges hardening, runner mounts/tmpfs, zero `MOTHERSHIP_*` env keys, compiled Blocker 1 guard strings, HTTPS endpoints/headers, Caddyfile parity and local asset parity all verified.
 * **Live Stage 2B re-verification on `df31feb` (verified):** fresh isolated login; cloned `orbit-status-demo` with the write-capable scoped PAT; `PLAN.md Queue` `0/1 slices complete` / `verify: node scripts/verify.mjs`; Fireworks Nexus → Nexus Auto (`auto`), **Build**, **Workspace Jail**; uploaded `design-notes.md` + `status-reference.png` in the same turn (HTTP `201` each; normalized preview `1265x1358`, no EXIF/text chunks); exact `/next` SSE completed (`status: completed`) with **582.35 tok/s**, `220,558` input / `7,793` output tokens, `174,716` cache-read tokens, `23,794` context tokens, zero `AI_DownloadError`/`Cannot find module 'undici'`, grouped read-only batches, and an actual C2 runner **Shell** card running `node scripts/verify.mjs` (`EXIT 0`, `PASS verification complete`). Diff was limited to `index.html` (+4) and `styles.css` (+28) implementing the header badge from the reference screenshot. **Changed files** snapshot diff verified; **Discard changes** → **Cancel** preserved the diff; **Commit & Open PR** opened **PR #1** (`feat/status-badge` → `main`, https://github.com/climin-ai/orbit-status-demo/pull/1) in 3.5 s, and **Shipped PR history** displayed `PR #1 · Add service status badge to dashboard header` with `Open PR`. Desktop `1440` and mobile `390` checks (sidebar/drawer, composer, Dark/Light) had `0` console errors, `0` CSP violations, and `0` horizontal overflow. Cleanup closed PR #1, deleted `feat/status-badge`, removed the workspace/session/tombstone, and left `main` at `d3a1b28...` with `0` open PRs and only `main`.
 * **Stage 2A docs commit/push verified:** `b7a27b776f5d5f2fd1fe8a945fcd37e61301494fa2a0dc7d94ad05f1751421ad` (`docs(release): reconcile b89eab5 production verification and recording target`) fast-forwarded `origin/main`; VPS checkout fast-forwarded to `b7a27b7` without rebuilding `app`/`runner` images. `app` and `runner` remain healthy and `caddy` running on the `b89eab5` application build.
 * **Verified live on `b89eab5` in Stage 2B:** fresh isolated login; Fireworks Nexus configured default with `auto` (Nexus Auto); live `/models` discovery (`source: "live"`, 66 models) and `All / Free / Paid` filters (`All (66)`, `Free (0)`, `Paid (0)` with honest empty states); `+ Add Provider` toggle in Provider & Model; Welcome Tour five cards and **Settings → About → Replay Welcome Tour** focus restoration to the Settings button; UI clone of `https://github.com/climin-ai/orbit-status-demo` with the read-capable PAT; workspace tab and active identity; sidebar `plan` badge; `VPS Files` tree (`scripts/verify.mjs`, `AGENTS.md`, `index.html`, `PLAN.md`, `README.md`, `styles.css`), line-numbered `PLAN.md` preview, and `PLAN.md Queue` (`0/1 slices complete`, `verify: node scripts/verify.mjs`).
@@ -229,7 +238,7 @@ shell commands run only inside the C2 runner sidecar.
 * Screen recording layout excludes browser devtools/network panels that could reveal cookies, tokens, headers, `.env`, API keys, PATs, or `RUNNER_SHARED_SECRET`.
 * Dry-run the 90-second beats once in a fresh recording session.
 
-The live runner shell check and live screenshot-vision `/next` are verified on `df31feb` through actual Mothership C2 **Shell** tool cards (`node scripts/verify.mjs`, `PASS verification complete`) and a completed Nexus Auto run at 582.35 tok/s; PR #1 and Shipped PR history were verified and cleaned up.
+The live runner shell check and live screenshot-vision `/next` are verified on `df31feb` (and retained in current `51ca00b`) through actual Mothership C2 **Shell** tool cards (`node scripts/verify.mjs`, `PASS verification complete`) and a completed Nexus Auto run at 582.35 tok/s; PR #1 and Shipped PR history were verified and cleaned up. Option B purged deletion + immediate re-cloning was additionally verified live on `51ca00b`.
 
 **Subsequent recording and submission sequence:**
 1. Complete R3.4 live verification and rehearsal.
@@ -289,10 +298,10 @@ actual recording, screen-capture hygiene, and the 90-second dry-run.
   restored to that clean baseline after cleanup.
 - [x] Fresh Mothership Code session opened on <https://mothership.zvirox.in>;
   no leftover private workspaces, sessions, or attachments from other work.
-  Verified after Stage 2B cleanup: `GET /api/v1/workspaces` and
-  `GET /api/v1/sessions` both returned `total: 0`; `/workspaces/orbit-status-demo`
-  is absent; `/app/data/attachments` is empty. Re-check in the fresh recording
-  window.
+  Verified after Stage 2B cleanup and again after Option B live verification on
+  `51ca00b`: `GET /api/v1/workspaces` and `GET /api/v1/sessions` both returned
+  `total: 0`; `/workspaces/orbit-status-demo` is absent; `/app/data/attachments`
+  is empty; `GIT_AUTH_HELPERS=0`. Re-check in the fresh recording window.
 - [x] Welcome Tour is available (or reset via **Settings → About**), and
   full-pane **Settings & About** is ready to show. Verified in Stage 2B: five
   tour cards rendered; **Settings → About → Replay Welcome Tour** opened the tour
@@ -318,23 +327,24 @@ actual recording, screen-capture hygiene, and the 90-second dry-run.
 - [ ] Screen recording layout excludes browser devtools/network panels that
   could reveal cookies, tokens, headers, `.env`, API keys, PATs, or
   `RUNNER_SHARED_SECRET`.
-- [x] Live VPS at commit `df31feb` is healthy and reachable:
+- [x] Live VPS at commit `51ca00b` is healthy and reachable:
   `docker compose ps` shows `app` healthy, `runner` healthy, and `caddy` running.
-  Stage 2A verified on 18 Dec 2026 and the `df31feb` deployment re-verified:
-  only `caddy` publishes host ports (80/443 TCP and 443 UDP); `app` and `runner`
-  have empty `PortBindings` and no host ports; `app`/`runner` run as
-  `10001:10001` with `read_only: true`, `cap_drop: [ALL]`, and
-  `no-new-privileges:true`; runner mounts are only
+  Stage 2A verified on 18 Dec 2026, the `df31feb` deployment re-verified the
+  hardened posture and compiled guard strings, and the `51ca00b` rebuild
+  re-verified: only `caddy` publishes host ports (80/443 TCP and 443 UDP);
+  `app` and `runner` have empty `PortBindings` and no host ports;
+  `app`/`runner` run as `10001:10001` with `read_only: true`, `cap_drop: [ALL]`,
+  and `no-new-privileges:true`; runner mounts are only
   `mothership_workspaces:/workspaces` and `mothership_cache:/cache` plus tmpfs
   `/app` and `/tmp`, with no `mothership_data`, `/app/data` absent, and zero
   `MOTHERSHIP_*` env key names. `RUNNER_SANDBOX=off` and the `bwrap` probe
   (`No permissions to create new namespace`) remain accurately documented.
   HTTPS certificate validation succeeds for `https://mothership.zvirox.in`,
   `GET /healthz` returns `ok`, and `GET /api/v1/health` returns
-  `{"status":"ok"}`. `df31feb` was pushed and rebuilt on the VPS checkout;
-  `app`/`runner` are healthy on the `df31feb` image and the compiled guard
-  strings are present in `/app/dist/index.js`.
-- [x] Authenticated production smoke test on `df31feb` (and historical `b89eab5` checks): fresh isolated login succeeded once (no failed attempts), session cookie flags verified, and `/api/v1/system` returned HTTP 200 with `run_command_enabled: true`. Live `df31feb` rehearsal verified clone/workspace tab/active identity, sidebar `plan` badge, `PLAN.md Queue` (`0/1 slices complete`, `verify: node scripts/verify.mjs`), attachments upload `201` with EXIF-stripped preview and disclosure, live screenshot vision `/next`, C2 runner shell, snapshot-bound **Changed files** diff, **Discard changes** → **Cancel**, **Commit & Open PR** PR #1, **Shipped PR history** (`PR #1 · Add service status badge to dashboard header · Open PR`), and responsive desktop `1440` / mobile `390` navigation/drawer/composer/Dark-Light checks with 0 console errors, 0 CSP violations, and 0 horizontal overflow. Cleanup restored the clean baseline.
+  `{"status":"ok"}`. `51ca00b` was pushed and rebuilt on the VPS checkout;
+  `app`/`runner` are healthy on the `51ca00b` image, Caddyfile and local asset
+  parity were verified, and live migration `014` plus UI purge/re-clone passed.
+- [x] Authenticated production smoke test on `51ca00b` (and historical `df31feb`/`b89eab5` checks): fresh isolated login succeeded once on `51ca00b`; on `df31feb`, session cookie flags were verified and `/api/v1/system` returned HTTP 200 with `run_command_enabled: true`. Live `51ca00b` verification confirmed UI clone `201`, purge `200` `files_purged: true`, immediate re-clone `201` with a new ID, logout `200`, and cleanup `total: 0` for workspaces and sessions with historical soft-deleted rows preserved. Live `df31feb` Stage 2B rehearsal verified clone/workspace tab/active identity, sidebar `plan` badge, `PLAN.md Queue` (`0/1 slices complete`, `verify: node scripts/verify.mjs`), attachments upload `201` with EXIF-stripped preview and disclosure, live screenshot vision `/next`, C2 runner shell, snapshot-bound **Changed files** diff, **Discard changes** → **Cancel**, **Commit & Open PR** PR #1, **Shipped PR history** (`PR #1 · Add service status badge to dashboard header · Open PR`), and responsive desktop `1440` / mobile `390` navigation/drawer/composer/Dark-Light checks with 0 console errors, 0 CSP violations, and 0 horizontal overflow. Cleanup restored the clean baseline.
 - [x] R3.4 pre-record isolated runner and shell verification on `df31feb`:
   Stage 2A/2B verified the runner's actual mounts (`mothership_workspaces` ->
   `/workspaces`, `mothership_cache` -> `/cache`, tmpfs `/app` and `/tmp`; no

@@ -78,6 +78,29 @@ interface SessionStoreValue {
   deleteSession: (sessionId: string) => Promise<void>;
 }
 
+/**
+ * G10: deleting the active session must stay within the same session family.
+ * A Chat deletion never jumps to a Code session, and a Code deletion prefers a
+ * remaining session in the same workspace before returning null.
+ */
+export function pickNextActiveSessionAfterDelete(
+  deleted: SessionDto | undefined,
+  remaining: SessionDto[],
+): string | null {
+  if (!deleted) return null;
+  if (deleted.kind === 'chat') {
+    return remaining.find((session) => session.kind === 'chat')?.id ?? null;
+  }
+  if (deleted.kind === 'code') {
+    return (
+      remaining.find(
+        (session) => session.kind === 'code' && session.workspace_id === deleted.workspace_id,
+      )?.id ?? null
+    );
+  }
+  return null;
+}
+
 const SessionStoreContext = createContext<SessionStoreValue | null>(null);
 
 export function SessionProvider({
@@ -495,12 +518,13 @@ export function SessionProvider({
           setActiveSessionId((active) => {
             if (active !== sessionId) return active;
             overviewModeRef.current = false;
-            return next.find((session) => session.kind === target?.kind)?.id ?? null;
+            return pickNextActiveSessionAfterDelete(target, next);
           });
           return next;
         });
       } catch (caught) {
         handleFailure(caught);
+        throw caught instanceof Error ? caught : new Error('Could not delete session.');
       }
     },
     [handleFailure],

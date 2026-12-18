@@ -61,9 +61,9 @@ describe('G8 Option A split-screen login', () => {
     expect(login).toContain('text-[#F2F4F7]');
     expect(login).toContain('border-b border-line pb-3 font-mono text-micro text-[#F2F4F7]');
     expect(login).toContain("SHOWCASE_FEATURES.join(' · ')");
-    expect(login).toContain('Welcome to Mothership Code');
-    expect(login).toContain('Find your vibe. Ship your code.');
-    expect(login).toContain('Super user sign in');
+    expect(login).toContain('Welcome to Mothership Code!');
+    expect(login).toContain('"Find your vibe. Ship your code."');
+    expect(login).toContain('Super User Sign in!');
     expect(login).toContain('text-page-title');
     expect(login).toContain('sm:text-3xl');
     expect(login).not.toContain('text-[26px]');
@@ -79,7 +79,7 @@ describe('G8 Option A split-screen login', () => {
 
   it('keeps the real single-admin password form with no fake OAuth and no text-white', () => {
     const login = source('pages/LoginPage.tsx');
-    expect(login).toContain('Super user sign in');
+    expect(login).toContain('Super User Sign in!');
     expect(login).toContain('Super Password');
     expect(login).toContain('Enter the admin password to continue.');
     expect(login).toContain('Incorrect password. Try again.');

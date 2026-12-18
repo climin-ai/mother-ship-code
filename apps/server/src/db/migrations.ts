@@ -239,6 +239,12 @@ const MIGRATIONS: readonly { id: string; sql: string }[] = [
     id: '014_workspaces_partial_unique_active',
     sql: '',
   },
+  {
+    // G10: add web_fetch to the tool_calls CHECK. Implemented below with a
+    // guarded rebuild because SQLite cannot widen a CHECK constraint in place.
+    id: '014_add_web_fetch_tool',
+    sql: '',
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATIONS.map((migration) => migration.id);
@@ -507,6 +513,70 @@ function migrateWorkspacesActiveUniqueness(db: Db): void {
   }
 }
 
+/**
+ * G10 — add `web_fetch` to the `tool_calls.tool_name` CHECK constraint.
+ *
+ * SQLite cannot widen a CHECK in place, so the table is rebuilt atomically with
+ * foreign keys paused outside the transaction. The guard makes re-running on an
+ * already-migrated database a clean no-op.
+ */
+function migrateToolCallsWebFetch(db: Db): void {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_calls'")
+    .get() as { sql?: string | null } | undefined;
+
+  if (!row?.sql || row.sql.includes("'web_fetch'")) return;
+
+  db.pragma('foreign_keys = OFF');
+  try {
+    const rebuild = db.transaction(() => {
+      db.exec(`
+        DROP TABLE IF EXISTS tool_calls_new;
+
+        CREATE TABLE tool_calls_new (
+          id              TEXT PRIMARY KEY,
+          run_id          TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+          tool_name       TEXT NOT NULL
+                            CHECK (tool_name IN ('list_files', 'read_file', 'write_file', 'search_code', 'run_command', 'git_diff', 'web_fetch')),
+          args_json       TEXT NOT NULL,
+          status          TEXT NOT NULL DEFAULT 'running'
+                            CHECK (status IN ('running', 'success', 'error', 'blocked')),
+          exit_code       INTEGER DEFAULT NULL,
+          output_preview  TEXT DEFAULT NULL,
+          duration_ms     INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+          created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        );
+
+        INSERT INTO tool_calls_new
+          (id, run_id, tool_name, args_json, status, exit_code, output_preview,
+           duration_ms, created_at, updated_at)
+        SELECT
+          id, run_id, tool_name, args_json, status, exit_code, output_preview,
+          duration_ms, created_at, updated_at
+        FROM tool_calls;
+
+        DROP TABLE tool_calls;
+        ALTER TABLE tool_calls_new RENAME TO tool_calls;
+
+        CREATE INDEX IF NOT EXISTS idx_tool_calls_run_created
+          ON tool_calls(run_id, created_at ASC);
+      `);
+
+      const violations = db.prepare('PRAGMA foreign_key_check').all() as Array<
+        Record<string, unknown>
+      >;
+      if (violations.length > 0) {
+        throw new Error('Migration 014_add_web_fetch_tool failed foreign_key_check');
+      }
+    });
+
+    rebuild();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+}
+
 export function runMigrations(db: Db): void {
   const apply = db.transaction(() => {
     for (const migration of MIGRATIONS) {
@@ -518,9 +588,10 @@ export function runMigrations(db: Db): void {
     addColumnIfMissing(db, 'pull_requests', 'snapshot_id', 'TEXT DEFAULT NULL');
   });
 
-  apply();
+  apply.immediate();
   migrateDualModeChatSessions(db);
   migrateWorkspacesActiveUniqueness(db);
+  migrateToolCallsWebFetch(db);
 }
 
 /**

@@ -21,6 +21,7 @@ import {
   readFileArgsSchema,
   runCommandArgsSchema,
   searchCodeArgsSchema,
+  webFetchArgsSchema,
   writeFileArgsSchema,
   type PermissionMode,
   type PlanSlice,
@@ -147,7 +148,10 @@ function canonicalJson(value: unknown): string {
   return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
 }
 
-function buildToolSet(params: {
+const WEB_FETCH_TOOL_DESCRIPTION =
+  'Fetch and read a public http(s) URL (10s timeout, 50 KB cap; private/local IPs blocked).';
+
+interface AuditedToolParams {
   ctx: SandboxContext;
   runId: string;
   /** B4: the approval is bound to the session, not to a filesystem path. */
@@ -155,10 +159,16 @@ function buildToolSet(params: {
   writer: UIMessageStreamWriter<UIMessage>;
   /** Accumulates time spent inside tools, excluded from tok/s. */
   timing: { ms: number };
-  /** D3: the description reflects the effective shell availability. */
-  runCommandDescription: string;
-}) {
-  const { ctx, runId, sessionId, writer, timing, runCommandDescription } = params;
+}
+
+/**
+ * Shared audited tool executor: every tool call gets a `tool_calls` row, the
+ * doom-loop breaker, deployment policy, approval gate and exactly-once
+ * finalization. Code Mode and Chat Mode reuse the same wrapper so Chat Mode's
+ * web_fetch calls are audited identically.
+ */
+function createAuditedToolExecutor(params: AuditedToolParams) {
+  const { ctx, runId, sessionId, writer, timing } = params;
 
   /** G7.2: consecutive identical failures for this run. Any success clears it. */
   let failureTracker: { signature: string; count: number } | null = null;
@@ -286,6 +296,23 @@ function buildToolSet(params: {
       }
     };
 
+  return executeTool;
+}
+
+function buildToolSet(params: {
+  ctx: SandboxContext;
+  runId: string;
+  /** B4: the approval is bound to the session, not to a filesystem path. */
+  sessionId: string;
+  writer: UIMessageStreamWriter<UIMessage>;
+  /** Accumulates time spent inside tools, excluded from tok/s. */
+  timing: { ms: number };
+  /** D3: the description reflects the effective shell availability. */
+  runCommandDescription: string;
+}) {
+  const { ctx, runId, sessionId, writer, timing, runCommandDescription } = params;
+  const executeTool = createAuditedToolExecutor({ ctx, runId, sessionId, writer, timing });
+
   return {
     list_files: tool({
       description: 'List a directory tree inside the workspace. Skips .git and node_modules.',
@@ -316,6 +343,44 @@ function buildToolSet(params: {
       description: 'Show the unified diff against HEAD.',
       inputSchema: gitDiffArgsSchema,
       execute: executeTool('git_diff'),
+    }),
+    web_fetch: tool({
+      description: WEB_FETCH_TOOL_DESCRIPTION,
+      inputSchema: webFetchArgsSchema,
+      execute: executeTool('web_fetch'),
+    }),
+  };
+}
+
+/**
+ * G10: Chat Mode attaches ONLY web_fetch. The repo-free context has no workspace
+ * path and is read-only, while reusing the exact audited executor above.
+ */
+export function buildChatToolSet(params: {
+  runId: string;
+  sessionId: string;
+  writer: UIMessageStreamWriter<UIMessage>;
+  timing: { ms: number };
+  abortSignal: AbortSignal;
+}) {
+  const ctx: SandboxContext = {
+    workspaceRoot: '',
+    mode: 'read_only',
+    abortSignal: params.abortSignal,
+  };
+  const executeTool = createAuditedToolExecutor({
+    ctx,
+    runId: params.runId,
+    sessionId: params.sessionId,
+    writer: params.writer,
+    timing: params.timing,
+  });
+
+  return {
+    web_fetch: tool({
+      description: WEB_FETCH_TOOL_DESCRIPTION,
+      inputSchema: webFetchArgsSchema,
+      execute: executeTool('web_fetch'),
     }),
   };
 }
@@ -643,6 +708,15 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
           runCommandDescription: runCommandToolDescription(shell, commandTimeoutSeconds),
         })
       : undefined;
+  const chatTools = isChatMode
+    ? buildChatToolSet({
+        runId,
+        sessionId: input.session.id,
+        writer: input.writer,
+        timing: toolTiming,
+        abortSignal: input.abortSignal,
+      })
+    : undefined;
   const reasoningOption = toProviderReasoningEffort(input.reasoningEffort);
   /**
    * F4: build the model-facing copy of the conversation.
@@ -749,7 +823,11 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     system: systemPrompt,
     messages: modelMessages,
     experimental_download: safeInlineMediaDownload,
-    ...(isChatMode || !tools ? {} : { tools, stopWhen: stepCountIs(25) }),
+    ...(isChatMode && chatTools
+      ? { tools: chatTools, stopWhen: stepCountIs(5) }
+      : !isChatMode && tools
+        ? { tools, stopWhen: stepCountIs(25) }
+        : {}),
     abortSignal: input.abortSignal,
     // A4: without this the selector in ModelProviderModal was cosmetic.
     ...(reasoningOption

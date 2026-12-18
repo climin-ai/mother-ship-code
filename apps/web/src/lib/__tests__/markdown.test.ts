@@ -41,6 +41,77 @@ describe('parseMarkdown', () => {
     expect(blocks).toEqual([{ type: 'code', language: 'ts', code: 'const x = 1 < 2;' }]);
   });
 
+  it('keeps an inner triple-backtick example inside a ```markdown block as one code block', () => {
+    const blocks = parseMarkdown(
+      [
+        '```markdown',
+        '# Guide',
+        '',
+        '```bash',
+        'git clone https://github.com/climin-ai/orbit-status-demo.git',
+        '```',
+        '',
+        'Done.',
+        '```',
+      ].join('\n'),
+    );
+
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toEqual({
+      type: 'code',
+      language: 'markdown',
+      code: [
+        '# Guide',
+        '',
+        '```bash',
+        'git clone https://github.com/climin-ai/orbit-status-demo.git',
+        '```',
+        '',
+        'Done.',
+      ].join('\n'),
+    });
+    expect(blocks.some((block) => block.type === 'paragraph')).toBe(false);
+  });
+
+  it('keeps inner triple-backticks inside a 4-backtick block until the matching closing fence', () => {
+    const blocks = parseMarkdown(
+      [
+        '````markdown',
+        '```bash',
+        'echo nested',
+        '```',
+        'still inside',
+        '````',
+        '',
+        'After the block.',
+      ].join('\n'),
+    );
+
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toEqual({
+      type: 'code',
+      language: 'markdown',
+      code: ['```bash', 'echo nested', '```', 'still inside'].join('\n'),
+    });
+    expect(blocks[1]).toMatchObject({ type: 'paragraph' });
+  });
+
+  it('renders an unclosed fenced block cleanly through EOF', () => {
+    const blocks = parseMarkdown('```ts\nconst unfinished = true;\nmore();');
+
+    expect(blocks).toEqual([
+      { type: 'code', language: 'ts', code: 'const unfinished = true;\nmore();' },
+    ]);
+  });
+
+  it('supports tilde fences with variable lengths', () => {
+    const blocks = parseMarkdown('~~~md\n# Inside\n~~~\n\nOutside');
+
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toEqual({ type: 'code', language: 'md', code: '# Inside' });
+    expect(blocks[1]).toMatchObject({ type: 'paragraph' });
+  });
+
   it('parses bullet and numbered lists', () => {
     const blocks = parseMarkdown('- one\n- **two**\n\n1. first\n2. second');
 

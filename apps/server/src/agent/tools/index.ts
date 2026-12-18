@@ -5,6 +5,7 @@ import { executeListFiles } from './list-files.js';
 import { executeReadFile } from './read-file.js';
 import { executeRunCommand } from './run-command.js';
 import { executeSearchCode } from './search-code.js';
+import { executeWebFetch } from './web-fetch.js';
 import { executeWriteFile } from './write-file.js';
 
 /**
@@ -23,6 +24,7 @@ const EXECUTORS: Record<ToolName, Executor> = {
   search_code: executeSearchCode,
   run_command: executeRunCommand,
   git_diff: executeGitDiff,
+  web_fetch: executeWebFetch,
 };
 
 export async function runTool(

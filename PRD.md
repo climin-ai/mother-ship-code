@@ -25,17 +25,17 @@
 ### In Scope
 1. **One-Command VPS Deployment:** Two-service `docker-compose.yml` (Caddy auto-HTTPS + Mothership Node.js app).
 2. **GitHub Workspace Manager:** Clone public or private repos (via encrypted GitHub PAT) into isolated `/workspaces/<slug>` directories.
-3. **Autonomous 6-Tool Agent Loop:** Streaming text, reasoning, and tool execution with live `tokens/sec` and context telemetry.
+3. **Autonomous 7-Tool Agent Loop:** Streaming text, reasoning, and tool execution with live `tokens/sec` and context telemetry.
 4. **OpenCode-Inspired Web UI:** Horizontal workspace tabs, collapsible project/session sidebar, full-width live agent canvas, slide-over drawers, and a floating bottom composer.
 5. **Diff & PR Shipper:** Inline unified `git diff` viewer with one-click branch creation, commit, push, and GitHub PR creation.
 6. **Single-Admin Auth:** Password login with HTTP-only JWT cookie and AES-256-GCM encryption for stored API keys and PATs.
-7. **Chat Attachments MVP:** Attach Markdown (including `PLAN.md`), plain text and logs, source code, bounded JSON/YAML/XML, CSV and PNG/JPEG/WebP screenshots to a prompt and have the agent read them. Files are stored per session outside the Git workspace, and **no seventh agent tool is added** — attachments flow through authenticated upload/session storage and the `UIMessage` / model pipeline.
+7. **Chat Attachments MVP:** Attach Markdown (including `PLAN.md`), plain text and logs, source code, bounded JSON/YAML/XML, CSV and PNG/JPEG/WebP screenshots to a prompt and have the agent read them. Files are stored per session outside the Git workspace, and **no eighth agent tool is added** — attachments flow through authenticated upload/session storage and the `UIMessage` / model pipeline.
    * **Accepted:** `.md`, `.txt`, `.log`, common source extensions (`.ts`, `.tsx`, `.js`, `.py`, `.css`), `.json`, `.yaml`/`.yml`, `.xml`, `.csv`, and PNG/JPEG/WebP images.
    * **Refused with a clear explanation:** any other type. PDF, DOCX, XLSX, video, archives and folders remain deferred post-submission.
    * **Storage:** session-scoped under `${DATA_DIR}/attachments/<session_id>/<attachment_id>/`, outside `/workspaces/<slug>`, so attachments never enter a Git diff or a pull request.
    * **Vision:** each model declares whether it accepts images. Unknown models default to **vision disabled** until configured or verified; attaching an image to a text-only model returns an explanation rather than a failed request.
    * **An attached `PLAN.md` is reference material only.** It never replaces the repository's `PLAN.md`, never modifies the workspace and never triggers `/next`.
-8. **Dual-Mode Workspace (Code Mode + Chat Mode):** Code Mode (`kind: 'code'`) keeps the cloned repository, 6 sandboxed tools, Diff/PR workflow and `VPS Projects` tree. Chat Mode (`kind: 'chat'`, `workspace_id = null`) is a repo-free unlocked chat canvas with no workspace tools (`tools: undefined`) that keeps live `tok/s`, `ContextRing`, `/compact`, reasoning effort and F4 normalized text + vision attachments. Chat Mode includes a docked Markdown Document Canvas (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md`, Preview/Edit, Copy/Export `.md`) and direct `.md` chat transcript export.
+8. **Dual-Mode Workspace (Code Mode + Chat Mode):** Code Mode (`kind: 'code'`) keeps the cloned repository, 7 sandboxed tools (including read-only `web_fetch`), Diff/PR workflow and `VPS Projects` tree. Chat Mode (`kind: 'chat'`, `workspace_id = null`) is a repo-free unlocked chat canvas that attaches **only `web_fetch`** (zero workspace/filesystem/shell tools; no open-ended search without an explicit URL) and keeps live `tok/s`, `ContextRing`, `/compact`, reasoning effort and F4 normalized text + vision attachments. Chat Mode includes a docked Markdown Document Canvas (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md`, Preview/Edit, Copy/Export `.md`) and direct `.md` chat transcript export. LeftSidebar exposes per-row session delete controls (`Trash` icon + confirmation dialog) for both `Chat Sessions` and `VPS Projects`.
 
 ### Out of Scope (Cut for v1.0)
 * Full browser LSP / autocomplete code editor (the agent writes code; the UI focuses on live execution, diffs, and verification).
@@ -77,7 +77,7 @@ mother-ship-code/
 
 ## 4. Agent Tools & VPS Safety Specification
 
-The agent is strictly limited to **6 core tools** with shared Zod validation and server-side safety guards. Attachments do **not** add a seventh tool: uploaded text and images reach the model through the message pipeline, not through a tool call. Chat Mode sessions have no repository workspace and receive **no workspace tools** (`tools: undefined`), while still supporting F4 normalized text + vision attachments:
+The agent is strictly limited to **7 core tools** with shared Zod validation and server-side safety guards. Attachments do **not** add an eighth tool: uploaded text and images reach the model through the message pipeline, not through a tool call. Chat Mode sessions have no repository workspace and attach **only `web_fetch`** (zero workspace/filesystem/shell tools); Chat Mode explicitly does **not** include open-ended search without a URL — the operator must supply an explicit `http://` or `https://` URL. Chat Mode still supports F4 normalized text + vision attachments:
 
 | Tool | JSON Parameters | Safety & Sandbox Rules |
 | :--- | :--- | :--- |
@@ -87,8 +87,11 @@ The agent is strictly limited to **6 core tools** with shared Zod validation and
 | `search_code` | `{ query: string, path?: string }` | Executes `ripgrep` (`rg`) with a 5-second timeout and 50-match cap. |
 | `run_command` | `{ command: string, cwd?: string }` | Runs inside the isolated C2 `runner` sidecar as non-root user in `/workspaces/<slug>`; operator-configurable hard timeout (`RUN_COMMAND_TIMEOUT_SECONDS`, default 60s, maximum 600s), 20 KB stdout/stderr cap, path-jail and denylist for destructive commands (`rm -rf /`, `sudo`, `chmod 777`, fork bombs). |
 | `git_diff` | `{ staged?: boolean }` | Read-only. Limit the LLM's unified diff output to 50 KB and report truncation. |
+| `web_fetch` | `{ url: string }` | Read-only URL fetch. HTTP/HTTPS only on standard ports (80/443); private/loopback/link-local/cloud-metadata SSRF blocklist with DNS resolution and pinned connection lookup; manual redirect hop validation; 10s timeout; 2 MB raw download cap; 50 KB extracted output cap; HTML stripped to plain text/Markdown; output strictly tagged as untrusted external data. |
 
-**Deployment policy for `run_command` (D2.1 + C2).** The deployment may withhold shell execution entirely through `RUN_COMMAND_ENABLED` (strict `true`/`false`, default `false`). When it is off, every `run_command` call is refused before a process is spawned and before any approval is requested, and the refusal is a `blocked` tool result with a clear reason. Deployment policy outranks every permission mode: `read_only`, Ask and Plan stay blocked regardless, and no workspace, session or API setting can enable it. The other five tools are unaffected.
+**Deployment policy for `run_command` (D2.1 + C2).** The deployment may withhold shell execution entirely through `RUN_COMMAND_ENABLED` (strict `true`/`false`, default `false`). When it is off, every `run_command` call is refused before a process is spawned and before any approval is requested, and the refusal is a `blocked` tool result with a clear reason. Deployment policy outranks every permission mode: `read_only`, Ask and Plan stay blocked regardless, and no workspace, session or API setting can enable it. The other six tools are unaffected.
+
+**G10 storage and UI contracts.** SQLite migration `014_add_web_fetch_tool` idempotently rebuilds `tool_calls` so `tool_calls.tool_name` CHECK includes `'web_fetch'`. LeftSidebar renders a per-row `Trash` delete button with a `Delete session?` confirmation dialog on every session row in both `Chat Sessions` and `VPS Projects`; deleting an active session selects the next remaining session of the same kind (same workspace for Code Mode) or none, never jumping from Chat Mode to Code Mode.
 
 **C2 isolated runner.** Command execution is isolated in a separate `runner` sidecar container that shares only the `mothership_workspaces` volume (`/workspaces`) and the `mothership_cache` volume (`/cache`) — never `mothership_data`, SQLite, application secrets, provider API keys or GitHub PATs. The runner drops all capabilities, enables `no-new-privileges`, uses a read-only rootfs, runs as non-root `10001:10001`, exposes no host ports, and requires `Authorization: Bearer <RUNNER_SHARED_SECRET>` on `/exec` with timing-safe comparison, strict Zod request validation, its own canonical path-jail and command denylist, 20 KB output cap and process-tree kill on timeout/client abort. `RUNNER_URL` and `RUNNER_SHARED_SECRET` must be configured together. In production, `RUN_COMMAND_ENABLED=true` is accepted only when both are configured; standalone production with `true` still refuses to boot. `RUNNER_SANDBOX` is `off` (default) or `bwrap`; when bubblewrap cannot create namespaces under the hardened Docker container, `off` is used and that residual limitation is documented in `docs/SECURITY.md`.
 
@@ -148,7 +151,7 @@ Never expose the application database, credentials or private service data to to
 | Day | Milestone |
 | :--- | :--- |
 | **Mon, Dec 14** | Redeem Nexus coupon, initialize `pnpm` monorepo (`mother-ship-code`), SQLite + Auth, and Git workspace cloning. |
-| **Tue, Dec 15** | Implement the 6 sandboxed agent tools + unit tests and wire `POST /api/v1/chat` with `@ai-sdk/openai-compatible`. |
+| **Tue, Dec 15** | Implement the 6 sandboxed workspace agent tools + unit tests and wire `POST /api/v1/chat` with `@ai-sdk/openai-compatible` (read-only `web_fetch` added as the 7th tool in G10). |
 | **Wed, Dec 16** | Build the locked dark-charcoal UI (horizontal workspace tabs, sidebar, live agent canvas, drawers, and floating composer). |
 | **Thu, Dec 17** | Rest day / light bug triage & edge-case handling. |
 | **Fri, Dec 18** | Production `Dockerfile` + `docker-compose.yml`, live VPS deploy under HTTPS, and end-to-end PR test. |

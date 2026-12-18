@@ -36,7 +36,14 @@ const ADMIN_PASSWORD = process.env.MOTHERSHIP_ADMIN_PASSWORD;
 type Step =
   | {
       kind: 'tool';
-      name: 'list_files' | 'run_command' | 'write_file' | 'read_file' | 'search_code' | 'git_diff';
+      name:
+        | 'list_files'
+        | 'run_command'
+        | 'write_file'
+        | 'read_file'
+        | 'search_code'
+        | 'git_diff'
+        | 'web_fetch';
       args: Record<string, unknown>;
       prompt: number;
       completion: number;
@@ -325,6 +332,19 @@ function toolRows(sessionId: string): Array<Record<string, unknown>> {
         ORDER BY tc.created_at`,
     )
     .all(sessionId) as Array<Record<string, unknown>>;
+}
+
+/** Tool names sent to the provider in a request body (AI SDK may wrap in function). */
+function toolNamesFromBody(body: Record<string, unknown> | undefined): string[] {
+  const tools = Array.isArray(body?.tools) ? body.tools : [];
+  return tools
+    .map((entry) => {
+      if (!entry || typeof entry !== 'object') return '';
+      const record = entry as { name?: unknown; function?: { name?: unknown } };
+      if (typeof record.function?.name === 'string') return record.function.name;
+      return typeof record.name === 'string' ? record.name : '';
+    })
+    .filter((name) => name.length > 0);
 }
 
 /** Wait until a run stops being `running`, so an abort can settle. */
@@ -2420,10 +2440,11 @@ describe('G9 dual-mode chat sessions', () => {
 
     const providerBody = requestBodies.at(-1) as Record<string, unknown> | undefined;
     expect(providerBody).toBeDefined();
-    expect(providerBody).not.toHaveProperty('tools');
+    expect(toolNamesFromBody(providerBody)).toEqual(['web_fetch']);
     expect(lastSystemPrompt()).toContain(
       'No repository or workspace tools are attached in Chat Mode',
     );
+    expect(lastSystemPrompt()).toContain('Only `web_fetch { url }` is available');
     expect(lastSystemPrompt()).toContain('- [ ] **Title**');
     expect(runRow(chat.id)?.status).toBe('completed');
     expect(runRow(chat.id)?.tokens_per_sec).toBeGreaterThan(0);
@@ -2499,6 +2520,137 @@ describe('G9 dual-mode chat sessions', () => {
       permission_mode: 'read_only',
     });
     expect(compactCalls[0]?.diffSummary).toBe('No repository workspace (Chat Mode).');
+  });
+});
+
+describe('G10 web_fetch tool', () => {
+  it('attaches only web_fetch in Chat Mode, executes it with pinned DNS, and audits success and SSRF block', async () => {
+    const { setWebFetchTransportForTests } = await import('../agent/tools/web-fetch.js');
+    const requests: Array<{ url: string; address: string; family: number }> = [];
+    setWebFetchTransportForTests({
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      transport: async (request) => {
+        requests.push({
+          url: request.url.href,
+          address: request.address,
+          family: request.family,
+        });
+        return {
+          statusCode: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+          body: Buffer.from(
+            '<html><body><h1>Fetched Example</h1><script>alert(1)</script></body></html>',
+          ),
+        };
+      },
+    });
+
+    try {
+      const created = await api('/api/v1/sessions', {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'chat', provider_id: providerId, title: 'Fetch test' }),
+      });
+      expect(created.status).toBe(201);
+      const chat = (await created.json()) as { id: string };
+
+      script = [
+        {
+          kind: 'tool',
+          name: 'web_fetch',
+          args: { url: 'https://example.com/g10' },
+          prompt: 20,
+          completion: 5,
+        },
+        { kind: 'text', text: 'Fetched ok.', prompt: 10, completion: 2 },
+      ];
+      callCount = 0;
+      const before = requestBodies.length;
+      const response = await api('/api/v1/chat', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '10.72.0.1' },
+        body: JSON.stringify({
+          session_id: chat.id,
+          provider_id: providerId,
+          messages: [
+            {
+              id: randomUUID(),
+              role: 'user',
+              parts: [{ type: 'text', text: 'Fetch https://example.com/g10' }],
+            },
+          ],
+        }),
+      });
+      expect(response.status).toBe(200);
+      const stream = await readStream(response);
+      expect(stream).toContain('Fetched ok.');
+
+      const firstProviderBody = requestBodies[before] as Record<string, unknown> | undefined;
+      expect(toolNamesFromBody(firstProviderBody)).toEqual(['web_fetch']);
+      for (const forbidden of [
+        'read_file',
+        'write_file',
+        'run_command',
+        'list_files',
+        'git_diff',
+      ]) {
+        expect(toolNamesFromBody(firstProviderBody)).not.toContain(forbidden);
+      }
+      expect(requestBodies.length - before).toBeGreaterThanOrEqual(2);
+
+      const rows = toolRows(chat.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ tool_name: 'web_fetch', status: 'success' });
+      expect(String(rows[0]?.output_preview)).toContain(
+        '[Fetched URL: https://example.com/g10 (text/html)',
+      );
+      expect(String(rows[0]?.output_preview)).toContain('Fetched Example');
+      expect(String(rows[0]?.output_preview)).not.toContain('alert(1)');
+      expect(requests).toEqual([
+        { url: 'https://example.com/g10', address: '93.184.216.34', family: 4 },
+      ]);
+
+      script = [
+        {
+          kind: 'tool',
+          name: 'web_fetch',
+          args: { url: 'http://169.254.169.254/latest/meta-data' },
+          prompt: 20,
+          completion: 5,
+        },
+        { kind: 'text', text: 'Blocked ok.', prompt: 10, completion: 2 },
+      ];
+      callCount = 0;
+      const beforeBlocked = requestBodies.length;
+      const blockedResponse = await api('/api/v1/chat', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '10.72.0.2' },
+        body: JSON.stringify({
+          session_id: chat.id,
+          provider_id: providerId,
+          messages: [
+            {
+              id: randomUUID(),
+              role: 'user',
+              parts: [{ type: 'text', text: 'Fetch metadata' }],
+            },
+          ],
+        }),
+      });
+      expect(blockedResponse.status).toBe(200);
+      const blockedStream = await readStream(blockedResponse);
+      expect(blockedStream).toContain('Blocked ok.');
+      expect(
+        toolNamesFromBody(requestBodies[beforeBlocked] as Record<string, unknown> | undefined),
+      ).toEqual(['web_fetch']);
+
+      const allRows = toolRows(chat.id);
+      expect(allRows).toHaveLength(2);
+      expect(allRows[1]).toMatchObject({ tool_name: 'web_fetch', status: 'blocked' });
+      expect(String(allRows[1]?.output_preview)).toMatch(/blocked/i);
+      expect(requests).toHaveLength(1);
+    } finally {
+      setWebFetchTransportForTests(null);
+    }
   });
 });
 

@@ -57,7 +57,12 @@ export interface FeedToolGroupEntry {
 
 export type FeedGroupEntry = FeedPartEntry | FeedToolGroupEntry;
 
-const READ_ONLY_TOOL_TYPES = new Set(['tool-read_file', 'tool-list_files', 'tool-search_code']);
+const READ_ONLY_TOOL_TYPES = new Set([
+  'tool-read_file',
+  'tool-list_files',
+  'tool-search_code',
+  'tool-web_fetch',
+]);
 
 function asToolLikePart(part: FeedPart): ToolLikePart | null {
   if (typeof part !== 'object' || part === null) return null;

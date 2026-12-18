@@ -731,7 +731,7 @@ export function FloatingComposer({
               <span className="hidden min-w-0 max-w-[120px] truncate @2xl/composer:inline">
                 {providerLabel}
               </span>
-              <span className="hidden min-w-0 max-w-[110px] truncate font-mono text-code text-ink @2xl/composer:inline">
+              <span className="hidden min-w-0 max-w-[112px] truncate font-mono text-code text-ink @2xl/composer:inline">
                 {modelLabel}
               </span>
               <span className="hidden shrink-0 font-mono text-code text-ink-secondary @2xl/composer:inline">

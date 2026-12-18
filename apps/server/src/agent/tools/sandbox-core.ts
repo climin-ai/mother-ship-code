@@ -33,14 +33,21 @@ export interface SandboxContext {
 }
 
 export type ToolName =
-  'list_files' | 'read_file' | 'write_file' | 'search_code' | 'run_command' | 'git_diff';
+  | 'list_files'
+  | 'read_file'
+  | 'write_file'
+  | 'search_code'
+  | 'run_command'
+  | 'git_diff'
+  | 'web_fetch';
 
-/** Tools that only read. They are allowed in `read_only`. */
+/** Tools that only read. They are allowed in `read_only` (and Chat Mode). */
 const READ_ONLY_TOOLS: ReadonlySet<ToolName> = new Set([
   'list_files',
   'read_file',
   'search_code',
   'git_diff',
+  'web_fetch',
 ]);
 
 function violation(message: string, details?: Record<string, unknown>): ApiError {

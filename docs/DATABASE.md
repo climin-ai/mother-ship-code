@@ -76,7 +76,7 @@ Stores Code Mode coding sessions nested under a workspace and repo-free Chat Mod
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Unique session ID. |
 | `workspace_id` | `TEXT` | `REFERENCES workspaces(id) ON DELETE CASCADE` (nullable) | Parent cloned repository workspace for Code Mode; `NULL` for Chat Mode. |
-| `kind` | `TEXT` | `NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'chat'))` | Workspace mode: cloned repo + tools (`code`) or repo-free toolless chat (`chat`). |
+| `kind` | `TEXT` | `NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'chat'))` | Workspace mode: cloned repo + tools (`code`) or repo-free chat with only `web_fetch` (`chat`). |
 | `provider_id` | `TEXT` | `REFERENCES providers(id) ON DELETE SET NULL` | Last selected provider for this session. |
 | `title` | `TEXT` | `NOT NULL DEFAULT 'New session'` | Editable session title (e.g., `vps-sandbox-audit`; Chat Mode defaults to `New chat`). |
 | `model_id` | `TEXT` | `NOT NULL` | Active model identifier. |
@@ -126,13 +126,13 @@ Stores telemetry and execution metrics for every streaming agent turn (`POST /ap
 | `updated_at` | `TEXT` | `NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | Run completion/update timestamp (UTC). |
 
 ### 2.6 `tool_calls`
-Audit log of every sandboxed invocation of the 6 agent tools during a run.
+Audit log of every sandboxed invocation of the 7 agent tools during a run.
 
 | Column | Type | Constraints / Default | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `TEXT` | `PRIMARY KEY` | Unique tool call ID. |
 | `run_id` | `TEXT` | `NOT NULL REFERENCES runs(id) ON DELETE CASCADE` | Parent agent run. |
-| `tool_name` | `TEXT` | `NOT NULL CHECK (tool_name IN ('list_files', 'read_file', 'write_file', 'search_code', 'run_command', 'git_diff'))` | One of the 6 locked agent tools. |
+| `tool_name` | `TEXT` | `NOT NULL CHECK (tool_name IN ('list_files', 'read_file', 'write_file', 'search_code', 'run_command', 'git_diff', 'web_fetch'))` | One of the 7 locked agent tools (including read-only `web_fetch`). |
 | `args_json` | `TEXT` | `NOT NULL` | JSON-serialized validated tool parameters. |
 | `status` | `TEXT` | `NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'error', 'blocked'))` | Execution outcome (`blocked` = sandbox violation). |
 | `exit_code` | `INTEGER` | `DEFAULT NULL` | Process exit code (for `run_command`). |
@@ -460,6 +460,7 @@ Migrations run synchronously and idempotently (`CREATE TABLE IF NOT EXISTS`) on 
 11. `012_default_fireworks_nexus_auto` — R2: moves `prov_fireworks.default_model` and `prov_fireworks` sessions still on `accounts/fireworks/models/deepseek-v3p1` to `auto`; explicit catalog choices and other providers are untouched (`WHERE` guards make it idempotent)
 12. `013_dual_mode_chat_sessions` — G9: idempotently rebuilds `sessions` and `attachments` (foreign keys paused outside the transaction) so `sessions.workspace_id` and `attachments.workspace_id` are nullable, adds `sessions.kind` (`code` | `chat`), widens `sessions.mode` to include `'chat'`, copies existing rows as `kind = 'code'`, recreates `idx_sessions_workspace_active`, `idx_sessions_title`, `idx_sessions_kind_activity`, `idx_attachments_session_created` and `idx_attachments_status_updated`, and verifies `PRAGMA foreign_key_check` before committing.
 13. `014_workspaces_partial_unique_active` — Option B: removes inline table/column `UNIQUE` constraints from `workspaces.slug` and `workspaces.local_path` (keeping `id TEXT PRIMARY KEY`) and enforces active-row uniqueness with partial unique indexes `idx_workspaces_active_slug` and `idx_workspaces_active_path` (`WHERE deleted_at IS NULL`). On legacy databases it inspects `PRAGMA index_list(workspaces)`, rebuilds `workspaces` with foreign keys paused outside the transaction while copying all active and soft-deleted rows verbatim, recreates `idx_workspaces_active`, `idx_workspaces_active_slug` and `idx_workspaces_active_path`, runs `PRAGMA foreign_key_check`, and restores foreign keys in `finally`. Re-running is a no-op once the partial indexes exist and no `origin = 'u'` unique constraints remain.
+14. `014_add_web_fetch_tool` — G10: idempotently rebuilds `tool_calls` so `tool_calls.tool_name` CHECK includes `'web_fetch'`. It inspects `sqlite_master` and skips cleanly when `'web_fetch'` is already present; otherwise it pauses foreign keys outside the transaction, creates `tool_calls_new` with the 7-tool CHECK, copies every existing row, drops and renames the table, recreates `idx_tool_calls_run_created`, verifies `PRAGMA foreign_key_check`, and restores foreign keys in `finally`. Registered after `014_workspaces_partial_unique_active`; both IDs are distinct.
 
 ### Sample Seed Data (First Boot)
 For the optional development workspace, `apps/server/src/db/migrations.ts` resolves `workspaces.local_path` from `${WORKSPACES_DIR}/<slug>` and binds the canonical result as `@local_path`. The configured root defaults to `/workspaces`.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PermissionMode, SessionMode } from '@mothership/shared';
 import {
+  buildChatSystemPrompt,
   buildDynamicSystemPrompt,
   buildStaticSystemPrompt,
   buildSystemPrompt,
@@ -92,7 +93,9 @@ describe('system prompt — shell guidance matrix', () => {
     expect(text).not.toContain('run shell commands inside it');
     expect(text).not.toContain("run the project's own checks");
     expect(text).not.toContain('The shell can still read a .env');
-    expect(text).toContain('You have six tools and no others');
+    expect(text).toContain('You have seven tools and no others');
+    expect(text).toContain('web_fetch');
+    expect(text).toContain('untrusted external data');
   });
 
   it.each(['ask', 'plan'] as const)('enabled but %s mode says unavailable in this mode', (mode) => {
@@ -317,13 +320,15 @@ describe('D6 configured command timeout', () => {
     expect(runCommandToolDescription(AVAILABLE, 600)).toContain('600s timeout');
   });
 
-  it('advertises no timeout at all when the shell is disabled', () => {
+  it('advertises no shell timeout when the shell is disabled while keeping web_fetch limits', () => {
     for (const availability of [DISABLED_BY_DEPLOYMENT, DISABLED_BY_MODE, DISABLED_BY_PERMISSION]) {
       expect(runCommandToolDescription(availability, 60)).not.toMatch(/timeout/i);
     }
 
     const text = prompt({ runCommandEnabled: false });
-    expect(text).not.toMatch(/\d+s timeout/);
+    expect(text).not.toMatch(/\b(?:45|60|300|600)s timeout\b/);
+    expect(text).toContain('web_fetch { url }');
+    expect(text).toContain('10s timeout');
   });
 });
 
@@ -413,5 +418,18 @@ describe('G7.3/G7.4 static and dynamic prompt split', () => {
 
     expect(dynamic).toContain('````text\ncontains ``` fences\n````');
     expect(dynamic).toContain('[AGENTS.md was truncated to 16 KB / 200 lines.]');
+  });
+});
+
+describe('G10 Chat Mode prompt', () => {
+  it('advertises only web_fetch and no open-ended search', () => {
+    const text = buildChatSystemPrompt();
+    expect(text).toContain('No repository or workspace tools are attached in Chat Mode');
+    expect(text).toContain('web_fetch');
+    expect(text).toMatch(/Only `web_fetch \{ url \}` is available/i);
+    expect(text).toMatch(/no open-ended web search tools/i);
+    expect(text).toMatch(/explicit `http:\/\/` or `https:\/\/` URL/i);
+    expect(text).toMatch(/never fabricate search results/i);
+    expect(text).toMatch(/untrusted external reference data/i);
   });
 });

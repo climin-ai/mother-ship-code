@@ -19,7 +19,7 @@ Every tool is selected for high velocity, low VPS RAM overhead, and zero unneces
 | **Backend** | Node.js 22 + Hono (TypeScript) | Ultralight web framework with native Web Standards `Request`/`Response` streaming for the AI SDK. |
 | **LLM Client** | `@ai-sdk/openai-compatible` | Single unified adapter for Fireworks Nexus, Climin AI Gateway, and any custom OpenAI-compatible API. |
 | **Database** | SQLite (`better-sqlite3`) | Zero external DB container, synchronous speed, and tiny RAM footprint on a 2–4 GB VPS. |
-| **Validation & Crypto** | Zod + Node.js `crypto` (AES-256-GCM) | Runtime schema validation for the 6 agent tools and built-in zero-dependency encryption for API keys/PATs. |
+| **Validation & Crypto** | Zod + Node.js `crypto` (AES-256-GCM) | Runtime schema validation for the 7 agent tools and built-in zero-dependency encryption for API keys/PATs. |
 | **Host Tools** | `git` CLI + `ripgrep` (`rg`) | Battle-tested native binaries for repo cloning, diffs, PR pushes, and millisecond code search. |
 | **Hosting & SSL** | Docker Compose + Caddy 2 (`caddy:2-alpine`) | One-command VPS deployment (`docker compose up -d`) with automatic Let's Encrypt HTTPS. |
 
@@ -52,7 +52,7 @@ mother-ship-code/
 │   ├── SECURITY.md                   # VPS sandbox rules, path-jail, denylist, and container hardening
 │   ├── API.md                        # REST & streaming endpoint contracts (/api/v1/*)
 │   ├── DATABASE.md                   # SQLite schema (providers, workspaces, sessions, runs) & WAL setup
-│   ├── FEATURES.md                   # Detailed specs for /next mode, 6 tools, diff viewer, and PR shipper
+│   ├── FEATURES.md                   # Detailed specs for /next mode, 7 tools, diff viewer, and PR shipper
 │   ├── INTEGRATIONS.md               # Fireworks Nexus, Climin AI Gateway, and GitHub PAT integrations
 │   ├── MCP.md                        # Optional developer tooling outside the v1 agent
 │   ├── TESTING.md                    # Unit, sandbox security, and end-to-end verification strategy
@@ -65,14 +65,14 @@ mother-ship-code/
 │       ├── tsconfig.json
 │       └── src/
 │           ├── index.ts              # Barrel exports
-│           ├── tools.schema.ts       # Zod schemas for the 6 agent tools
+│           ├── tools.schema.ts       # Zod schemas for the 7 agent tools
 │           ├── provider.schema.ts    # Verified model defaults, vision opt-ins, pricing/model option schemas and effort levels
 │           ├── workspace.schema.ts   # Workspace, session, PLAN.md slice, and permission enums
 │           ├── attachment.schema.ts  # F0: attachment references, kinds, limits and upload rules
 │           └── errors.schema.ts      # Standardized API error codes and response shapes
 │
 └── apps/
-    ├── server/                       # Hono API, AI agent loop, 6-tool sandbox, SQLite
+    ├── server/                       # Hono API, AI agent loop, 7-tool sandbox, SQLite
     │   ├── package.json
     │   ├── tsconfig.json
     │   └── src/
@@ -107,7 +107,8 @@ mother-ship-code/
     │       │       ├── write-file.ts # Tool 3: write_file (blocks .git & .env)
     │       │       ├── search-code.ts# Tool 4: search_code (ripgrep, 5s timeout, 50-hit cap)
     │       │       ├── run-command.ts# Tool 5: run_command (C2 runner proxy or local dev spawn; timeout + 20 KB cap)
-    │       │       └── git-diff.ts   # Tool 6: git_diff (read-only, 50 KB cap)
+    │       │       ├── git-diff.ts   # Tool 6: git_diff (read-only, 50 KB cap)
+│       │       └── web-fetch.ts   # Tool 7: web_fetch (SSRF-safe read-only URL fetch, pinned DNS, 50 KB cap)
     │       └── services/
     │           ├── git.service.ts    # git clone, branch, commit, push, and GitHub PR API call
     │           ├── files.service.ts  # VPS file tree, G5 file preview + G7 bounded root AGENTS.md loader
@@ -165,7 +166,7 @@ mother-ship-code/
                 │   ├── ChatModeWelcome.tsx   # G9: repo-free Chat Mode quick-start landing
                 │   ├── AgentFeed.tsx         # Streaming feed; G8 activity + G9 Chat Mode quick starts and Send to Document
                 │   ├── AgentActivityIndicator.tsx # G8: animated orbital/3-bar Thinking…/Working…/Writing… strip
-                │   ├── AgentWorkspace.tsx    # Chat controller, composer, streaming + G8 sticky auto-scroll; G9 toolless Chat Mode
+                │   ├── AgentWorkspace.tsx    # Chat controller, composer, streaming + G8 sticky auto-scroll; G9/G10 Chat Mode (web_fetch only)
                 │   ├── MarkdownText.tsx      # Safe Markdown; G5 code blocks + G9 Send to Document
                 │   ├── WorkspaceDetails.tsx  # Repo summary, PAT, PLAN, PR history, Product Tour, Remove Repo
                 │   ├── AttachmentCard.tsx    # F0: persistent attachment cards in the feed
@@ -228,7 +229,7 @@ Use snake_case for application fields around the SDK messages and map to camelCa
 
 #### 3.2.1 Attachment data flow (F0)
 
-Attachments never touch the Git workspace and never add a seventh tool.
+Attachments never touch the Git workspace and never add an eighth tool.
 
 ```text
 [ Browser ]  pick / drop / paste
@@ -271,10 +272,11 @@ Exclusions and limits:
 * An uploaded `PLAN.md` is inert reference material: it never replaces the repository file, never modifies the workspace and never triggers `/next`.
 
 ### 3.2.2 Dual-Mode Workspace (Code Mode + Chat Mode)
-* **Code Mode (`sessions.kind = 'code'`)** keeps the existing repository contract: non-null `workspace_id`, the 6 sandboxed tools, Diff/PR workflow, `VPS Projects`, and `/next` plan execution.
-* **Chat Mode (`sessions.kind = 'chat'`, `workspace_id = NULL`)** is repo-free and toolless: `POST /api/v1/chat` rejects a non-null `workspace_id` (`400 VALIDATION_ERROR`) and rejects `/next` or non-`chat` modes (`409 CONFLICT`), then calls `runAgentTurn` with `workspace: null`, `tools: undefined`, `mode: 'chat'`, `permission_mode: 'read_only'` and `buildChatSystemPrompt()`. It keeps streaming text, reasoning, live `tok/s`, `ContextRing`, `/compact`, reasoning effort and F4 normalized text + vision attachments.
-* **Persistence:** migration `013_dual_mode_chat_sessions` rebuilds `sessions` and `attachments` so `sessions.workspace_id` and `attachments.workspace_id` are nullable, adds `sessions.kind` (`code` | `chat`) and adds `'chat'` to the `sessions.mode` CHECK. Existing rows copy as `kind = 'code'`; chat attachments store `workspace_id = NULL` and are owned through the chat session.
-* **Frontend:** `workspace-store` persists `appMode` (`mothership.appMode`), `session-store` derives `codeSessions`/`chatSessions` and creates chat sessions without a workspace, `LeftSidebar` exposes the Code Mode / Chat Mode switcher below Automations, and `WorkspacePage` renders `ChatModeWelcome` or the toolless chat canvas plus the docked `DocumentDrawer` (`440px` on `lg+`). `WorkspaceSubHeader` exports the live transcript as `.md`; assistant replies and Markdown code blocks can `Send to Document` into per-session persisted drafts (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md`).
+* **Code Mode (`sessions.kind = 'code'`)** keeps the existing repository contract: non-null `workspace_id`, the 7 sandboxed tools (including read-only `web_fetch` across all modes/permissions), Diff/PR workflow, `VPS Projects`, and `/next` plan execution.
+* **Chat Mode (`sessions.kind = 'chat'`, `workspace_id = NULL`)** is repo-free and attaches **only `web_fetch`** (no workspace, filesystem or shell tools; no open-ended search without an explicit URL): `POST /api/v1/chat` rejects a non-null `workspace_id` (`400 VALIDATION_ERROR`) and rejects `/next` or non-`chat` modes (`409 CONFLICT`), then calls `runAgentTurn` with `workspace: null`, `tools: { web_fetch }`, `stopWhen: stepCountIs(5)`, `mode: 'chat'`, `permission_mode: 'read_only'` and `buildChatSystemPrompt()`. It keeps streaming text, reasoning, live `tok/s`, `ContextRing`, `/compact`, reasoning effort and F4 normalized text + vision attachments.
+* **`web_fetch` safety:** HTTP/HTTPS only; credentials, `localhost`/`*.localhost`/`*.local`/`*.internal`/metadata hostnames and private/loopback/link-local/CGNAT/cloud-metadata IPv4/IPv6 addresses are rejected, including IPv4-mapped forms. Non-IP hostnames are resolved with `dns.lookup(..., { all: true })`, any blocked address fails closed, and the connection uses a pinned lookup to prevent DNS rebinding. Redirects are validated hop-by-hop (max 5), the request has a 10s timeout, raw downloads are capped at 2 MB, only text/JSON/XML/HTML is accepted, HTML is stripped to readable text, output is capped at 50 KB, and fetched content is framed as untrusted external data.
+* **Persistence:** migration `013_dual_mode_chat_sessions` rebuilds `sessions` and `attachments` so `sessions.workspace_id` and `attachments.workspace_id` are nullable, adds `sessions.kind` (`code` | `chat`) and adds `'chat'` to the `sessions.mode` CHECK. Existing rows copy as `kind = 'code'`; chat attachments store `workspace_id = NULL` and are owned through the chat session. Migration `014_add_web_fetch_tool` idempotently rebuilds `tool_calls` so `tool_calls.tool_name` CHECK includes `'web_fetch'`, preserving existing rows and verifying `PRAGMA foreign_key_check`.
+* **Frontend:** `workspace-store` persists `appMode` (`mothership.appMode`), `session-store` derives `codeSessions`/`chatSessions` and creates chat sessions without a workspace, `LeftSidebar` exposes the Code Mode / Chat Mode switcher below Automations plus per-row `Trash` delete controls and a `Delete session?` confirmation dialog in both lists (deleting an active session selects the next same-kind session, matching the workspace for Code Mode, or none), and `WorkspacePage` renders `ChatModeWelcome` or the `web_fetch`-only chat canvas plus the docked `DocumentDrawer` (`440px` on `lg+`). `WorkspaceSubHeader` exports the live transcript as `.md`; assistant replies and Markdown code blocks can `Send to Document` into per-session persisted drafts (`PLAN.md`, `AGENTS.md`, `README.md`, `NOTES.md`).
 
 ### 3.3 Diff & Pull Request Flow
 1. **Browser → Hono (`GET /api/v1/workspaces/:id/diff`):** Previews staged, unstaged and eligible new files inside `/workspaces/<slug>` against HEAD and returns unified hunks for the inline `DiffViewerCard`. The HTTP preview is capped at 250 KB. Collapse `pnpm-lock.yaml`, `package-lock.json`, `Cargo.lock` and other known lockfiles before measuring the preview. Keep their entries and counts visible. Build `snapshot_id` from the workspace, HEAD, complete reviewed file list and full content hashes before collapsing any hunks. The 50 KB `git_diff` limit applies only to the LLM tool.
@@ -305,7 +307,7 @@ Avoid Redux or heavy global state libraries. Split state cleanly into three buck
 
 ### 5.1 Naming Conventions & Code Style
 * **Files:** `kebab-case.ts` for backend modules, services, and schemas (`run-command.ts`, `git.service.ts`); `PascalCase.tsx` for React components (`FloatingComposer.tsx`).
-* **Symbols:** `camelCase` for variables/functions, `PascalCase` for types/interfaces/components, `UPPER_SNAKE_CASE` for constants and env vars, `snake_case` for SQLite columns and the 6 agent tool names (`list_files`, `run_command`).
+* **Symbols:** `camelCase` for variables/functions, `PascalCase` for types/interfaces/components, `UPPER_SNAKE_CASE` for constants and env vars, `snake_case` for SQLite columns and the 7 agent tool names (`list_files`, `run_command`).
 * **Formatting & Linting:** Strict TypeScript (`"strict": true`, no `any`), Prettier (2-space indent, single quotes, semicolons), and ESLint.
 
 ### 5.2 Environment Variables (`.env`)

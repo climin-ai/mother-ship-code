@@ -109,8 +109,34 @@ function parseAlign(cell: string): MarkdownAlign {
   return 'start';
 }
 
+interface OpeningFence {
+  char: '`' | '~';
+  length: number;
+  language: string | null;
+}
+
+function parseOpeningFence(line: string): OpeningFence | null {
+  const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+  if (!match?.[1]) return null;
+  const marker = match[1];
+  const language = match[2]?.trim().split(/\s+/)[0] || null;
+  return { char: marker[0] as '`' | '~', length: marker.length, language };
+}
+
 function isFence(line: string): boolean {
-  return /^\s*```/.test(line);
+  return parseOpeningFence(line) !== null;
+}
+
+/** Length of a bare closing fence line for the given marker character. */
+function bareFenceLength(line: string, char: '`' | '~'): number | null {
+  const pattern = char === '`' ? /^\s*(`{3,})\s*$/ : /^\s*(~{3,})\s*$/;
+  const match = pattern.exec(line);
+  return match?.[1]?.length ?? null;
+}
+
+function isClosingFence(line: string, char: '`' | '~', minLength: number): boolean {
+  const length = bareFenceLength(line, char);
+  return length !== null && length >= minLength;
 }
 
 function isHeading(line: string): boolean {
@@ -154,17 +180,57 @@ export function parseMarkdown(markdown: string): MarkdownBlock[] {
       continue;
     }
 
-    const fence = /^\s*```(.*)$/.exec(line);
+    const fence = parseOpeningFence(line);
     if (fence) {
-      const language = fence[1]?.trim().split(/\s+/)[0] || null;
       index += 1;
       const codeLines: string[] = [];
-      while (index < lines.length && !/^\s*```\s*$/.test(lines[index] ?? '')) {
-        codeLines.push(lines[index] ?? '');
+      let nestedDepth = 0;
+      const nestedTripleBackticks = fence.char === '`' && fence.length === 3;
+
+      while (index < lines.length) {
+        const current = lines[index] ?? '';
+
+        if (nestedTripleBackticks) {
+          // Assistant Markdown often wraps an inner fenced example inside a
+          // triple-backtick block. Treat an interior opening fence with an info
+          // string as nested content until its matching bare closing fence, so
+          // the outer block stays intact.
+          if (/^\s*`{3,}[^\s`]/.test(current)) {
+            nestedDepth += 1;
+            codeLines.push(current);
+            index += 1;
+            continue;
+          }
+
+          const bareLength = bareFenceLength(current, '`');
+          if (bareLength !== null) {
+            if (nestedDepth > 0) {
+              nestedDepth -= 1;
+              codeLines.push(current);
+              index += 1;
+              continue;
+            }
+            if (bareLength >= fence.length) {
+              index += 1;
+              break;
+            }
+          }
+
+          codeLines.push(current);
+          index += 1;
+          continue;
+        }
+
+        if (isClosingFence(current, fence.char, fence.length)) {
+          index += 1;
+          break;
+        }
+
+        codeLines.push(current);
         index += 1;
       }
-      if (index < lines.length) index += 1;
-      blocks.push({ type: 'code', language, code: codeLines.join('\n') });
+
+      blocks.push({ type: 'code', language: fence.language, code: codeLines.join('\n') });
       continue;
     }
 

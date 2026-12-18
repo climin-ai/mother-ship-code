@@ -104,9 +104,14 @@ export function WorkspaceSubHeader() {
   async function confirmDelete(): Promise<void> {
     if (!activeSession) return;
     setDeleting(true);
-    await deleteSession(activeSession.id);
-    setDeleting(false);
-    setConfirmOpen(false);
+    try {
+      await deleteSession(activeSession.id);
+      setConfirmOpen(false);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : 'Could not delete session.');
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function handleDialogChange(open: boolean): void {

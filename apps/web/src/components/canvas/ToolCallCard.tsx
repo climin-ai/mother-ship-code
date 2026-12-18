@@ -3,6 +3,7 @@ import {
   CaretRight,
   FileText,
   GitDiff,
+  Globe,
   MagnifyingGlass,
   NotePencil,
   TerminalWindow,
@@ -35,6 +36,7 @@ const TOOL_META: Record<string, { label: string; icon: typeof FileText; tone: 'r
     git_diff: { label: 'Git Diff', icon: GitDiff, tone: 'royal' },
     write_file: { label: 'Edit File', icon: NotePencil, tone: 'amber' },
     run_command: { label: 'Shell', icon: TerminalWindow, tone: 'royal' },
+    web_fetch: { label: 'Web Fetch', icon: Globe, tone: 'royal' },
   };
 
 function isToolResult(value: unknown): value is ToolResultShape {
@@ -47,6 +49,7 @@ function describeTarget(name: string, input: unknown): string {
   const record = input as Record<string, unknown>;
 
   if (name === 'run_command' && typeof record.command === 'string') return record.command;
+  if (name === 'web_fetch' && typeof record.url === 'string') return record.url;
   if (typeof record.path === 'string') return record.path;
   if (typeof record.query === 'string') return `"${record.query}"`;
   if (typeof record.staged === 'boolean') return record.staged ? 'staged' : 'unstaged';
@@ -79,7 +82,8 @@ export function ToolCallCard({
 
   // G6: quiet flat inline row for read-only tools; the icon carries the royal
   // accent while the verb and target stay neutral and scannable.
-  const isPill = name === 'read_file' || name === 'search_code' || name === 'list_files';
+  const isPill =
+    name === 'read_file' || name === 'search_code' || name === 'list_files' || name === 'web_fetch';
 
   if (isPill && !failed && !blocked) {
     return (

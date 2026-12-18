@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * The agent is locked to exactly six tools (PRD.md §4). Tool argument names are
+ * The agent is locked to exactly seven tools (PRD.md §4). Tool argument names are
  * part of the public contract with the model and must never be renamed.
  */
 export const TOOL_NAMES = [
@@ -11,6 +11,7 @@ export const TOOL_NAMES = [
   'search_code',
   'run_command',
   'git_diff',
+  'web_fetch',
 ] as const;
 
 export const toolNameSchema = z.enum(TOOL_NAMES);
@@ -37,6 +38,11 @@ export const TOOL_LIMITS = {
   /** list_files: bounded traversal. */
   LIST_FILES_MAX_DEPTH: 10,
   LIST_FILES_MAX_ENTRIES: 2_000,
+  /** web_fetch: SSRF-safe read-only URL fetch limits (PRD.md §4). */
+  WEB_FETCH_TIMEOUT_MS: 10_000,
+  WEB_FETCH_MAX_RAW_BYTES: 2 * 1024 * 1024,
+  WEB_FETCH_MAX_BYTES: 50 * 1024,
+  WEB_FETCH_MAX_REDIRECTS: 5,
 } as const;
 
 /** Directory entries the traversal tools always skip. */
@@ -118,6 +124,12 @@ export const gitDiffArgsSchema = z
   })
   .strict();
 
+export const webFetchArgsSchema = z
+  .object({
+    url: z.string().trim().min(1).max(2048),
+  })
+  .strict();
+
 /** Map of tool name → its validated argument schema. */
 export const toolArgsSchemas = {
   list_files: listFilesArgsSchema,
@@ -126,6 +138,7 @@ export const toolArgsSchemas = {
   search_code: searchCodeArgsSchema,
   run_command: runCommandArgsSchema,
   git_diff: gitDiffArgsSchema,
+  web_fetch: webFetchArgsSchema,
 } as const satisfies Record<ToolName, z.ZodTypeAny>;
 
 export type ListFilesArgs = z.infer<typeof listFilesArgsSchema>;
@@ -134,6 +147,7 @@ export type WriteFileArgs = z.infer<typeof writeFileArgsSchema>;
 export type SearchCodeArgs = z.infer<typeof searchCodeArgsSchema>;
 export type RunCommandArgs = z.infer<typeof runCommandArgsSchema>;
 export type GitDiffArgs = z.infer<typeof gitDiffArgsSchema>;
+export type WebFetchArgs = z.infer<typeof webFetchArgsSchema>;
 
 /**
  * Structured result returned to the model instead of throwing. A blocked or

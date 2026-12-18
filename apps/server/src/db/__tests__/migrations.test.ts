@@ -429,3 +429,194 @@ describe('seedDatabase workspace history safety', () => {
     }
   });
 });
+
+function downgradeToolCallsToLegacy(db: Database.Database): void {
+  db.pragma('foreign_keys = OFF');
+  try {
+    db.exec(`
+      CREATE TABLE tool_calls_legacy (
+        id              TEXT PRIMARY KEY,
+        run_id          TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        tool_name       TEXT NOT NULL
+                          CHECK (tool_name IN ('list_files', 'read_file', 'write_file', 'search_code', 'run_command', 'git_diff')),
+        args_json       TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'running'
+                          CHECK (status IN ('running', 'success', 'error', 'blocked')),
+        exit_code       INTEGER DEFAULT NULL,
+        output_preview  TEXT DEFAULT NULL,
+        duration_ms     INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+        created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      INSERT INTO tool_calls_legacy
+        (id, run_id, tool_name, args_json, status, exit_code, output_preview,
+         duration_ms, created_at, updated_at)
+      SELECT
+        id, run_id, tool_name, args_json, status, exit_code, output_preview,
+        duration_ms, created_at, updated_at
+      FROM tool_calls;
+
+      DROP TABLE tool_calls;
+      ALTER TABLE tool_calls_legacy RENAME TO tool_calls;
+      CREATE INDEX idx_tool_calls_run_created ON tool_calls(run_id, created_at ASC);
+    `);
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+}
+
+describe('014_add_web_fetch_tool', () => {
+  it('is registered in migration order', () => {
+    expect(MIGRATION_IDS).toContain('014_add_web_fetch_tool');
+  });
+
+  it('allows web_fetch on a fresh database and is idempotent', () => {
+    const db = new Database(':memory:');
+    runMigrations(db);
+
+    const ddl = (
+      db
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_calls'")
+        .get() as { sql: string }
+    ).sql;
+    expect(ddl).toContain("'web_fetch'");
+
+    db.prepare(
+      `INSERT INTO workspaces (id, name, slug, repo_url, default_branch, local_path)
+       VALUES ('ws-g10', 'demo', 'demo-g10', 'https://github.com/fixture/demo', 'main', '/workspaces/demo-g10')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO sessions (id, workspace_id, title, model_id, kind, mode, reasoning_effort)
+       VALUES ('sess-g10', 'ws-g10', 'g10', 'auto', 'chat', 'chat', 'max')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO runs (id, session_id, model_id, status)
+       VALUES ('run-g10', 'sess-g10', 'auto', 'completed')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO tool_calls (id, run_id, tool_name, args_json, status)
+       VALUES ('tc-web', 'run-g10', 'web_fetch', '{"url":"https://example.com"}', 'success')`,
+    ).run();
+
+    expect(() => {
+      runMigrations(db);
+      runMigrations(db);
+    }).not.toThrow();
+    expect(
+      db.prepare("SELECT tool_name, status FROM tool_calls WHERE id = 'tc-web'").get(),
+    ).toEqual({ tool_name: 'web_fetch', status: 'success' });
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db.close();
+  });
+
+  it('rebuilds a legacy tool_calls table, preserves rows and accepts web_fetch', () => {
+    const db = new Database(':memory:');
+    runMigrations(db);
+
+    db.prepare(
+      `INSERT INTO workspaces (id, name, slug, repo_url, default_branch, local_path)
+       VALUES ('ws-legacy-g10', 'demo', 'demo-legacy-g10', 'https://github.com/fixture/demo', 'main', '/workspaces/demo-legacy-g10')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO sessions (id, workspace_id, title, model_id, kind, mode, reasoning_effort)
+       VALUES ('sess-legacy-g10', 'ws-legacy-g10', 'legacy', 'auto', 'code', 'build', 'max')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO runs (id, session_id, model_id, status)
+       VALUES ('run-legacy-g10', 'sess-legacy-g10', 'auto', 'completed')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO tool_calls (id, run_id, tool_name, args_json, status, exit_code, output_preview, duration_ms)
+       VALUES ('tc-list', 'run-legacy-g10', 'list_files', '{}', 'success', NULL, 'a.ts', 12)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO tool_calls (id, run_id, tool_name, args_json, status, exit_code, output_preview, duration_ms)
+       VALUES ('tc-shell', 'run-legacy-g10', 'run_command', '{"command":"echo hi"}', 'success', 0, 'hi', 34)`,
+    ).run();
+
+    downgradeToolCallsToLegacy(db);
+    const legacyDdl = (
+      db
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_calls'")
+        .get() as { sql: string }
+    ).sql;
+    expect(legacyDdl).not.toContain("'web_fetch'");
+    expect(() => {
+      db.prepare(
+        `INSERT INTO tool_calls (id, run_id, tool_name, args_json, status)
+         VALUES ('tc-before', 'run-legacy-g10', 'web_fetch', '{"url":"https://example.com"}', 'success')`,
+      ).run();
+    }).toThrow(/CHECK constraint failed/);
+
+    runMigrations(db);
+
+    expect(db.prepare('SELECT * FROM tool_calls ORDER BY id').all()).toEqual([
+      {
+        id: 'tc-list',
+        run_id: 'run-legacy-g10',
+        tool_name: 'list_files',
+        args_json: '{}',
+        status: 'success',
+        exit_code: null,
+        output_preview: 'a.ts',
+        duration_ms: 12,
+        created_at: expect.any(String),
+        updated_at: expect.any(String),
+      },
+      {
+        id: 'tc-shell',
+        run_id: 'run-legacy-g10',
+        tool_name: 'run_command',
+        args_json: '{"command":"echo hi"}',
+        status: 'success',
+        exit_code: 0,
+        output_preview: 'hi',
+        duration_ms: 34,
+        created_at: expect.any(String),
+        updated_at: expect.any(String),
+      },
+    ]);
+
+    const migratedDdl = (
+      db
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_calls'")
+        .get() as { sql: string }
+    ).sql;
+    expect(migratedDdl).toContain("'web_fetch'");
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_tool_calls_run_created'",
+        )
+        .get(),
+    ).toEqual({ name: 'idx_tool_calls_run_created' });
+
+    db.prepare(
+      `INSERT INTO tool_calls (id, run_id, tool_name, args_json, status, output_preview)
+       VALUES ('tc-web', 'run-legacy-g10', 'web_fetch', '{"url":"https://example.com"}', 'success', 'fetched')`,
+    ).run();
+    expect(
+      db.prepare("SELECT tool_name, output_preview FROM tool_calls WHERE id = 'tc-web'").get(),
+    ).toEqual({ tool_name: 'web_fetch', output_preview: 'fetched' });
+
+    const snapshot = {
+      rows: db.prepare('SELECT * FROM tool_calls ORDER BY id').all(),
+      ddl: migratedDdl,
+    };
+    expect(() => {
+      runMigrations(db);
+      runMigrations(db);
+    }).not.toThrow();
+    expect(db.prepare('SELECT * FROM tool_calls ORDER BY id').all()).toEqual(snapshot.rows);
+    expect(
+      (
+        db
+          .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tool_calls'")
+          .get() as { sql: string }
+      ).sql,
+    ).toBe(snapshot.ddl);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    db.close();
+  });
+});

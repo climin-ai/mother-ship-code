@@ -10,6 +10,7 @@ import {
 import {
   CaretDown,
   Chats,
+  CircleNotch,
   Code,
   FileCode,
   GearSix,
@@ -17,6 +18,7 @@ import {
   MagnifyingGlass,
   Plus,
   SignOut,
+  Trash,
   X,
 } from '@phosphor-icons/react';
 import type { SessionDto, WorkspaceDto } from '@mothership/shared';
@@ -31,6 +33,8 @@ import {
 import { getTabbableElements, isVisibleElement } from '@/lib/focus';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useInspectorStore } from '@/store/inspector-store';
@@ -75,6 +79,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     selectSession,
     createSession,
     createChatSession,
+    deleteSession,
     selectedProvider,
   } = useSessionStore();
 
@@ -84,6 +89,9 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
   const stopResizeRef = useRef<(() => void) | null>(null);
 
   const [creating, setCreating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<SessionDto | null>(null);
+  const [deletingSession, setDeletingSession] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   /** Explicit Ctrl/Cmd+K activation takes priority over initial drawer focus. */
   const searchFocusRequestedRef = useRef(false);
@@ -310,6 +318,34 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
     closeDrawerAnd(() => undefined);
   }
 
+  function openDeleteSession(session: SessionDto): void {
+    setDeleteError(null);
+    setDeletingSession(false);
+    setDeleteTarget(session);
+  }
+
+  function handleDeleteDialogChange(open: boolean): void {
+    if (!open && deletingSession) return;
+    if (!open) {
+      setDeleteTarget(null);
+      setDeleteError(null);
+    }
+  }
+
+  async function confirmDeleteSession(): Promise<void> {
+    if (!deleteTarget || deletingSession) return;
+    setDeletingSession(true);
+    setDeleteError(null);
+    try {
+      await deleteSession(deleteTarget.id);
+      setDeleteTarget(null);
+    } catch (caught) {
+      setDeleteError(caught instanceof Error ? caught.message : 'Could not delete session.');
+    } finally {
+      setDeletingSession(false);
+    }
+  }
+
   const mountPath = activeWorkspace?.local_path.replace(/\/[^/]+$/, '') ?? '/workspaces';
   const canCreateSession = Boolean(activeWorkspace && selectedProvider);
   const canCreateChat = Boolean(selectedProvider);
@@ -402,6 +438,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                 openCloneModal();
                 return;
               }
+              setAppMode('code');
               void refreshPlan();
               setDrawer('files');
             }}
@@ -543,7 +580,10 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                 const isCurrent = session.id === activeSession?.id;
 
                                 return (
-                                  <li key={session.id}>
+                                  <li
+                                    key={session.id}
+                                    className="group/session flex items-center gap-1"
+                                  >
                                     <button
                                       type="button"
                                       aria-current={isCurrent ? 'true' : undefined}
@@ -556,7 +596,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                         })
                                       }
                                       className={cn(
-                                        'flex w-full flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
+                                        'min-w-0 flex-1 flex flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
                                         isCurrent
                                           ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
                                           : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
@@ -572,6 +612,15 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                                       >
                                         {formatRelativeTime(session.last_activity_at)}
                                       </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Delete ${session.title}`}
+                                      title="Delete session"
+                                      onClick={() => openDeleteSession(session)}
+                                      className="shrink-0 h-7 w-7 flex items-center justify-center rounded-md text-ink-secondary opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 focus-visible:opacity-100 max-lg:opacity-100 hover:bg-crimson-bg hover:text-crimson-text transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    >
+                                      <Trash aria-hidden="true" className="h-3.5 w-3.5" />
                                     </button>
                                   </li>
                                 );
@@ -606,13 +655,13 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                     const modelLabel = session.model_id.split('/').pop() ?? session.model_id;
 
                     return (
-                      <li key={session.id}>
+                      <li key={session.id} className="group/session flex items-center gap-1">
                         <button
                           type="button"
                           aria-current={isCurrent ? 'true' : undefined}
                           onClick={() => closeDrawerAnd(() => selectSession(session.id))}
                           className={cn(
-                            'flex w-full flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
+                            'min-w-0 flex-1 flex flex-col rounded-md border-s-2 px-1.5 py-1 text-start transition-colors duration-150',
                             isCurrent
                               ? 'bg-elevated font-medium text-ink border-s-2 border-cherry'
                               : 'border-transparent text-ink-secondary hover:bg-surface hover:text-ink',
@@ -629,10 +678,19 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                             >
                               {formatRelativeTime(session.last_activity_at)}
                             </span>
-                            <span className="max-w-[90px] truncate rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
+                            <span className="max-w-[96px] truncate rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
                               {modelLabel}
                             </span>
                           </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${session.title}`}
+                          title="Delete session"
+                          onClick={() => openDeleteSession(session)}
+                          className="shrink-0 h-7 w-7 flex items-center justify-center rounded-md text-ink-secondary opacity-0 group-hover/session:opacity-100 group-focus-within/session:opacity-100 focus-visible:opacity-100 max-lg:opacity-100 hover:bg-crimson-bg hover:text-crimson-text transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                          <Trash aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
                       </li>
                     );
@@ -728,6 +786,49 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
           </div>
         ) : null}
       </aside>
+
+      <Dialog open={deleteTarget !== null} onOpenChange={handleDeleteDialogChange}>
+        <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm flex-col gap-4 overflow-y-auto p-4 sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-section-title">Delete session?</DialogTitle>
+          </DialogHeader>
+
+          <p className="text-body text-ink-secondary">
+            <span className="font-medium text-ink">{deleteTarget?.title}</span> will be
+            soft-deleted. Its messages, runs and tool calls stay in the database, and its
+            attachments are purged.
+          </p>
+
+          {deleteError ? (
+            <p role="alert" className="text-micro text-crimson-text">
+              {deleteError}
+            </p>
+          ) : null}
+
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={deletingSession}
+              onClick={() => handleDeleteDialogChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="outline"
+              disabled={deletingSession}
+              onClick={() => void confirmDeleteSession()}
+              className="border-crimson-border bg-crimson-bg text-crimson-text hover:bg-crimson-border hover:text-crimson-text"
+            >
+              {deletingSession ? (
+                <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash aria-hidden="true" className="h-3.5 w-3.5" />
+              )}
+              <span>{deletingSession ? 'Deleting…' : 'Delete session'}</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

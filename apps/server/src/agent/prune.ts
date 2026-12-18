@@ -29,6 +29,7 @@ const PRUNABLE_TOOL_TYPES = new Set([
   'tool-list_files',
   'tool-search_code',
   'tool-git_diff',
+  'tool-web_fetch',
 ]);
 
 type FeedPart = UIMessage['parts'][number];

@@ -133,9 +133,9 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
       <section className="flex items-center justify-center px-0 py-8 lg:px-8 lg:py-0 max-sm:py-4">
         <div className="w-full max-w-[380px]">
           <div className="text-center">
-            <h2 className="text-page-title text-ink">Welcome to Mothership Code</h2>
-            <p className="mt-1 text-body text-ink-secondary">Find your vibe. Ship your code.</p>
-            <p className="mt-3 text-ui font-medium text-ink">Super user sign in</p>
+            <h2 className="text-page-title text-ink">Welcome to Mothership Code!</h2>
+            <p className="mt-1 text-body text-ink-secondary">"Find your vibe. Ship your code."</p>
+            <p className="mt-3 text-ui font-medium text-ink">Super User Sign in!</p>
             <p className="mt-0.5 break-all font-mono text-code text-ink-secondary">
               {displayDomain}
             </p>
