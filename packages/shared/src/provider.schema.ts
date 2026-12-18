@@ -118,17 +118,212 @@ export function isVisionSupported(slug: string, modelId: string): boolean {
 }
 
 /**
- * F2: the server POSTs to this URL with the stored API key attached, so the
- * scheme must be one the HTTP client speaks. `file:`, `gopher:` and `data:` were
- * accepted by `z.url()` and turned that request into a local read or a different
- * protocol. Loopback is allowed: a self-hosted gateway is a normal deployment.
+ * F2/AUD-04: the server POSTs to this URL with the stored API key attached, so
+ * the scheme must be one the HTTP client speaks and the destination must not be
+ * a cloud metadata endpoint or an internal Mothership service. Loopback and
+ * ordinary self-hosted gateway hostnames stay allowed.
  */
+export interface ProviderUrlValidationOptions {
+  /** Additional exact hostnames refused at runtime (e.g. a configured runner URL). */
+  blockedHostnames?: readonly string[];
+}
+
+/** Minimal structural URL shape shared by browser and Node runtimes. */
+export interface ParsedProviderUrl {
+  protocol: string;
+  hostname: string;
+  username: string;
+  password: string;
+  toString(): string;
+}
+
+type ParsedUrlConstructor = new (input: string) => ParsedProviderUrl;
+
+function parseProviderUrl(input: string): ParsedProviderUrl {
+  const UrlConstructor = (globalThis as unknown as { URL?: ParsedUrlConstructor }).URL;
+  if (!UrlConstructor) throw new TypeError('URL is unavailable');
+  return new UrlConstructor(input);
+}
+
+export type ProviderUrlValidationResult =
+  { ok: true; url: ParsedProviderUrl; canonicalUrl: string } | { ok: false; message: string };
+
+const BLOCKED_INTERNAL_HOSTNAMES = new Set(['runner', 'caddy', 'app']);
+const BLOCKED_METADATA_HOSTNAMES = [
+  'metadata.google.internal',
+  'metadata.goog',
+  'metadata.azure.com',
+  'metadata.azure.internal',
+  'metadata.tencentyun.com',
+  'metadata.aliyun.com',
+  'instance-data',
+  'instance-data.ec2.internal',
+  'metadata',
+];
+
+/** Normalize a URL hostname for comparisons (brackets, zone IDs, trailing dot, case). */
+export function normalizeProviderHostname(hostname: string): string {
+  let normalized = hostname.trim().toLowerCase();
+  if (normalized.startsWith('[') && normalized.endsWith(']')) {
+    normalized = normalized.slice(1, -1);
+  }
+  const zoneIndex = normalized.indexOf('%');
+  if (zoneIndex !== -1) normalized = normalized.slice(0, zoneIndex);
+  while (normalized.endsWith('.')) normalized = normalized.slice(0, -1);
+  return normalized;
+}
+
+function parseProviderIPv4(value: string): [number, number, number, number] | null {
+  const parts = value.split('.');
+  if (parts.length !== 4) return null;
+  const octets = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : NaN));
+  if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
+    return null;
+  }
+  return octets as [number, number, number, number];
+}
+
+function parseProviderIPv6(value: string): number[] | null {
+  let address = value.toLowerCase();
+  if (address.includes('.')) {
+    const lastColon = address.lastIndexOf(':');
+    if (lastColon === -1) return null;
+    const embedded = parseProviderIPv4(address.slice(lastColon + 1));
+    if (!embedded) return null;
+    const high = ((embedded[0] << 8) | embedded[1]).toString(16);
+    const low = ((embedded[2] << 8) | embedded[3]).toString(16);
+    address = `${address.slice(0, lastColon + 1)}${high}:${low}`;
+  }
+
+  const doubleColon = address.indexOf('::');
+  let groups: string[];
+  if (doubleColon !== -1) {
+    if (address.indexOf('::', doubleColon + 2) !== -1) return null;
+    const left = address.slice(0, doubleColon);
+    const right = address.slice(doubleColon + 2);
+    const leftGroups = left.length > 0 ? left.split(':') : [];
+    const rightGroups = right.length > 0 ? right.split(':') : [];
+    const missing = 8 - leftGroups.length - rightGroups.length;
+    if (missing < 0) return null;
+    groups = [...leftGroups, ...Array<string>(missing).fill('0'), ...rightGroups];
+  } else {
+    groups = address.split(':');
+  }
+
+  if (groups.length !== 8) return null;
+  const parsed = groups.map((group) =>
+    /^[0-9a-f]{1,4}$/.test(group) ? Number.parseInt(group, 16) : NaN,
+  );
+  return parsed.every((group) => Number.isFinite(group)) ? parsed : null;
+}
+
+function isBlockedIPv4Octets(a: number, b: number): boolean {
+  return a === 169 && b === 254;
+}
+
+/** True when an IP literal is link-local, AWS IPv6 IMDS or a mapped link-local address. */
+export function isBlockedProviderAddress(address: string): boolean {
+  const host = normalizeProviderHostname(address);
+  if (host.length === 0) return false;
+
+  const ipv4 = parseProviderIPv4(host);
+  if (ipv4) return isBlockedIPv4Octets(ipv4[0], ipv4[1]);
+
+  const ipv6 = parseProviderIPv6(host);
+  if (!ipv6) return false;
+
+  // fe80::/10 link-local IPv6.
+  if (((ipv6[0] ?? 0) & 0xffc0) === 0xfe80) return true;
+  // AWS IPv6 IMDS: fd00:ec2::254.
+  const awsImds = [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
+  if (awsImds.every((group, index) => ipv6[index] === group)) return true;
+
+  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) forms.
+  const mapped =
+    ipv6[0] === 0 &&
+    ipv6[1] === 0 &&
+    ipv6[2] === 0 &&
+    ipv6[3] === 0 &&
+    ipv6[4] === 0 &&
+    ipv6[5] === 0xffff;
+  const compatible =
+    ipv6[0] === 0 &&
+    ipv6[1] === 0 &&
+    ipv6[2] === 0 &&
+    ipv6[3] === 0 &&
+    ipv6[4] === 0 &&
+    ipv6[5] === 0;
+  if (mapped || compatible) {
+    const high = ipv6[6] ?? 0;
+    const first = (high >> 8) & 0xff;
+    const second = high & 0xff;
+    return isBlockedIPv4Octets(first, second);
+  }
+
+  return false;
+}
+
+/** True when a hostname/IP literal is a blocked metadata or internal-service target. */
+export function isBlockedProviderHostname(
+  hostname: string,
+  options: ProviderUrlValidationOptions = {},
+): boolean {
+  const host = normalizeProviderHostname(hostname);
+  if (host.length === 0) return false;
+  if (isBlockedProviderAddress(host)) return true;
+  if (BLOCKED_INTERNAL_HOSTNAMES.has(host)) return true;
+  if (
+    BLOCKED_METADATA_HOSTNAMES.some((blocked) => host === blocked || host.endsWith(`.${blocked}`))
+  ) {
+    return true;
+  }
+
+  for (const blocked of options.blockedHostnames ?? []) {
+    const normalized = normalizeProviderHostname(blocked);
+    if (normalized.length > 0 && host === normalized) return true;
+  }
+  return false;
+}
+
+export function validateProviderBaseUrl(
+  value: string,
+  options: ProviderUrlValidationOptions = {},
+): ProviderUrlValidationResult {
+  let url: ParsedProviderUrl;
+  try {
+    url = parseProviderUrl(value.trim());
+  } catch {
+    return { ok: false, message: 'base_url must be an http(s) URL' };
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { ok: false, message: 'base_url must be an http(s) URL' };
+  }
+  if (url.username.length > 0 || url.password.length > 0) {
+    return { ok: false, message: 'base_url must not include credentials' };
+  }
+  if (isBlockedProviderHostname(url.hostname, options)) {
+    return {
+      ok: false,
+      message: 'base_url must not target a cloud metadata or internal service endpoint',
+    };
+  }
+
+  return { ok: true, url, canonicalUrl: url.toString() };
+}
+
 export const providerBaseUrlSchema = z
   .string()
   .trim()
-  .url()
-  .refine((value) => /^https?:\/\//i.test(value), {
-    message: 'base_url must be an http(s) URL',
+  .superRefine((value, ctx) => {
+    const result = validateProviderBaseUrl(value);
+    if (!result.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: result.message });
+    }
+  })
+  .transform((value) => {
+    const result = validateProviderBaseUrl(value);
+    return result.ok ? result.canonicalUrl : value;
   });
 
 export const providerCreateSchema = z

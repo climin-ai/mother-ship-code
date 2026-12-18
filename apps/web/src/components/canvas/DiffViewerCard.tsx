@@ -91,7 +91,7 @@ export function DiffViewerCard() {
   const [reverting, setReverting] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [shipped, setShipped] = useState<{ number: number; url: string } | null>(null);
+  const [shipped, setShipped] = useState<{ number: number; url: string | null } | null>(null);
   /**
    * D5: a push that succeeded with a failed PR. The payload is kept so "Retry"
    * finishes the pull request without reviewing or committing again.
@@ -254,15 +254,25 @@ export function DiffViewerCard() {
       >
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
           <p className="text-ui font-medium text-ink">Pull request opened</p>
-          <a
-            href={shipped.url}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
-          >
-            <Check aria-hidden="true" className="h-3.5 w-3.5" />
-            PR #{shipped.number} Opened ✓
-          </a>
+          {shipped.url && isPullRequestUrl(shipped.url) ? (
+            <a
+              href={shipped.url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
+            >
+              <Check aria-hidden="true" className="h-3.5 w-3.5" />
+              PR #{shipped.number} Opened ✓
+            </a>
+          ) : (
+            <span
+              role="status"
+              className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text"
+            >
+              <Check aria-hidden="true" className="h-3.5 w-3.5" />
+              PR #{shipped.number} Opened ✓
+            </span>
+          )}
         </div>
       </section>
     );
@@ -377,7 +387,10 @@ export function DiffViewerCard() {
         return;
       }
 
-      setShipped({ number: result.pr_number, url: result.pr_url });
+      setShipped({
+        number: result.pr_number,
+        url: isPullRequestUrl(result.pr_url) ? result.pr_url : null,
+      });
       // Bind to the snapshot that was actually submitted: during a recovery the
       // tree is clean, so `diff.snapshot_id` is null and would block the next PR.
       shippedSnapshotRef.current = payload.snapshot_id;
@@ -859,15 +872,25 @@ export function DiffViewerCard() {
                 ) : null}
 
                 {shipped ? (
-                  <a
-                    href={shipped.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
-                  >
-                    <Check aria-hidden="true" className="h-3.5 w-3.5" />
-                    PR #{shipped.number} Opened ✓
-                  </a>
+                  shipped.url && isPullRequestUrl(shipped.url) ? (
+                    <a
+                      href={shipped.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text hover:underline"
+                    >
+                      <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                      PR #{shipped.number} Opened ✓
+                    </a>
+                  ) : (
+                    <span
+                      role="status"
+                      className="flex items-center gap-1.5 rounded-md border border-emerald-border bg-emerald-bg px-3 py-1.5 text-ui font-semibold text-emerald-text"
+                    >
+                      <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                      PR #{shipped.number} Opened ✓
+                    </span>
+                  )
                 ) : (
                   <button
                     type="button"

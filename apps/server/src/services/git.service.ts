@@ -7,7 +7,7 @@ import { shellEnv } from '../shell-env.js';
 import { config } from '../config.js';
 import { assertInsideRoot } from '../agent/tools/sandbox-core.js';
 import { parsePlan } from './plan-parser.js';
-import { readPlanFileSync } from './read-containment.js';
+import { assertTrustedReadRootSync, readPlanFileSync } from './read-containment.js';
 
 /**
  * Git operations against the VPS SSD (ARCHITECTURE.md §3.1, §3.3).
@@ -1426,8 +1426,11 @@ export function detectPlanMd(localPath: string, workspaceSlug?: string): boolean
 }
 
 /** Remove a cloned checkout after a soft delete with `?purge_files=true`. */
-export function purgeWorkspaceFiles(localPath: string): boolean {
-  const resolved = assertInsideWorkspaces(localPath);
+export function purgeWorkspaceFiles(localPath: string, workspaceSlug?: string): boolean {
+  const resolved =
+    workspaceSlug !== undefined
+      ? assertTrustedReadRootSync(localPath, { workspaceSlug, allowMissing: true })
+      : assertInsideWorkspaces(localPath);
 
   if (!fs.existsSync(resolved)) return false;
 

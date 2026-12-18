@@ -2,14 +2,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ApiError } from '@mothership/shared';
+import { ApiError, branchNameSchema } from '@mothership/shared';
 import {
   attachPullRequestPr,
   findPullRequestBySnapshot,
   findPullRequestForCommit,
   insertPullRequest,
 } from '../db/queries.js';
-import { assertNotProtected, resolveSandboxPath } from '../agent/tools/sandbox.js';
+import { assertNotProtected } from '../agent/tools/sandbox.js';
 import {
   assertTrustedReadRootSync,
   openCanonicalReadFile,
@@ -30,6 +30,19 @@ import {
   type CanonicalGitHubRepository,
   type GitTransportDependencies,
 } from './git.service.js';
+
+type FileHandle = Awaited<ReturnType<typeof fs.promises.open>>;
+const FS_O = fs.constants;
+const NO_FOLLOW = FS_O.O_NOFOLLOW ?? 0;
+const NON_BLOCK = FS_O.O_NONBLOCK ?? 0;
+const DIRECTORY_FLAGS = FS_O.O_RDONLY | (FS_O.O_DIRECTORY ?? 0) | NO_FOLLOW;
+const READ_FLAGS = FS_O.O_RDONLY | NO_FOLLOW | NON_BLOCK;
+
+function errnoCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
 
 /**
  * Diff review and Pull Request shipping (docs/API.md §3.3, docs/FEATURES.md
@@ -582,6 +595,7 @@ export async function getDiff(workspaceId: string, root: string): Promise<DiffPr
 export interface RevertWorkspaceChangesInput {
   workspaceId: string;
   root: string;
+  workspaceSlug?: string;
   snapshotId: string;
   paths?: string[];
 }
@@ -625,30 +639,214 @@ async function pathExistsInHead(root: string, relative: string): Promise<boolean
   return result.stdout.trim().length > 0;
 }
 
-async function removeReviewedUntrackedFile(rootPath: string, relative: string): Promise<void> {
+async function removeReviewedUntrackedFile(
+  rootPath: string,
+  relative: string,
+  workspaceSlug?: string,
+): Promise<void> {
   const lexical = path.resolve(rootPath, relative);
   assertNotProtected(rootPath, lexical);
 
-  // Validate canonical containment before touching the path. lstat then rejects
-  // symlinks so a revert can never follow a link to another file.
-  await resolveSandboxPath({ workspaceRoot: rootPath, mode: 'workspace_jail' }, relative, {
-    forWrite: false,
+  const normalized = path.posix.normalize(relative);
+  if (
+    relative.includes('\0') ||
+    path.isAbsolute(relative) ||
+    normalized === '.' ||
+    normalized === '..' ||
+    normalized.startsWith('../') ||
+    normalized.includes('/../') ||
+    normalized.includes('\\')
+  ) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Revert path escapes the workspace', {
+      path: relative,
+    });
+  }
+  const segments = normalized.split('/').filter((segment) => segment.length > 0);
+  if (segments.length === 0 || segments.some((segment) => segment === '.' || segment === '..')) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Revert path escapes the workspace', {
+      path: relative,
+    });
+  }
+  if (pathHasProtectedSegment(segments.join(path.sep))) {
+    throw new ApiError('SANDBOX_VIOLATION', 'Protected path cannot be modified', {
+      path: relative,
+    });
+  }
+
+  const validatedRoot = assertTrustedReadRootSync(
+    rootPath,
+    workspaceSlug !== undefined ? { workspaceSlug } : {},
+  );
+  const realRoot = await fs.promises.realpath(validatedRoot).catch(() => {
+    throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
   });
 
-  const linkStats = await fs.promises.lstat(lexical).catch(() => null);
-  if (!linkStats) return;
-  if (linkStats.isSymbolicLink()) {
-    throw new ApiError('SANDBOX_VIOLATION', 'Refusing to remove a symbolic link during revert', {
-      path: relative,
-    });
-  }
-  if (!linkStats.isFile()) {
-    throw new ApiError('VALIDATION_ERROR', `Cannot revert non-regular file ${relative}`, {
-      path: relative,
-    });
-  }
+  // AUD-05: traverse parent components through anchored O_DIRECTORY|O_NOFOLLOW
+  // descriptors and unlink the final entry through the open parent fd. A parent
+  // directory swapped for a symlink before unlink cannot redirect the deletion.
+  let current: FileHandle | null = null;
+  try {
+    const rootEntry = await fs.promises.lstat(realRoot).catch(() => null);
+    if (!rootEntry || rootEntry.isSymbolicLink() || !rootEntry.isDirectory()) {
+      throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
+    }
+    try {
+      current = await fs.promises.open(realRoot, DIRECTORY_FLAGS);
+    } catch {
+      throw new ApiError('SANDBOX_VIOLATION', 'Workspace root is not accessible');
+    }
+    const rootOpened = await current.stat();
+    if (
+      !rootOpened.isDirectory() ||
+      rootOpened.dev !== rootEntry.dev ||
+      rootOpened.ino !== rootEntry.ino
+    ) {
+      throw new ApiError('SANDBOX_VIOLATION', 'Workspace root identity changed during revert');
+    }
 
-  await fs.promises.unlink(lexical);
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      const parent = current;
+      const segment = segments[index] as string;
+      const anchored = `/proc/self/fd/${parent.fd}/${segment}`;
+      let entry: fs.Stats;
+      try {
+        entry = await fs.promises.lstat(anchored);
+      } catch (error) {
+        if (errnoCode(error) === 'ENOENT') {
+          throw new ApiError('NOT_FOUND', 'Path does not exist inside the workspace');
+        }
+        throw new ApiError('VALIDATION_ERROR', 'Revert path could not be inspected', {
+          path: relative,
+        });
+      }
+      if (entry.isSymbolicLink()) {
+        throw new ApiError(
+          'SANDBOX_VIOLATION',
+          'Refusing to traverse a symbolic link during revert',
+          { path: relative },
+        );
+      }
+      if (!entry.isDirectory()) {
+        throw new ApiError(
+          'VALIDATION_ERROR',
+          `Cannot revert path through non-directory ${relative}`,
+          {
+            path: relative,
+          },
+        );
+      }
+
+      let next: FileHandle | null = null;
+      try {
+        next = await fs.promises.open(anchored, DIRECTORY_FLAGS);
+        const opened = await next.stat();
+        if (!opened.isDirectory() || opened.dev !== entry.dev || opened.ino !== entry.ino) {
+          throw new ApiError('SANDBOX_VIOLATION', 'Path changed during revert', { path: relative });
+        }
+      } catch (error) {
+        if (next) await next.close().catch(() => undefined);
+        if (error instanceof ApiError) throw error;
+        const code = errnoCode(error);
+        if (code === 'ELOOP' || code === 'ENOTDIR') {
+          throw new ApiError(
+            'SANDBOX_VIOLATION',
+            'Refusing to traverse a symbolic link during revert',
+            { path: relative },
+          );
+        }
+        if (code === 'ENOENT') {
+          throw new ApiError('NOT_FOUND', 'Path does not exist inside the workspace');
+        }
+        throw new ApiError('VALIDATION_ERROR', 'Revert path could not be opened', {
+          path: relative,
+        });
+      }
+
+      await parent.close().catch(() => undefined);
+      current = next;
+    }
+
+    const parent = current;
+    const finalName = segments[segments.length - 1] as string;
+    const finalAnchored = `/proc/self/fd/${parent.fd}/${finalName}`;
+
+    let finalEntry: fs.Stats;
+    try {
+      finalEntry = await fs.promises.lstat(finalAnchored);
+    } catch (error) {
+      if (errnoCode(error) === 'ENOENT') return;
+      throw new ApiError('VALIDATION_ERROR', 'Revert path could not be inspected', {
+        path: relative,
+      });
+    }
+    if (finalEntry.isSymbolicLink()) {
+      throw new ApiError('SANDBOX_VIOLATION', 'Refusing to remove a symbolic link during revert', {
+        path: relative,
+      });
+    }
+    if (!finalEntry.isFile()) {
+      throw new ApiError('VALIDATION_ERROR', `Cannot revert non-regular file ${relative}`, {
+        path: relative,
+      });
+    }
+
+    let finalHandle: FileHandle | null = null;
+    try {
+      try {
+        finalHandle = await fs.promises.open(finalAnchored, READ_FLAGS);
+      } catch (error) {
+        const code = errnoCode(error);
+        if (code === 'ENOENT') return;
+        if (code === 'ELOOP' || code === 'ENOTDIR') {
+          throw new ApiError(
+            'SANDBOX_VIOLATION',
+            'Refusing to remove a symbolic link during revert',
+            { path: relative },
+          );
+        }
+        throw new ApiError('VALIDATION_ERROR', `Cannot revert non-regular file ${relative}`, {
+          path: relative,
+        });
+      }
+      const opened = await finalHandle.stat();
+      if (!opened.isFile()) {
+        throw new ApiError('VALIDATION_ERROR', `Cannot revert non-regular file ${relative}`, {
+          path: relative,
+        });
+      }
+      if (opened.dev !== finalEntry.dev || opened.ino !== finalEntry.ino) {
+        throw new ApiError('CONFLICT', 'The untracked file changed during revert — retry', {
+          path: relative,
+        });
+      }
+
+      const beforeUnlink = await fs.promises.lstat(finalAnchored).catch(() => null);
+      if (
+        !beforeUnlink ||
+        beforeUnlink.isSymbolicLink() ||
+        !beforeUnlink.isFile() ||
+        beforeUnlink.dev !== opened.dev ||
+        beforeUnlink.ino !== opened.ino
+      ) {
+        throw new ApiError('CONFLICT', 'The untracked file changed during revert — retry', {
+          path: relative,
+        });
+      }
+
+      try {
+        await fs.promises.unlink(finalAnchored);
+      } catch (error) {
+        if (errnoCode(error) === 'ENOENT') return;
+        throw new ApiError('CONFLICT', 'The untracked file could not be removed during revert', {
+          path: relative,
+        });
+      }
+    } finally {
+      if (finalHandle) await finalHandle.close().catch(() => undefined);
+    }
+  } finally {
+    if (current) await current.close().catch(() => undefined);
+  }
 }
 
 function normalizeRevertPath(rootPath: string, raw: string): string {
@@ -684,6 +882,10 @@ export async function revertWorkspaceChanges(
   input: RevertWorkspaceChangesInput,
 ): Promise<RevertWorkspaceChangesResult> {
   const rootPath = assertInsideWorkspaces(input.root);
+  assertTrustedReadRootSync(
+    rootPath,
+    input.workspaceSlug !== undefined ? { workspaceSlug: input.workspaceSlug } : {},
+  );
   const current = await getDiff(input.workspaceId, rootPath);
 
   if (
@@ -733,7 +935,7 @@ export async function revertWorkspaceChanges(
 
     const untracked = entry.index === '?' && entry.worktree === '?';
     if (untracked) {
-      await removeReviewedUntrackedFile(rootPath, target);
+      await removeReviewedUntrackedFile(rootPath, target, input.workspaceSlug);
       continue;
     }
 
@@ -747,7 +949,7 @@ export async function revertWorkspaceChanges(
     if (await pathExistsInHead(rootPath, target)) {
       await runGit(['checkout', 'HEAD', '--', target], { context: workspaceGitContext(rootPath) });
     } else {
-      await removeReviewedUntrackedFile(rootPath, target);
+      await removeReviewedUntrackedFile(rootPath, target, input.workspaceSlug);
     }
   }
 
@@ -1403,6 +1605,13 @@ export async function shipPullRequest(
   input: ShipPullRequestInput,
   dependencies: ShipDependencies = {},
 ): Promise<ShippedPullRequest> {
+  const branchCheck = branchNameSchema.safeParse(input.branchName);
+  if (!branchCheck.success) {
+    throw new ApiError('VALIDATION_ERROR', 'Invalid git branch name', {
+      field: 'branch_name',
+    });
+  }
+
   if (inFlight.has(input.workspaceId)) {
     throw new ApiError('CONFLICT', 'A shipping operation is already running for this workspace', {
       stage: 'validate',
@@ -1692,7 +1901,7 @@ export async function shipPullRequest(
     let pushAttempted = false;
 
     try {
-      await runGit(['checkout', '-b', input.branchName], {
+      await runGit(['checkout', '-b', input.branchName, '--'], {
         context: workspaceGitContext(input.root),
       });
       created = true;
@@ -1775,12 +1984,12 @@ export async function shipPullRequest(
         );
 
         if (created) {
-          await runGit(['checkout', originalBranch], {
+          await runGit(['checkout', originalBranch, '--'], {
             context: workspaceGitContext(input.root),
           }).catch(() => {
             problems.push('checkout');
           });
-          await runGit(['branch', '-D', input.branchName], {
+          await runGit(['branch', '-D', '--', input.branchName], {
             context: workspaceGitContext(input.root),
           }).catch(() => {
             problems.push('branch');
@@ -1956,7 +2165,7 @@ export async function shipPullRequest(
     }
 
     // Leave the checkout on the default branch so the next diff is clean.
-    await runGit(['checkout', input.baseBranch], {
+    await runGit(['checkout', input.baseBranch, '--'], {
       context: workspaceGitContext(input.root),
     }).catch(() => undefined);
 
@@ -2142,9 +2351,9 @@ async function finishShip(input: {
   )?.stdout.trim();
 
   if (currentBranch !== input.base) {
-    await runGit(['checkout', input.base], { context: workspaceGitContext(input.root) }).catch(
-      () => undefined,
-    );
+    await runGit(['checkout', input.base, '--'], {
+      context: workspaceGitContext(input.root),
+    }).catch(() => undefined);
 
     const restored = (
       await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], {

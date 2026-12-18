@@ -13,6 +13,7 @@ import {
   getProviderModels,
   type ProviderModelsFetcher,
 } from '../services/provider-models.service.js';
+import { assertProviderDestinationAllowed } from '../services/provider-destination.js';
 import {
   clearDefaultProviders,
   countProviders,
@@ -42,6 +43,19 @@ function validationDetails(error: {
       message: issue.message,
     })),
   };
+}
+
+async function assertServerProviderBaseUrl(baseUrl: string): Promise<void> {
+  try {
+    await assertProviderDestinationAllowed(baseUrl);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'SANDBOX_VIOLATION') {
+      throw new ApiError('VALIDATION_ERROR', 'Invalid provider payload', {
+        issues: [{ path: 'base_url', message: error.message }],
+      });
+    }
+    throw error;
+  }
 }
 
 export interface ProviderRouteOptions {
@@ -98,6 +112,7 @@ export function createProviderRoutes(options: ProviderRouteOptions = {}): Hono {
     }
 
     const input = parsed.data;
+    await assertServerProviderBaseUrl(input.base_url);
 
     // Names and slugs stay reserved even after a soft delete.
     if (findProviderByNameIncludingDeleted(input.name)) {
@@ -165,6 +180,7 @@ export function createProviderRoutes(options: ProviderRouteOptions = {}): Hono {
     }
 
     const input = parsed.data;
+    if (input.base_url !== undefined) await assertServerProviderBaseUrl(input.base_url);
 
     if (input.name !== undefined && input.name !== existing.name) {
       const clash = findProviderByNameIncludingDeleted(input.name);

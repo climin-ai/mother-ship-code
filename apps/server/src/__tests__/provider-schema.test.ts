@@ -39,3 +39,56 @@ describe('provider base_url schemes', () => {
     );
   });
 });
+
+describe('AUD-04 provider base_url SSRF targets', () => {
+  it.each([
+    'http://169.254.169.254/latest/meta-data/',
+    'http://2852039166/latest/meta-data/',
+    'http://0xa9fea9fe/latest/meta-data/',
+    'http://0251.0376.0251.0376/latest/meta-data/',
+    'http://169.254.43518/latest/meta-data/',
+    'http://[::ffff:169.254.169.254]/',
+    'http://[::ffff:a9fe:a9fe]/',
+    'http://[fe80::1]/',
+    'http://[febf::1]/',
+    'http://[fd00:ec2::254]/',
+    'http://metadata.google.internal/computeMetadata/v1/',
+    'http://METADATA.GOOGLE.INTERNAL./computeMetadata/v1/',
+    'http://metadata.goog/',
+    'http://metadata.azure.com/',
+    'http://runner:3001/exec',
+    'http://caddy:2019/',
+    'http://app:3000/',
+  ])('rejects metadata/internal target %s', (base_url) => {
+    expect(providerCreateSchema.safeParse({ ...BASE, base_url }).success).toBe(false);
+  });
+
+  it.each([
+    'http://localhost:11434/v1',
+    'http://127.0.0.1:11434/v1',
+    'http://[::1]:11434/v1',
+    'http://gateway.internal:8080/v1',
+    'http://10.20.30.40:8000/v1',
+    'https://api.fireworks.ai/inference/v1',
+  ])('keeps self-hosted and public target %s allowed', (base_url) => {
+    expect(providerCreateSchema.safeParse({ ...BASE, base_url }).success).toBe(true);
+  });
+
+  it('canonicalizes an allowed URL', () => {
+    const parsed = providerCreateSchema.safeParse({
+      ...BASE,
+      base_url: '  HTTP://127.0.0.1:11434/v1  ',
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.base_url).toBe('http://127.0.0.1:11434/v1');
+  });
+
+  it('rejects userinfo credentials in a provider URL', () => {
+    expect(
+      providerCreateSchema.safeParse({
+        ...BASE,
+        base_url: 'http://user:secret@127.0.0.1:11434/v1',
+      }).success,
+    ).toBe(false);
+  });
+});

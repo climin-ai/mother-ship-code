@@ -413,3 +413,109 @@ describe('B2 workspace read endpoint containment', () => {
     }
   });
 });
+
+describe('AUD-05 workspace root binding for revert and purge', () => {
+  async function createDemo(): Promise<{ id: string; localPath: string }> {
+    const response = await createWorkspace('aud05-demo', 'ghp_synthetic_aud05_token');
+    expect(response.status).toBe(201);
+    const payload = (await response.json()) as { id: string };
+    return { id: payload.id, localPath: path.join(config.workspacesDir, 'aud05-demo') };
+  }
+
+  function expectSanitized(text: string, extra: string[] = []): void {
+    expect(text).not.toContain(config.workspacesDir);
+    expect(text).not.toContain(tempRoot);
+    for (const value of extra) expect(text).not.toContain(value);
+    expect(text).not.toMatch(/ENOENT|EACCES|ENOTDIR/);
+  }
+
+  it('refuses revert and purge when the workspace root is a symlink', async () => {
+    const { id, localPath } = await createDemo();
+    const sibling = path.join(config.workspacesDir, 'aud05-sibling');
+    await fs.mkdir(path.join(sibling, '.git'), { recursive: true });
+    await fs.writeFile(path.join(sibling, 'keep.txt'), 'sibling-secret\n');
+    await fs.rm(localPath, { recursive: true, force: true });
+    await fs.symlink(sibling, localPath);
+
+    try {
+      const revert = await api(`/api/v1/workspaces/${id}/revert`, {
+        method: 'POST',
+        body: JSON.stringify({ snapshot_id: 'any-snapshot' }),
+      });
+      expect(revert.status).toBe(403);
+      const revertText = await revert.text();
+      expect(JSON.parse(revertText)).toMatchObject({ error: { code: 'SANDBOX_VIOLATION' } });
+      expectSanitized(revertText, [sibling]);
+
+      const purge = await api(`/api/v1/workspaces/${id}?purge_files=true`, { method: 'DELETE' });
+      expect(purge.status).toBe(403);
+      const purgeText = await purge.text();
+      expect(JSON.parse(purgeText)).toMatchObject({ error: { code: 'SANDBOX_VIOLATION' } });
+      expectSanitized(purgeText, [sibling]);
+      expect(await fs.readFile(path.join(sibling, 'keep.txt'), 'utf8')).toBe('sibling-secret\n');
+
+      const row = getDb().prepare('SELECT deleted_at FROM workspaces WHERE id = ?').get(id) as
+        { deleted_at: string | null } | undefined;
+      expect(row?.deleted_at).toBeNull();
+    } finally {
+      await fs.unlink(localPath).catch(() => undefined);
+      await fs.rm(sibling, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+
+  it('refuses revert and purge when local_path contradicts the stored slug', async () => {
+    const { id, localPath } = await createDemo();
+    const sibling = path.join(config.workspacesDir, 'aud05-contradictory');
+    await fs.mkdir(path.join(sibling, '.git'), { recursive: true });
+    await fs.writeFile(path.join(sibling, 'keep.txt'), 'contradictory-secret\n');
+    try {
+      getDb().prepare('UPDATE workspaces SET local_path = ? WHERE id = ?').run(sibling, id);
+
+      const revert = await api(`/api/v1/workspaces/${id}/revert`, {
+        method: 'POST',
+        body: JSON.stringify({ snapshot_id: 'any-snapshot' }),
+      });
+      expect(revert.status).toBe(403);
+      expect(JSON.parse(await revert.text())).toMatchObject({
+        error: { code: 'SANDBOX_VIOLATION' },
+      });
+
+      const purge = await api(`/api/v1/workspaces/${id}?purge_files=true`, { method: 'DELETE' });
+      expect(purge.status).toBe(403);
+      expect(JSON.parse(await purge.text())).toMatchObject({
+        error: { code: 'SANDBOX_VIOLATION' },
+      });
+      expect(await fs.readFile(path.join(sibling, 'keep.txt'), 'utf8')).toBe(
+        'contradictory-secret\n',
+      );
+    } finally {
+      getDb().prepare('UPDATE workspaces SET local_path = ? WHERE id = ?').run(localPath, id);
+      await fs.rm(sibling, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+
+  it('keeps purge idempotent when the workspace directory is genuinely missing', async () => {
+    const { id, localPath } = await createDemo();
+    await fs.rm(localPath, { recursive: true, force: true });
+
+    const purge = await api(`/api/v1/workspaces/${id}?purge_files=true`, { method: 'DELETE' });
+    expect(purge.status).toBe(200);
+    await expect(purge.json()).resolves.toMatchObject({
+      deleted: true,
+      id,
+      files_purged: false,
+    });
+  });
+
+  it('returns 404 for revert when the workspace checkout is missing', async () => {
+    const { id, localPath } = await createDemo();
+    await fs.rm(localPath, { recursive: true, force: true });
+
+    const revert = await api(`/api/v1/workspaces/${id}/revert`, {
+      method: 'POST',
+      body: JSON.stringify({ snapshot_id: 'any-snapshot' }),
+    });
+    expect(revert.status).toBe(404);
+    expectSanitized(await revert.text());
+  });
+});

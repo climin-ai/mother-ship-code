@@ -402,7 +402,7 @@ export function shouldClearShipped(
  * `shouldClearShipped` and restores the full diff card.
  */
 export function showShippedSummary(
-  shipped: { number: number; url: string } | null,
+  shipped: { number: number; url: string | null } | null,
   filesChanged: number,
 ): boolean {
   return Boolean(shipped && filesChanged === 0);

@@ -258,7 +258,7 @@ export function createWorkspaceRoutes(): Hono {
     }
 
     const purge = c.req.query('purge_files') === 'true';
-    const filesPurged = purge ? purgeWorkspaceFiles(existing.local_path) : false;
+    const filesPurged = purge ? purgeWorkspaceFiles(existing.local_path, existing.slug) : false;
 
     softDeleteWorkspace(id);
     // F7: every session in this workspace loses its attachments too.
@@ -294,6 +294,8 @@ export function createWorkspaceRoutes(): Hono {
       throw new ApiError('NOT_FOUND', 'Workspace not found');
     }
 
+    assertReadableWorkspaceRoot(existing);
+
     if (!workspaceCheckoutExists(existing.local_path)) {
       throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
     }
@@ -314,6 +316,7 @@ export function createWorkspaceRoutes(): Hono {
       await revertWorkspaceChanges({
         workspaceId: id,
         root: existing.local_path,
+        workspaceSlug: existing.slug,
         snapshotId: parsed.data.snapshot_id,
         ...(parsed.data.paths ? { paths: parsed.data.paths } : {}),
       }),

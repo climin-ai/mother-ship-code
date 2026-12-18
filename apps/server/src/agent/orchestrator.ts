@@ -56,6 +56,10 @@ import {
 import type { AttachmentMetadata } from '@mothership/shared';
 import { readRepoInstructions } from '../services/files.service.js';
 import {
+  assertProviderDestinationAllowed,
+  createSafeProviderFetch,
+} from '../services/provider-destination.js';
+import {
   deploymentBlockedReason,
   requiresApproval,
   runTool,
@@ -410,6 +414,9 @@ async function buildModelMessages(input: {
 }
 
 export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
+  // AUD-04: validate the destination (and DNS result) before any provider request.
+  await assertProviderDestinationAllowed(input.provider.base_url);
+
   const startedAt = Date.now();
   const runId = randomUUID();
   const contextLimit = getContextLimit(input.provider.slug, input.modelId) ?? null;
@@ -446,6 +453,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     baseURL: input.provider.base_url,
     ...(apiKey ? { apiKey } : {}),
     includeUsage: true,
+    fetch: createSafeProviderFetch(),
   });
 
   /**

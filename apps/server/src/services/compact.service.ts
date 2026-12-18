@@ -19,6 +19,10 @@ import {
 } from '../db/queries.js';
 import { redactForLog } from '../lib/redact.js';
 import { getDiff } from './diff.service.js';
+import {
+  assertProviderDestinationAllowed,
+  createSafeProviderFetch,
+} from './provider-destination.js';
 import { resolveModelId } from './session-model.js';
 
 /**
@@ -113,17 +117,21 @@ function buildCompactPrompt(transcript: string, diffSummary: string): string {
   ].join('\n');
 }
 
-async function defaultCompactSummarizer(input: CompactSummarizerInput): Promise<string> {
-  const apiKey = input.provider.api_key_encrypted
-    ? decryptSecret(input.provider.api_key_encrypted)
-    : undefined;
-  const compatible = createOpenAICompatible({
-    name: 'mothership-compact',
-    baseURL: input.provider.base_url,
-    ...(apiKey ? { apiKey } : {}),
-  });
-
+export async function defaultCompactSummarizer(input: CompactSummarizerInput): Promise<string> {
   try {
+    // AUD-04: validate destination/DNS before constructing the provider client.
+    await assertProviderDestinationAllowed(input.provider.base_url);
+
+    const apiKey = input.provider.api_key_encrypted
+      ? decryptSecret(input.provider.api_key_encrypted)
+      : undefined;
+    const compatible = createOpenAICompatible({
+      name: 'mothership-compact',
+      baseURL: input.provider.base_url,
+      ...(apiKey ? { apiKey } : {}),
+      fetch: createSafeProviderFetch(),
+    });
+
     const result = await generateText({
       model: compatible(input.modelId),
       system: COMPACT_SYSTEM_PROMPT,

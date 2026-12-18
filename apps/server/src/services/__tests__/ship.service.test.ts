@@ -329,6 +329,18 @@ afterAll(() => {
 });
 
 describe('D5 review integrity', () => {
+  it('rejects branch names beginning with a hyphen before touching git', async () => {
+    await fs.writeFile(path.join(root, 'README.md'), 'hello\nchanged\n');
+    const diff = await getDiff(workspaceId, root);
+
+    await expect(
+      shipPullRequest(shipInput(diff.snapshot_id as string, '-evil')),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(await headBranch()).toBe(DEFAULT_BRANCH);
+    expect(await git(['branch', '--list'])).not.toContain('-evil');
+    expect(script.created).toHaveLength(0);
+  });
+
   it('ships exactly the reviewed files', async () => {
     await fs.writeFile(path.join(root, 'README.md'), 'hello\nchanged\n');
     const diff = await getDiff(workspaceId, root);

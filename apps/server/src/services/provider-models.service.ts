@@ -2,7 +2,6 @@ import {
   isVisionSupported,
   MODEL_CATALOGS,
   PROVIDER_MODEL_INPUTS,
-  providerBaseUrlSchema,
   REASONING_EFFORTS,
   type ProviderModelInput,
   type ProviderModelOption,
@@ -13,6 +12,11 @@ import {
 import { decryptSecret } from '../auth/crypto.js';
 import type { ProviderRow } from '../db/queries.js';
 import { redactForLog } from '../lib/redact.js';
+import {
+  assertProviderDestinationAllowed,
+  createSafeProviderFetch,
+  type ProviderDnsLookup,
+} from './provider-destination.js';
 
 /**
  * G4 — live provider model discovery.
@@ -39,6 +43,8 @@ export type ProviderModelsFetcher = (input: string, init: RequestInit) => Promis
 export interface ProviderModelsOptions {
   fetcher?: ProviderModelsFetcher;
   timeoutMs?: number;
+  /** Test seam for deterministic DNS-resolution checks. */
+  lookup?: ProviderDnsLookup;
 }
 
 type ProviderIdentity = Pick<ProviderRow, 'slug' | 'default_model'>;
@@ -421,14 +427,17 @@ export async function getProviderModels(
   }
 
   try {
-    const parsedUrl = providerBaseUrlSchema.safeParse(provider.base_url);
-    if (!parsedUrl.success) {
-      throw new Error('Provider base URL must be an http(s) URL');
-    }
+    const destinationUrl = await assertProviderDestinationAllowed(provider.base_url, {
+      ...(options.lookup ? { lookup: options.lookup } : {}),
+    });
 
     const apiKey = decryptSecret(provider.api_key_encrypted);
-    const url = `${parsedUrl.data.replace(/\/+$/, '')}/models`;
-    const fetcher = options.fetcher ?? fetch;
+    const url = `${destinationUrl.toString().replace(/\/+$/, '')}/models`;
+    const fetcher =
+      options.fetcher ??
+      createSafeProviderFetch({
+        ...(options.lookup ? { lookup: options.lookup } : {}),
+      });
     const timeoutMs = options.timeoutMs ?? PROVIDER_MODELS_TIMEOUT_MS;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -454,6 +463,9 @@ export async function getProviderModels(
         timeout,
       ]);
 
+      if (response.status >= 300 && response.status < 400) {
+        throw new Error('Provider models redirect refused');
+      }
       if (!response.ok) {
         throw new Error(`Provider models request failed with status ${response.status}`);
       }

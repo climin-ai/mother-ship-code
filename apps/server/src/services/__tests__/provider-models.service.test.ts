@@ -341,3 +341,71 @@ describe('G4 provider-models service', () => {
     ]);
   });
 });
+
+describe('AUD-04 provider models SSRF protections', () => {
+  it.each([
+    'http://169.254.169.254/latest/meta-data',
+    'http://[::ffff:a9fe:a9fe]/',
+    'http://[fe80::1]/',
+    'http://[fd00:ec2::254]/',
+    'http://metadata.google.internal/computeMetadata/v1',
+    'http://runner:3001/exec',
+  ])('refuses metadata/internal base URL %s without calling the fetcher', async (base_url) => {
+    const fetcher = vi.fn<ProviderModelsFetcher>();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const result = await getProviderModels(providerRow({ base_url }), { fetcher });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(result.source).toBe('fallback');
+      expect(result.warning).toBe(PROVIDER_MODELS_FALLBACK_WARNING);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('refuses a hostname that resolves to a metadata address without calling the fetcher', async () => {
+    const fetcher = vi.fn<ProviderModelsFetcher>();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const result = await getProviderModels(
+        providerRow({ base_url: 'https://gateway.internal/v1' }),
+        {
+          fetcher,
+          lookup: async () => [{ address: '169.254.169.254', family: 4 }],
+        },
+      );
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(result.source).toBe('fallback');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('keeps loopback gateways allowed and checks redirect status defensively', async () => {
+    const fetcher = vi.fn<ProviderModelsFetcher>(async () => jsonResponse({ data: [] }));
+    const loopback = await getProviderModels(
+      providerRow({ base_url: 'http://127.0.0.1:11434/v1' }),
+      { fetcher },
+    );
+    expect(loopback.source).toBe('live');
+    expect(fetcher.mock.calls[0]?.[0]).toBe('http://127.0.0.1:11434/v1/models');
+
+    const redirectFetcher = vi.fn<ProviderModelsFetcher>(
+      async () =>
+        new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/' } }),
+    );
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const redirected = await getProviderModels(
+        providerRow({ base_url: 'https://gateway.internal/v1' }),
+        {
+          fetcher: redirectFetcher,
+          lookup: async () => [{ address: '10.0.0.5', family: 4 }],
+        },
+      );
+      expect(redirected.source).toBe('fallback');
+    } finally {
+      log.mockRestore();
+    }
+  });
+});

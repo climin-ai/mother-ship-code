@@ -282,6 +282,124 @@ describe('G7.5 revertWorkspaceChanges', () => {
       }),
     ).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
   });
+
+  it('reverts an untracked file in a nested directory', async () => {
+    await fs.mkdir(path.join(root, 'nested', 'deep'), { recursive: true });
+    await fs.writeFile(path.join(root, 'nested', 'deep', 'untracked.txt'), 'nested\n');
+
+    const diff = await getDiff('ws-revert', root);
+    expect(diff.snapshot_id).not.toBeNull();
+
+    const result = await revertWorkspaceChanges({
+      workspaceId: 'ws-revert',
+      root,
+      snapshotId: diff.snapshot_id!,
+      paths: ['nested/deep/untracked.txt'],
+    });
+    expect(result.reverted_paths).toEqual(['nested/deep/untracked.txt']);
+    await expect(fs.stat(path.join(root, 'nested', 'deep', 'untracked.txt'))).rejects.toThrow();
+  });
+
+  it('does not follow a parent symlink swapped in before untracked unlink', async () => {
+    const parentDir = path.join(root, 'dir');
+    await fs.mkdir(parentDir, { recursive: true });
+    await fs.writeFile(path.join(parentDir, 'untracked.txt'), 'inside-original\n');
+
+    const diff = await getDiff('ws-revert', root);
+    expect(diff.snapshot_id).not.toBeNull();
+
+    const outsideDir = path.join(path.dirname(root), 'outside-revert-dir');
+    const backupDir = path.join(path.dirname(root), 'backup-revert-dir');
+    await fs.mkdir(outsideDir, { recursive: true });
+    const outsideFile = path.join(outsideDir, 'untracked.txt');
+    await fs.writeFile(outsideFile, 'outside-sentinel\n');
+
+    const originalUnlink = fs.unlink.bind(fs);
+    let triggered = false;
+    const spy = vi.spyOn(fs, 'unlink').mockImplementation((async (
+      target: Parameters<typeof fs.unlink>[0],
+    ) => {
+      if (!triggered && String(target).includes('/proc/self/fd/')) {
+        triggered = true;
+        fsSync.renameSync(parentDir, backupDir);
+        fsSync.symlinkSync(outsideDir, parentDir);
+      }
+      return originalUnlink(target);
+    }) as typeof fs.unlink);
+
+    try {
+      const result = await revertWorkspaceChanges({
+        workspaceId: 'ws-revert',
+        root,
+        snapshotId: diff.snapshot_id!,
+        paths: ['dir/untracked.txt'],
+      });
+      expect(result.reverted).toBe(true);
+      expect(triggered).toBe(true);
+      expect(await fs.readFile(outsideFile, 'utf8')).toBe('outside-sentinel\n');
+      await expect(fs.stat(path.join(backupDir, 'untracked.txt'))).rejects.toThrow();
+    } finally {
+      spy.mockRestore();
+      await fs.unlink(parentDir).catch(() => undefined);
+      await fs.rm(backupDir, { recursive: true, force: true }).catch(() => undefined);
+      await fs.rm(outsideDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+});
+
+describe('AUD-05 workspace slug binding for revert', () => {
+  it('rejects contradictory and symlinked roots before mutating files', async () => {
+    const slug = `revert-slug-${Date.now().toString(36)}`;
+    const slugRoot = path.join(config.workspacesDir, slug);
+    await fs.mkdir(slugRoot, { recursive: true });
+    try {
+      execFileSync('git', ['init', '-q', '-b', DEFAULT_BRANCH], { cwd: slugRoot });
+      await fs.writeFile(path.join(slugRoot, 'README.md'), 'hello\n');
+      await runGit(['add', '-A'], { cwd: slugRoot });
+      await runGit(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], {
+        cwd: slugRoot,
+      });
+      await fs.writeFile(path.join(slugRoot, 'README.md'), 'changed\n');
+      const diff = await getDiff('ws-slug', slugRoot);
+      expect(diff.snapshot_id).not.toBeNull();
+
+      await expect(
+        revertWorkspaceChanges({
+          workspaceId: 'ws-slug',
+          root: slugRoot,
+          workspaceSlug: 'different-slug',
+          snapshotId: diff.snapshot_id!,
+        }),
+      ).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+
+      const link = path.join(path.dirname(slugRoot), `${slug}-link`);
+      await fs.symlink(slugRoot, link);
+      try {
+        await expect(
+          revertWorkspaceChanges({
+            workspaceId: 'ws-slug',
+            root: link,
+            workspaceSlug: slug,
+            snapshotId: diff.snapshot_id!,
+          }),
+        ).rejects.toMatchObject({ code: 'SANDBOX_VIOLATION' });
+        expect(await fs.readFile(path.join(slugRoot, 'README.md'), 'utf8')).toBe('changed\n');
+
+        const ok = await revertWorkspaceChanges({
+          workspaceId: 'ws-slug',
+          root: slugRoot,
+          workspaceSlug: slug,
+          snapshotId: diff.snapshot_id!,
+        });
+        expect(ok.reverted).toBe(true);
+        expect(await fs.readFile(path.join(slugRoot, 'README.md'), 'utf8')).toBe('hello\n');
+      } finally {
+        await fs.unlink(link).catch(() => undefined);
+      }
+    } finally {
+      await fs.rm(slugRoot, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
 });
 
 describe('B2 diff review containment', () => {
