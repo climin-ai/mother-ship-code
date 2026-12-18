@@ -2,7 +2,7 @@
 
 > Live product: <https://mothership.zvirox.in>
 > Source: <https://github.com/climin-ai/mother-ship-code>
-> Current production application release: commit `b89eab5` (Phase G G1–G9 + C2, self-hosted Geist typography, R1–R42 UI polish, R3.3 Settings/Tour disclosure and keyboard-focus corrections, Slice G9 Code/Chat dual mode + docked Document Canvas + Markdown export, Security A–B4 hardening, and dependency maintenance, 18 Dec 2026; previous production release `cbf45c5`)
+> Current production application release: commit `df31feb` (Blocker 1 vision-bundle fix: inline data-URL decoding and fail-closed `experimental_download` guard; built on `b89eab5` with Phase G G1–G9 + C2, self-hosted Geist typography, R1–R42 UI polish, R3.3 Settings/Tour disclosure and keyboard-focus corrections, Slice G9 Code/Chat dual mode + docked Document Canvas + Markdown export, and Security A–B4 hardening plus dependency maintenance, 18 Dec 2026; previous production release `b89eab5`, docs commit `b7a27b7`)
 
 ---
 
@@ -61,8 +61,7 @@ VPS.
 Nexus is configured with the `auto` (Nexus Auto) model. Streaming inference was
 historically measured at up to **1,036 tok/s** on `https://mothership.zvirox.in`
 (throughput excluding tool time) during earlier live verification. Actual Nexus
-Auto inference on the current `b89eab5` release remains an R3.4 (Stage 2B)
-pre-record check. Tokens, tool calls, usage, and context telemetry stream into the canvas
+Auto inference on the current `df31feb` release was re-verified live on 18 Dec 2026 at **582.35 tok/s** (run `completed`, 7,793 output tokens). Tokens, tool calls, usage, and context telemetry stream into the canvas
 in real time.
 
 **Launch features shipped in Phase G (G1–G8 + C2) and the R1–R42 correction cycle.**
@@ -91,6 +90,7 @@ in real time.
   client-abort process-tree kill, and a safe child environment allowlist.
 * **G9 dual-mode Code/Chat workspace:** a sidebar Code Mode / Chat Mode switcher, repo-free Chat Mode sessions with a toolless system prompt, per-session docked **Document Canvas** (Preview/Edit, presets, Copy, `Export .md`), transcript **Export .md**, and responsive desktop/mobile Dark/Light rendering.
 * **Security A–B4 hardening:** Git trust boundary/canonical repository identity/argv-free askpass credential transport (Security A), write-path containment (B1), read-path containment (B2), proxy-aware rate limiting/sliding JWT rotation/header and error sanitization/SSRF guard/Git revert containment/PR URL UI check (B3 batches 1–2), and dependency upgrades (`zod@4.6.7`, `@hono/node-server@2.1.13`, `vitest@4.1.12`, `vite@6.4.6`, `esbuild@0.25.12`) reducing `pnpm audit` from 36 to 18 advisories with 0 critical (remaining transitive `undici@5.29.0`/`@fastify/busboy` documented in `SECURITY.md` §3.13).
+* **Blocker 1 vision-bundle fix:** `orchestrator.ts` decodes inline base64 data URLs to `Uint8Array` before `streamText` and supplies a fail-closed `experimental_download` guard (`safeInlineMediaDownload`) that decodes data URLs in-process and refuses external media URLs. This prevents the bundled production server from dynamically resolving `undici` for inline vision attachments; unit and bundled-server regression tests cover the exact `/app/dist/index.js` layout.
 * **G8 workspace & visual polish:** responsive tabbed workspace shell with a
   resizable 180–380px sidebar, container-aware sub-header/composer/diff layout,
   docked/overlay `VPS Files` drawer and mobile-safe shell, Option A responsive
@@ -126,9 +126,10 @@ Text/code files and PNG/JPEG/WebP images can be attached in the composer
 (picker, drag-drop, or paste). Text is sent as bounded context; images are
 normalized (≤1568 px, EXIF/metadata stripped) and sent as previews only when the
 selected model supports vision. `fireworks/auto` (**Nexus Auto**) was
-live-verified with image input during G2 on 16 December 2026. End-to-end
-screenshot vision on the current application release `b89eab5` remains an R3.4
-(Stage 2B) pre-record verification requirement. Custom/unknown models fall back safely
+live-verified with image input during G2 on 16 December 2026, and end-to-end
+screenshot vision was re-verified live on `df31feb` on 18 December 2026 with
+`design-notes.md` + `status-reference.png` (run `completed` at 582.35 tok/s, no
+`AI_DownloadError`/`undici` failure). Custom/unknown models fall back safely
 with an honest text notice rather than sending bytes they cannot use. Cards
 persist in the conversation with authorized previews and downloads.
 
@@ -144,8 +145,9 @@ the isolated C2 `runner` sidecar — never in the app container. Historical
 verification confirmed the runner has no `/app/data`, no SQLite, no
 `MOTHERSHIP_ENCRYPTION_KEY` / `MOTHERSHIP_JWT_SECRET` / admin password, and no
 provider keys or PATs, and that its child `env` contains zero `MOTHERSHIP_*` or
-`RUNNER_*` values. The current `b89eab5` release Stage 2A deployment (18 Dec
-2026) directly re-verified the hardened Compose posture: `app` and `runner`
+`RUNNER_*` values. The current `df31feb` production deployment (rebuilt 18 Dec
+2026; Stage 2A hardening posture first verified on `b89eab5`) directly
+re-verified the hardened Compose posture: `app` and `runner`
 both run as `10001:10001` with `read_only: true`, `cap_drop: [ALL]` and
 `no-new-privileges:true`; only `caddy` publishes host ports (80/443 TCP and
 443 UDP) while `app` and `runner` have empty `PortBindings` and expose no host
@@ -166,10 +168,12 @@ honestly in [`SECURITY.md`](SECURITY.md) §3.1/§3.7. `RUNNER_URL` and
 `run_command_enabled: true` because the isolated runner is configured. Elevated
 filesystem modes (`extended_path`, `full_ssd`) remain unavailable unless
 explicitly provisioned. Authenticated `GET /api/v1/system` returned HTTP 200
-with `run_command_enabled: true` on `b89eab5`; that boolean confirms advertised
-availability, not successful runner command execution. Actual C2 **Shell**
-tool-card command execution and the remaining workspace/demo workflows are
-R3.4 (Stage 2B) pre-record checks below. The demo never claims host-level access;
+with `run_command_enabled: true` on both `b89eab5` and `df31feb`; the `df31feb`
+deployment also re-verified container hardening, mounts, ports, compiled guard
+strings and public endpoints. That boolean confirms advertised availability, not
+successful runner command execution; the actual C2 **Shell** tool-card execution
+was verified live on `df31feb` (`node scripts/verify.mjs`, `EXIT 0`, `PASS
+verification complete`). The demo never claims host-level access;
 shell commands run only inside the C2 runner sidecar.
 
 ### Links
@@ -192,19 +196,21 @@ shell commands run only inside the C2 runner sidecar.
 
 ## 2. 90-second live-VPS demo script
 
-**Recording target:** <https://mothership.zvirox.in> (current application release `b89eab5`; reviewed Stage 2A documentation commit `b7a27b7`; previous production release `cbf45c5`; prior documentation reconciliation `29405aa`)
+**Recording target:** <https://mothership.zvirox.in> (current application release `df31feb`; previous production release `b89eab5`; reviewed Stage 2A documentation commit `b7a27b7`; prior documentation reconciliation `29405aa`)
 **Release verification status (18 Dec 2026):**
 
-**Stage 2B live R3.4 rehearsal status — BLOCKED before recording:**
+**Stage 2B live R3.4 rehearsal status — VERIFIED on `df31feb` (18 Dec 2026):**
 
+* **Current deployed build `df31feb` runtime deployment verified (18 Dec 2026):** normal fast-forward push `b7a27b7..df31feb`; VPS checkout fast-forwarded to `df31feb`; `docker compose build` and `docker compose up -d` recreated `app` and `runner` healthy while `caddy` stayed running; port bindings, `10001:10001` read-only/no-cap/no-new-privileges hardening, runner mounts/tmpfs, zero `MOTHERSHIP_*` env keys, compiled Blocker 1 guard strings, HTTPS endpoints/headers, Caddyfile parity and local asset parity all verified.
+* **Live Stage 2B re-verification on `df31feb` (verified):** fresh isolated login; cloned `orbit-status-demo` with the write-capable scoped PAT; `PLAN.md Queue` `0/1 slices complete` / `verify: node scripts/verify.mjs`; Fireworks Nexus → Nexus Auto (`auto`), **Build**, **Workspace Jail**; uploaded `design-notes.md` + `status-reference.png` in the same turn (HTTP `201` each; normalized preview `1265x1358`, no EXIF/text chunks); exact `/next` SSE completed (`status: completed`) with **582.35 tok/s**, `220,558` input / `7,793` output tokens, `174,716` cache-read tokens, `23,794` context tokens, zero `AI_DownloadError`/`Cannot find module 'undici'`, grouped read-only batches, and an actual C2 runner **Shell** card running `node scripts/verify.mjs` (`EXIT 0`, `PASS verification complete`). Diff was limited to `index.html` (+4) and `styles.css` (+28) implementing the header badge from the reference screenshot. **Changed files** snapshot diff verified; **Discard changes** → **Cancel** preserved the diff; **Commit & Open PR** opened **PR #1** (`feat/status-badge` → `main`, https://github.com/climin-ai/orbit-status-demo/pull/1) in 3.5 s, and **Shipped PR history** displayed `PR #1 · Add service status badge to dashboard header` with `Open PR`. Desktop `1440` and mobile `390` checks (sidebar/drawer, composer, Dark/Light) had `0` console errors, `0` CSP violations, and `0` horizontal overflow. Cleanup closed PR #1, deleted `feat/status-badge`, removed the workspace/session/tombstone, and left `main` at `d3a1b28...` with `0` open PRs and only `main`.
 * **Stage 2A docs commit/push verified:** `b7a27b776f5d5f2fd1fe8a945fcd37e61301494fa2a0dc7d94ad05f1751421ad` (`docs(release): reconcile b89eab5 production verification and recording target`) fast-forwarded `origin/main`; VPS checkout fast-forwarded to `b7a27b7` without rebuilding `app`/`runner` images. `app` and `runner` remain healthy and `caddy` running on the `b89eab5` application build.
 * **Verified live on `b89eab5` in Stage 2B:** fresh isolated login; Fireworks Nexus configured default with `auto` (Nexus Auto); live `/models` discovery (`source: "live"`, 66 models) and `All / Free / Paid` filters (`All (66)`, `Free (0)`, `Paid (0)` with honest empty states); `+ Add Provider` toggle in Provider & Model; Welcome Tour five cards and **Settings → About → Replay Welcome Tour** focus restoration to the Settings button; UI clone of `https://github.com/climin-ai/orbit-status-demo` with the read-capable PAT; workspace tab and active identity; sidebar `plan` badge; `VPS Files` tree (`scripts/verify.mjs`, `AGENTS.md`, `index.html`, `PLAN.md`, `README.md`, `styles.css`), line-numbered `PLAN.md` preview, and `PLAN.md Queue` (`0/1 slices complete`, `verify: node scripts/verify.mjs`).
 * **Verified composer/attachments/telemetry on `b89eab5`:** unified composer focus surface (`2px` outer ring, inner textarea border `0px`, `box-shadow: none`, transparent background, no inner pill); `Shift+Enter` multiline (`line one\nline two`, no send); `@file` palette open/dismiss/select (`@index.html`); `/` palette open/dismiss/select (`/next`); `design-notes.md` and `status-reference.png` uploads returned HTTP `201`; text metadata (`615 B`, 613 characters) and image normalized PNG preview (`1265x1358`, 118,705 bytes, PNG chunks `IHDR/pHYs/IDAT/IEND`, no `eXIf`/`tEXt`/`iTXt`/`zTXt`); `Download` links in `VPS Files` and persistent attachment cards; composer disclosure text verified.
 * **Verified live Nexus Auto inference and C2 runner (text-only fallback session):** because the combined image + `/next` run was blocked before any provider request (see blockers), a separate fresh session with only `design-notes.md` and exact `/next` in **Build** + **Workspace Jail** completed on **Fireworks Nexus → Nexus Auto** at **841.17 tok/s** (`97,832` input / `6,641` output tokens, `68,996` cache-read tokens, `21,314` context tokens; run `completed`). The feed showed grouped read-only tool batches (`Explored 2 files & searches. · PLAN.md`, `Read 2 files index.html · styles.css`) and an actual C2 runner **Shell** card executing `node scripts/verify.mjs` with `EXIT 0` and `PASS verification complete`. Only `index.html` (+4) and `styles.css` (+29) changed (snapshot `ff8f03c2...`), adding the exact `All systems operational` `role="status"` badge with `aria-hidden` status dot and matching CSS. The model explicitly noted that no image was included, so this is **not** vision verification.
 * **Verified Context `/compact` and diff review:** Context & Telemetry showed Session `/next`, Messages `2`, Provider `Fireworks Nexus`, Model `auto`, Context Limit `unavailable`, Total Tokens `104,473`, Cache Tokens `68,996`, Total Cost `unavailable`, Raw Message Log rows `2`, Context Ring `Context usage unavailable`; **Compact** created continuation session `Compact: /next` in ~2.1 s with `## Goal`, `## Completed Work`, `## Files Changed`, `## Remaining Next Steps`. The inline **Changed files** card showed the snapshot-bound `2`-file `+33` diff; **Discard changes** opened the confirmation dialog and **Cancel** preserved the diff.
 * **Verified appearance:** **Settings → Appearance** defaulted to Dark; switching to Light re-rendered the active workspace in Light at desktop `1440` and mobile `390` with no horizontal overflow, then switching back to Dark restored the default. Zero unexpected console/network errors and zero CSP violations were observed across Stage 2B checks.
-* **BLOCKER 1 — live Nexus Auto screenshot vision failed on the `b89eab5` production bundle:** with `design-notes.md` + `status-reference.png` attached, `/next` failed before any provider call with `UPSTREAM_ERROR` (`duration_ms: 23`, `0` tokens, no edits). Server log: `[agent] upstream error AI_DownloadError: Failed to download data:image/…[redacted]: Error: Cannot find module 'undici'`; `Require stack: - /app/dist/index.js`. In the production container, `undici@5.29.0` exists only under `/app/node_modules/.pnpm/undici@5.29.0/node_modules/undici` and is not resolvable from `/app/dist/index.js`. **Root-cause fix implemented locally (awaiting deployment/re-verification):** `orchestrator.ts` now decodes inline data URLs to `Uint8Array` before `streamText` and supplies a fail-closed `experimental_download` guard; the bundled regression test passes with no resolvable `undici`. Production `b89eab5` is unchanged until the fix is committed, deployed and re-verified, so live screenshot vision is **not yet verified** and recording must wait.
-* **BLOCKER 2 — temporary repository-scoped PAT lacks push permission:** the current PAT can read/clone `climin-ai/orbit-status-demo` but `git push --dry-run` using the app's hardened Git environment returns HTTP `403` `Permission to climin-ai/orbit-status-demo.git denied to zvirox`. **Commit & Open PR** therefore rolled back with “The branch could not be pushed. Your changes are still in the workspace.” No branch, PR, or Shipped PR history entry was created. Replace the PAT with one that has `Contents: Read & write` and `Pull requests: Read & write` for `orbit-status-demo` before recording.
+* **Historical Blocker 1 — live Nexus Auto screenshot vision failed on `b89eab5`:** with `design-notes.md` + `status-reference.png` attached, `/next` failed before any provider call with `UPSTREAM_ERROR` (`duration_ms: 23`, `0` tokens, no edits). Server log: `[agent] upstream error AI_DownloadError: Failed to download data:image/…[redacted]: Error: Cannot find module 'undici'`; `Require stack: - /app/dist/index.js`. **Resolved on `df31feb`:** `orchestrator.ts` now decodes inline data URLs to `Uint8Array` before `streamText` and supplies a fail-closed `experimental_download` guard; the bundled regression test passes with no resolvable `undici`, `/app/dist/index.js` contains the guard strings, and live screenshot vision was re-verified on `df31feb` (see Stage 2B re-verification bullet).
+* **Historical Blocker 2 — read-only PAT could not push:** the earlier PAT could read/clone `climin-ai/orbit-status-demo` but `git push --dry-run` returned HTTP `403` `Permission to climin-ai/orbit-status-demo.git denied to zvirox`, and **Commit & Open PR** rolled back. **Resolved for rehearsal on `df31feb`:** the write-capable scoped PAT succeeded (`git push --dry-run` exit 0) and opened PR #1; the PR was closed and `feat/status-badge` deleted during cleanup. Rotate/replace the temporary PAT for the actual recording and revoke it afterward.
 * **Cleanup verified:** rehearsal workspace deleted with `?purge_files=true` (`files_purged: true`); all rehearsal/test sessions deleted; logout HTTP `200`; cookies/localStorage/sessionStorage cleared; temporary browser profile removed. `GET /api/v1/workspaces` and `/api/v1/sessions` returned `total: 0`; `/workspaces/orbit-status-demo` is absent; `/app/data/attachments` is empty; no `.git-auth-*` helpers remain; `climin-ai/orbit-status-demo` remains at baseline `d3a1b2847d7be257cdcb0ac79392e803b07854ce` with no PRs or extra branches.
 
 **Verified on `b89eab5` in Stage 2A:**
@@ -217,13 +223,13 @@ shell commands run only inside the C2 runner sidecar.
 * Public desktop 1440 and mobile 390 Dark/Light login render with Geist Sans/Mono loaded, no horizontal overflow, and 0 unexpected console/CSP/network errors (only expected anonymous `GET /api/v1/auth/me` 401).
 * Fresh isolated browser login succeeded once (no failed attempts and no brute-force triggering): `mothership_session` is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`; `GET /api/v1/system` returned HTTP 200 with `run_command_enabled: true`; G9 Code/Chat toggle, Chat Mode, docked Document Canvas (Preview/Edit/Export `.md`), and Dark/Light workspace shell rendered without errors or overflow; logged out and cleared temporary browser state without creating permanent workspaces.
 
-**Still pending before recording (R3.4 / Stage 2B pre-record checks):**
-* Commit/deploy/re-verify the local screenshot-vision fix (inline data-URL decoding + `experimental_download` guard; bundled regression passing locally) and re-run the combined `design-notes.md` + `status-reference.png` + `/next` check on Nexus Auto against production.
-* Provide a write-capable repository-scoped PAT (`Contents: Read & write`, `Pull requests: Read & write`) and re-run **Commit & Open PR**, GitHub PR verification, and **Shipped PR history**.
+**Still pending before recording (operator-only pre-record items):**
 * Confirm the Fireworks Nexus account spending limit is active (provider key and live `/models` are configured; spending-limit state was not independently verified via API).
-* Full desktop/mobile interaction rehearsal beyond the verified Appearance switch, plus the 90-second dry-run beats once both blockers are fixed.
+* Rotate/replace the temporary write-capable PAT for the actual recording, then revoke it immediately after recording.
+* Screen recording layout excludes browser devtools/network panels that could reveal cookies, tokens, headers, `.env`, API keys, PATs, or `RUNNER_SHARED_SECRET`.
+* Dry-run the 90-second beats once in a fresh recording session.
 
-The live runner shell check is now verified on `b89eab5` through an actual Mothership C2 **Shell** tool card (`node scripts/verify.mjs`, `PASS verification complete`). The current application release has **not** completed live image vision or PR shipping; those remain R3.4 (Stage 2B) pre-record checks below.
+The live runner shell check and live screenshot-vision `/next` are verified on `df31feb` through actual Mothership C2 **Shell** tool cards (`node scripts/verify.mjs`, `PASS verification complete`) and a completed Nexus Auto run at 582.35 tok/s; PR #1 and Shipped PR history were verified and cleaned up.
 
 **Subsequent recording and submission sequence:**
 1. Complete R3.4 live verification and rehearsal.
@@ -237,8 +243,9 @@ with at least one unchecked `- [ ] **Title**` task (no private code or secrets).
 Settings → About; Fireworks Nexus `auto` configured with spending limit active;
 a write-capable temporary repository-scoped PAT ready; C2 runner healthy and its
 actual mounts verified per the R3.4 pre-record checklist below. **Current
-blockers:** production image vision (`undici` resolution) and PAT push
-permission (read-only PAT) must be resolved and re-verified before recording.
+blockers:** no live rehearsal blockers remain; operator-only pre-record items
+are spending-limit confirmation, rotating/replacing the temporary PAT for the
+actual recording, screen-capture hygiene, and the 90-second dry-run.
 
 | Time | Beat | What to show / say |
 | :--- | :--- | :--- |
@@ -262,10 +269,10 @@ permission (read-only PAT) must be resolved and re-verified before recording.
   `/workspaces` volume remain possible with `RUNNER_SANDBOX=off` (documented in
   [`SECURITY.md`](SECURITY.md)).
 * Do not claim vision works for custom/unknown models; only Nexus Auto was
-  live-verified with image input during G2 on 16 December 2026, while others
-  show the honest text fallback. Complete the R3.4 (Stage 2B) end-to-end
-  screenshot-vision verification on `b89eab5` before recording; do not narrate pending internal
-  verification tasks during the final recording.
+  live-verified with image input during G2 on 16 December 2026 and re-verified
+  end-to-end on `df31feb` on 18 December 2026, while others show the honest
+  text fallback. Do not narrate pending internal verification tasks during the
+  final recording.
 * Close or note the demo PR/branch only after recording; never leave disposable
   credentials behind.
 
@@ -294,70 +301,65 @@ permission (read-only PAT) must be resolved and re-verified before recording.
   limit is active** on the provider account; key rotation plan noted. Verified
   configured default `auto` with a stored key and live `/models` (`source:
   live`, 66 models); spending-limit state still requires operator confirmation.
-- [ ] Live vision is verified with a screenshot + `.md` attachment on Nexus Auto;
-  custom/unknown-model fallback notice is understood. **Blocked on `b89eab5`:**
-  the combined attachment `/next` run failed with `AI_DownloadError: Failed to
-  download data:image/…: Cannot find module 'undici'` in `/app/dist/index.js`
-  before any provider call; text-only `/next` at 841.17 tok/s is not vision. The
-  root-cause fix is implemented locally with a passing bundled regression test,
-  but it is **awaiting commit/deploy/re-verification** on production.
+- [x] Live vision is verified with a screenshot + `.md` attachment on Nexus Auto;
+  custom/unknown-model fallback notice is understood. **Verified on `df31feb`
+  (18 Dec 2026):** `design-notes.md` + `status-reference.png` uploaded HTTP
+  `201`; exact `/next` completed on Nexus Auto at **582.35 tok/s**
+  (`220,558` input / `7,793` output tokens, `174,716` cache-read, `23,794`
+  context) with zero `AI_DownloadError`/`undici`, implementing the badge from
+  the reference screenshot in `index.html` and `styles.css`.
 - [ ] Temporary GitHub PAT is **fine-grained and repository-scoped** to the demo
   repo only (`Contents: Read & write`, `Pull requests: Read & write`) with a
-  short expiry; revoke it immediately after recording. **Current PAT is
-  read-only:** `git push --dry-run` returned HTTP `403` `Permission to
-  climin-ai/orbit-status-demo.git denied to zvirox`, so **Commit & Open PR**
-  rolled back and no PR/branch was created. Replace with a write-capable PAT.
+  short expiry; revoke it immediately after recording. **Rehearsal verified:**
+  the write-capable scoped PAT passed `git push --dry-run` and opened PR #1 on
+  `df31feb`; PR #1 was closed and `feat/status-badge` deleted during cleanup.
+  Rotate/replace the temporary PAT for the actual recording and revoke it
+  afterward.
 - [ ] Screen recording layout excludes browser devtools/network panels that
   could reveal cookies, tokens, headers, `.env`, API keys, PATs, or
   `RUNNER_SHARED_SECRET`.
-- [x] Live VPS at commit `b89eab5` is healthy and reachable:
+- [x] Live VPS at commit `df31feb` is healthy and reachable:
   `docker compose ps` shows `app` healthy, `runner` healthy, and `caddy` running.
-  Stage 2A verified on 18 Dec 2026: only `caddy` publishes host ports (80/443 TCP
-  and 443 UDP); `app` and `runner` have empty `PortBindings` and no host ports;
-  `app`/`runner` run as `10001:10001` with `read_only: true`, `cap_drop: [ALL]`,
-  and `no-new-privileges:true`; runner mounts are only
+  Stage 2A verified on 18 Dec 2026 and the `df31feb` deployment re-verified:
+  only `caddy` publishes host ports (80/443 TCP and 443 UDP); `app` and `runner`
+  have empty `PortBindings` and no host ports; `app`/`runner` run as
+  `10001:10001` with `read_only: true`, `cap_drop: [ALL]`, and
+  `no-new-privileges:true`; runner mounts are only
   `mothership_workspaces:/workspaces` and `mothership_cache:/cache` plus tmpfs
   `/app` and `/tmp`, with no `mothership_data`, `/app/data` absent, and zero
   `MOTHERSHIP_*` env key names. `RUNNER_SANDBOX=off` and the `bwrap` probe
   (`No permissions to create new namespace`) remain accurately documented.
   HTTPS certificate validation succeeds for `https://mothership.zvirox.in`,
   `GET /healthz` returns `ok`, and `GET /api/v1/health` returns
-  `{"status":"ok"}`. Stage 2B fast-forwarded only the docs commit `b7a27b7` on
-  the VPS checkout; `app`/`runner` remained healthy on the `b89eab5` image.
-- [x] Authenticated production smoke test on `b89eab5`: fresh isolated login
-  succeeded once (no failed attempts), session cookie flags verified, and
-  `/api/v1/system` returned HTTP 200 with `run_command_enabled: true`. Stage 2B
-  verified clone/workspace tab/active identity, sidebar `plan` badge, `VPS Files`
-  tree + line-numbered preview + `PLAN.md` queue, composer focus (unified
-  surface, no inner pill), `Shift+Enter` multiline, `@file` and `/` palettes
-  open/dismiss/select, both attachments upload `201` with EXIF-stripped preview
-  and `Download` links + disclosure, Context telemetry, `/compact` continuation
-  summary, snapshot-bound **Changed files** diff, **Discard changes** dialog
-  Cancel, and **Settings → Appearance** Dark ↔ Light at desktop `1440` and mobile
-  `390` with 0 console errors, 0 CSP violations, and 0 horizontal overflow.
-  PR shipping/Shipped PR history is blocked by the read-only PAT; full mobile
-  interaction rehearsal remains part of the final dry-run.
-- [x] R3.4 pre-record isolated runner and shell verification on `b89eab5`:
-  Stage 2A verified the runner's actual mounts (`mothership_workspaces` ->
+  `{"status":"ok"}`. `df31feb` was pushed and rebuilt on the VPS checkout;
+  `app`/`runner` are healthy on the `df31feb` image and the compiled guard
+  strings are present in `/app/dist/index.js`.
+- [x] Authenticated production smoke test on `df31feb` (and historical `b89eab5` checks): fresh isolated login succeeded once (no failed attempts), session cookie flags verified, and `/api/v1/system` returned HTTP 200 with `run_command_enabled: true`. Live `df31feb` rehearsal verified clone/workspace tab/active identity, sidebar `plan` badge, `PLAN.md Queue` (`0/1 slices complete`, `verify: node scripts/verify.mjs`), attachments upload `201` with EXIF-stripped preview and disclosure, live screenshot vision `/next`, C2 runner shell, snapshot-bound **Changed files** diff, **Discard changes** → **Cancel**, **Commit & Open PR** PR #1, **Shipped PR history** (`PR #1 · Add service status badge to dashboard header · Open PR`), and responsive desktop `1440` / mobile `390` navigation/drawer/composer/Dark-Light checks with 0 console errors, 0 CSP violations, and 0 horizontal overflow. Cleanup restored the clean baseline.
+- [x] R3.4 pre-record isolated runner and shell verification on `df31feb`:
+  Stage 2A/2B verified the runner's actual mounts (`mothership_workspaces` ->
   `/workspaces`, `mothership_cache` -> `/cache`, tmpfs `/app` and `/tmp`; no
   `mothership_data`), `/app/data` absent, zero `MOTHERSHIP_*` env keys, and
-  `bwrap` namespace refusal with `RUNNER_SANDBOX=off`. Stage 2B verified an
-  actual C2 runner **Shell** card executing `node scripts/verify.mjs` inside the
-  isolated runner with `EXIT 0` and `PASS verification complete` (during the
-  text-only `/next` run). The documented sibling-workspace read limitation
-  under `RUNNER_SANDBOX=off` remains disclosed accurately from
+  `bwrap` namespace refusal with `RUNNER_SANDBOX=off`. Live `df31feb` rehearsal
+  verified an actual C2 runner **Shell** card executing `node scripts/verify.mjs`
+  inside the isolated runner with `EXIT 0` and `PASS verification complete`
+  during the vision `/next` run. The documented sibling-workspace read
+  limitation under `RUNNER_SANDBOX=off` remains disclosed accurately from
   [`SECURITY.md`](SECURITY.md) §3.1/§3.7.
 - [ ] Dry-run launch features in a fresh session: `+ Add Provider` / live
   `/models` + `All / Free / Paid`, `@file` / `/` palettes, `/next`, `/compact`,
   bounded `AGENTS.md` + prompt caching + output pruning + `doom_loop` breaker,
   grouped read-only batches, `VPS Files` tree + preview, **Discard changes**
   confirmation (Cancel/confirm on scratch), **Commit & Open PR** + Shipped PR
-  history, full-pane Settings & About, and Dark/Light. Verified except **Commit
-  & Open PR** + **Shipped PR history**, which remain blocked by the read-only
-  PAT; image vision is tracked separately above.
+  history, full-pane Settings & About, and Dark/Light. Verified on `df31feb`:
+  Provider & Model modal (`+ Add Provider`, `All/Free/Paid` filters), `/next`,
+  grouped batches, `VPS Files`, Discard Cancel, Commit & Open PR + Shipped PR
+  history, Settings/About and Dark/Light; remaining: fresh-session `@file` and
+  `/compact` re-checks on `df31feb` (historically verified on `b89eab5`) and the
+  90-second beats dry-run.
 - [ ] Dry-run the 90-second beats once in a fresh session so the final recording
-  is clean and under time. Blocked until image vision and PAT push permission are
-  fixed and re-verified.
+  is clean and under time. Live rehearsal blockers are resolved; the beats
+  dry-run waits only on operator spending-limit confirmation, final PAT rotation
+  for recording, and clean screen-capture setup.
 
 ### Post-submit
 
