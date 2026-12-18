@@ -46,7 +46,7 @@ describe('shipFailureFrom', () => {
       stage: 'pull_request',
     });
     expect(result.message).toMatch(/branch was pushed/i);
-    expect(result.message).toMatch(/nothing is committed again/i);
+    expect(result.message).toMatch(/nothing will be committed again/i);
   });
 
   it('marks a non-retryable recovery when the remote moved', () => {
@@ -55,7 +55,7 @@ describe('shipFailureFrom', () => {
     );
 
     expect(result.recovery?.retryable).toBe(false);
-    expect(result.message).toMatch(/review again/i);
+    expect(result.message).toMatch(/review again|review them again/i);
   });
 
   it('reports a push failure with no recovery', () => {
@@ -71,17 +71,19 @@ describe('shipFailureFrom', () => {
   it('reports a stale review as needing a fresh look', () => {
     const result = shipFailureFrom(apiError(409, 'CONFLICT', 'stale'));
     expect(result.recovery).toBeNull();
-    expect(result.message).toMatch(/review again/i);
+    expect(result.message).toMatch(/review them again/i);
   });
 
   it('reports a missing PAT', () => {
-    expect(shipFailureFrom(apiError(403, 'SANDBOX_VIOLATION', 'no pat')).message).toMatch(/PAT/);
+    expect(shipFailureFrom(apiError(403, 'SANDBOX_VIOLATION', 'no pat')).message).toMatch(
+      /access token/i,
+    );
   });
 
   it('falls back for a non-API failure', () => {
     const result = shipFailureFrom(new Error('boom'));
     expect(result.recovery).toBeNull();
-    expect(result.message).toMatch(/Could not reach the VPS/);
+    expect(result.message).toMatch(/Could not reach the server/);
   });
 });
 
@@ -165,7 +167,7 @@ describe('shipFailureFrom — record stage', () => {
   it('reports a record failure after the push', () => {
     const result = shipFailureFrom(apiError(502, 'UPSTREAM_ERROR', 'x', BASE));
 
-    expect(result.message).toMatch(/shipping record could not be saved/i);
+    expect(result.message).toMatch(/pull request record could not be saved/i);
     expect(result.recovery).toMatchObject({ stage: 'record', retryable: true });
   });
 

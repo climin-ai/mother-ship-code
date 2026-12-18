@@ -49,7 +49,7 @@ describe('G9 Markdown chat transcript export', () => {
 
     expect(markdown).toContain('# Draft a PLAN.md');
     expect(markdown).toContain('Mode: Chat Mode');
-    expect(markdown).toContain('Provider / Model / Reasoning Effort: Fireworks Nexus / auto / Max');
+    expect(markdown).toContain('Provider / Model / Reasoning level: Fireworks Nexus / auto / Max');
     expect(markdown).toContain('Exported: 2026-12-17T00:00:00.000Z');
     expect(markdown).toContain('## You');
     expect(markdown).toContain('Draft a PLAN.md');

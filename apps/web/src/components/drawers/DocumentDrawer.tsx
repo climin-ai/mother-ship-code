@@ -121,7 +121,7 @@ export function DocumentDrawer({ open, onClose, draft, onDraftChange }: Document
               onDraftChange((current) => ({ ...current, content: event.target.value }))
             }
             dir="auto"
-            aria-label="Document Markdown"
+            aria-label="Document content"
             rows={16}
             className="min-h-[320px] resize-y font-mono text-code"
             placeholder="Write Markdown here…"

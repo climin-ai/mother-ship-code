@@ -57,7 +57,7 @@ export function createSystemRoutes(): Hono {
       });
     } catch (error) {
       console.error('[system] VPS metrics unavailable', redactForLog(error));
-      throw new ApiError('INTERNAL_ERROR', 'VPS metrics are unavailable', {
+      throw new ApiError('INTERNAL_ERROR', 'Server metrics are unavailable', {
         cause: 'statfs_failed',
       });
     }

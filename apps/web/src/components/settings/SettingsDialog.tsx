@@ -24,7 +24,7 @@ import {
   type PricingFilter,
 } from '@/lib/model-filters';
 import { buildProviderCreateInput } from '@/lib/provider-form';
-import { shellCapability, shellPolicyHelper } from '@/lib/capabilities';
+import { shellCapability, shellPolicyHelper, shellPolicyLabel } from '@/lib/capabilities';
 import { getTabbableElements, isTabbableElement, isVisibleElement } from '@/lib/focus';
 import { useEscapeKey } from '@/hooks/use-escape-key';
 import { resetWelcomeTour } from '@/lib/welcome-tour';
@@ -63,9 +63,9 @@ const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
 ];
 
 const OPTIONS: Array<{ value: ThemePreference; label: string; description: string }> = [
-  { value: 'dark', label: 'Dark', description: 'Default dark workspace' },
-  { value: 'light', label: 'Light', description: 'Light workspace' },
-  { value: 'system', label: 'System', description: 'Follow operating system' },
+  { value: 'dark', label: 'Dark', description: 'Dark theme' },
+  { value: 'light', label: 'Light', description: 'Light theme' },
+  { value: 'system', label: 'System', description: 'Match your device' },
 ];
 
 const POPULAR_PROVIDERS = [
@@ -103,14 +103,14 @@ const POPULAR_PROVIDERS = [
 ];
 
 const SHORTCUTS: Array<{ keys: string; action: string }> = [
-  { keys: 'Enter', action: 'Send the prompt' },
-  { keys: 'Shift + Enter', action: 'Insert a newline in the composer' },
-  { keys: '@', action: 'Open the workspace file mention menu' },
-  { keys: '/', action: 'Open the slash command menu' },
+  { keys: 'Enter', action: 'Send the message' },
+  { keys: 'Shift + Enter', action: 'Start a new line in the message box' },
+  { keys: '@', action: 'Mention a workspace file' },
+  { keys: '/', action: 'Open the command menu' },
   { keys: 'ArrowUp / ArrowDown', action: 'Move through menus and lists' },
-  { keys: 'ArrowLeft / ArrowRight', action: 'Move through tour cards and appearance options' },
-  { keys: 'Esc', action: 'Close menus, drawers, dialogs and Settings' },
-  { keys: 'Ctrl / Cmd + K', action: 'Focus session search' },
+  { keys: 'ArrowLeft / ArrowRight', action: 'Move through tour cards and theme options' },
+  { keys: 'Esc', action: 'Close menus, panels, dialogs, and Settings' },
+  { keys: 'Ctrl / Cmd + K', action: 'Jump to session search' },
 ];
 
 const fieldClass =
@@ -229,7 +229,7 @@ export function SettingsDialog({
             warning:
               caught instanceof ApiClientError
                 ? caught.message
-                : 'Could not load live models from provider; showing saved defaults.',
+                : 'Could not load models from this provider. Showing saved models.',
           },
         }));
       } finally {
@@ -542,7 +542,9 @@ export function SettingsDialog({
       await refresh();
     } catch (caught) {
       setProjectError(
-        caught instanceof ApiClientError ? caught.message : 'Could not save the GitHub PAT.',
+        caught instanceof ApiClientError
+          ? caught.message
+          : 'Could not save the GitHub access token.',
       );
     } finally {
       setProjectPatSavingId(null);
@@ -718,11 +720,11 @@ export function SettingsDialog({
                 <>
                   <SectionHeading
                     title="Preferences"
-                    description="Real workspace controls — every toggle changes the live app."
+                    description="These options change the app right away."
                   />
                   <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-card">
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <span className="text-ui text-ink">Timeline width</span>
+                      <span className="text-ui text-ink">Message width</span>
                       <div className="flex items-center gap-0.5 rounded-md border border-line bg-canvas p-0.5">
                         {(['comfortable', 'wide'] as const).map((width) => (
                           <button
@@ -748,28 +750,28 @@ export function SettingsDialog({
                       onChange={(checked) => setPreferences({ wrapCodeBlocks: checked })}
                     />
                     <PreferenceToggle
-                      label="Collapse long assistant messages"
+                      label="Collapse long replies"
                       checked={preferences.collapseLongMessages}
                       onChange={(checked) => setPreferences({ collapseLongMessages: checked })}
                     />
                     <PreferenceToggle
-                      label="Expand diff viewer automatically"
+                      label="Expand changed files automatically"
                       checked={preferences.expandDiffViewer}
                       onChange={(checked) => setPreferences({ expandDiffViewer: checked })}
                     />
                     <PreferenceToggle
-                      label="Show bottom IDE status bar"
+                      label="Show bottom status bar"
                       checked={preferences.showStatusBar}
                       onChange={(checked) => setPreferences({ showStatusBar: checked })}
                     />
                     <PreferenceToggle
-                      label="Show Welcome Tour on startup"
+                      label="Show welcome tour on startup"
                       checked={preferences.showWelcomeTour}
                       onChange={(checked) => setPreferences({ showWelcomeTour: checked })}
                     />
                     <div className="grid gap-2 px-3 py-2 sm:grid-cols-2">
                       <label className="flex flex-col gap-1 text-ui text-ink-secondary">
-                        Default composer mode
+                        Default message mode
                         <select
                           value={preferences.defaultComposerMode}
                           onChange={(event) =>
@@ -785,7 +787,7 @@ export function SettingsDialog({
                         </select>
                       </label>
                       <label className="flex flex-col gap-1 text-ui text-ink-secondary">
-                        Default reasoning effort
+                        Default reasoning level
                         <select
                           value={preferences.defaultReasoningEffort}
                           onChange={(event) =>
@@ -811,7 +813,7 @@ export function SettingsDialog({
                 <>
                   <SectionHeading
                     title="Appearance"
-                    description="Dark is the default. System follows your operating system."
+                    description="Dark is the default. System matches your device."
                   />
                   <div
                     role="radiogroup"
@@ -862,9 +864,9 @@ export function SettingsDialog({
                   </div>
                   {onOpenTour ? (
                     <div className="flex flex-col gap-2 border-t border-line pt-3">
-                      <h3 className="text-ui font-semibold text-ink">Product Tour</h3>
+                      <h3 className="text-ui font-semibold text-ink">Welcome Tour</h3>
                       <p className="text-ui text-ink-secondary">
-                        Replay the five-card welcome tour.
+                        Open the five-step welcome tour again.
                       </p>
                       <button
                         type="button"
@@ -874,7 +876,7 @@ export function SettingsDialog({
                         }}
                         className={cn(buttonClass, 'w-fit')}
                       >
-                        Product Tour
+                        Open Welcome Tour
                       </button>
                     </div>
                   ) : null}
@@ -885,7 +887,7 @@ export function SettingsDialog({
                 <>
                   <SectionHeading
                     title="Shortcuts"
-                    description="Keyboard-first controls across the workspace."
+                    description="Keyboard shortcuts for the workspace."
                   />
                   <div className="flex flex-col divide-y divide-line rounded-lg border border-line bg-card">
                     {SHORTCUTS.map((shortcut) => (
@@ -907,7 +909,7 @@ export function SettingsDialog({
                 <>
                   <SectionHeading
                     title="Providers"
-                    description="Connected endpoints, encrypted API keys and popular presets."
+                    description="Connected AI services, saved API keys, and common presets."
                   />
                   {providerError ? (
                     <p role="alert" className="text-ui text-crimson-text">
@@ -921,7 +923,7 @@ export function SettingsDialog({
                   ) : null}
 
                   <div className="flex flex-col gap-2">
-                    <p className="label-micro">Connected providers</p>
+                    <p className="label-micro">Connected services</p>
                     {providers.map((provider) => {
                       const isBuiltIn =
                         provider.id === 'prov_fireworks' || provider.id === 'prov_climin';
@@ -951,7 +953,7 @@ export function SettingsDialog({
                                     : 'border-line bg-canvas text-ink-secondary',
                                 )}
                               >
-                                {provider.has_api_key ? 'configured' : 'not configured'}
+                                {provider.has_api_key ? 'key saved' : 'no key'}
                               </span>
                               {provider.is_default ? (
                                 <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-micro text-ink">
@@ -991,7 +993,7 @@ export function SettingsDialog({
                                   [provider.id]: event.target.value,
                                 }))
                               }
-                              placeholder="Paste API key to save or rotate"
+                              placeholder="Paste a new API key"
                               className={cn(fieldClass, 'min-w-0 flex-1')}
                             />
                             <button
@@ -1101,7 +1103,7 @@ export function SettingsDialog({
                           />
                         </label>
                         <label className="flex flex-col gap-1 text-micro text-ink-secondary">
-                          Base URL
+                          API URL
                           <input
                             value={connectBaseUrl}
                             disabled={connecting}
@@ -1110,7 +1112,7 @@ export function SettingsDialog({
                           />
                         </label>
                         <label className="flex flex-col gap-1 text-micro text-ink-secondary">
-                          Default Model ID
+                          Default model
                           <input
                             value={connectDefaultModel}
                             disabled={connecting}
@@ -1119,7 +1121,7 @@ export function SettingsDialog({
                           />
                         </label>
                         <label className="flex flex-col gap-1 text-micro text-ink-secondary">
-                          API Key (optional)
+                          API key (optional)
                           <input
                             type="password"
                             autoComplete="off"
@@ -1173,7 +1175,7 @@ export function SettingsDialog({
                 <>
                   <SectionHeading
                     title="Models"
-                    description="Live models across connected providers."
+                    description="Models from your connected services."
                   />
                   {modelError ? (
                     <p role="alert" className="text-ui text-crimson-text">
@@ -1248,8 +1250,8 @@ export function SettingsDialog({
                     return (
                       <p role="status" className="text-ui text-amber-text">
                         {failed.length === connectedProviders.length
-                          ? 'Could not refresh live models from any provider; showing saved defaults.'
-                          : `Showing saved defaults for ${failed.length} of ${connectedProviders.length} providers: ${failed.map((provider) => provider.name).join(', ')}.`}
+                          ? 'Could not refresh models from any provider. Showing saved models.'
+                          : `Showing saved models for ${failed.length} of ${connectedProviders.length} providers: ${failed.map((provider) => provider.name).join(', ')}.`}
                       </p>
                     );
                   })()}
@@ -1283,7 +1285,7 @@ export function SettingsDialog({
                                 </span>
                                 {model.supports_vision ? (
                                   <span className="rounded border border-line bg-elevated px-1 font-mono text-micro text-ink-secondary">
-                                    Vision
+                                    Images
                                   </span>
                                 ) : null}
                                 {model.pricing_tier === 'free' ? (
@@ -1341,7 +1343,7 @@ export function SettingsDialog({
                 <>
                   <SectionHeading
                     title="Projects"
-                    description="Cloned repositories, GitHub PATs and removal."
+                    description="Cloned repositories, GitHub access tokens, and removal."
                   />
                   {projectError ? (
                     <p role="alert" className="text-ui text-crimson-text">
@@ -1393,7 +1395,7 @@ export function SettingsDialog({
                               </p>
                             </div>
                             <span className="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
-                              {workspace.has_github_pat ? 'PAT configured' : 'no PAT'}
+                              {workspace.has_github_pat ? 'Token saved' : 'No token'}
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1401,7 +1403,7 @@ export function SettingsDialog({
                               htmlFor={`settings-project-pat-${workspace.id}`}
                               className="sr-only"
                             >
-                              {workspace.name} GitHub PAT
+                              {workspace.name} GitHub access token
                             </label>
                             <input
                               id={`settings-project-pat-${workspace.id}`}
@@ -1414,7 +1416,7 @@ export function SettingsDialog({
                                   [workspace.id]: event.target.value,
                                 }))
                               }
-                              placeholder="Add / Rotate GitHub PAT"
+                              placeholder="Add or replace GitHub access token"
                               className={cn(fieldClass, 'min-w-0 flex-1')}
                             />
                             <button
@@ -1434,7 +1436,7 @@ export function SettingsDialog({
                               ) : (
                                 <Key aria-hidden="true" className="h-3.5 w-3.5" />
                               )}
-                              <span>Save PAT</span>
+                              <span>Save token</span>
                             </button>
                             <button
                               type="button"
@@ -1462,17 +1464,17 @@ export function SettingsDialog({
                 <>
                   <SectionHeading
                     title="Server & Security"
-                    description="Live VPS health, shell policy and session security."
+                    description="Server health, command access, and sign-in security."
                   />
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div className="rounded-md border border-line bg-card p-3">
-                      <p className="label-micro">VPS hostname</p>
+                      <p className="label-micro">Server hostname</p>
                       <p className="mt-1 truncate font-mono text-code text-ink">
                         {system?.hostname ?? 'unavailable'}
                       </p>
                     </div>
                     <div className="rounded-md border border-line bg-card p-3">
-                      <p className="label-micro">API / Docker</p>
+                      <p className="label-micro">Service status</p>
                       <p
                         className={cn(
                           'mt-1 font-mono text-code',
@@ -1487,7 +1489,7 @@ export function SettingsDialog({
                       </p>
                     </div>
                     <div className="rounded-md border border-line bg-card p-3 sm:col-span-2">
-                      <p className="label-micro">VPS SSD</p>
+                      <p className="label-micro">Server storage</p>
                       <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-elevated">
                         <div
                           className="h-full bg-emerald-text"
@@ -1501,29 +1503,23 @@ export function SettingsDialog({
                       </p>
                     </div>
                     <div className="rounded-md border border-line bg-card p-3">
-                      <p className="label-micro">Shell Policy</p>
+                      <p className="label-micro">Command access</p>
                       <p
                         className={cn(
                           'mt-1 text-ui',
                           shellCapability(system) === 'disabled' ? 'text-amber-text' : 'text-ink',
                         )}
                       >
-                        {shellCapability(system) === 'disabled'
-                          ? 'Shell disabled'
-                          : shellCapability(system) === 'enabled'
-                            ? 'Shell enabled'
-                            : 'Shell unavailable'}
+                        {shellPolicyLabel(system)}
                       </p>
                       <p className="mt-1 break-words text-micro text-ink-secondary">
                         {shellPolicyHelper(system)}
                       </p>
                     </div>
                     <div className="rounded-md border border-line bg-card p-3">
-                      <p className="label-micro">Session security</p>
-                      <p className="mt-1 text-ui text-ink">AES-256-GCM encrypted keys &amp; PATs</p>
-                      <p className="mt-1 font-mono text-micro text-ink-secondary">
-                        HttpOnly; SameSite=Strict
-                      </p>
+                      <p className="label-micro">Sign-in security</p>
+                      <p className="mt-1 text-ui text-ink">Keys and tokens are encrypted</p>
+                      <p className="mt-1 text-micro text-ink-secondary">Protected session cookie</p>
                     </div>
                   </div>
                   <button
@@ -1591,7 +1587,7 @@ export function SettingsDialog({
                         }}
                         className={buttonClass}
                       >
-                        Replay Welcome Tour
+                        Open Welcome Tour
                       </button>
                     ) : null}
                   </div>
@@ -1604,21 +1600,18 @@ export function SettingsDialog({
                         className="h-9 w-auto object-contain"
                       />
                       <div className="min-w-0">
-                        <h3 className="text-section-title text-ink">
-                          Maintainer &amp; Agentic AI Builder
-                        </h3>
+                        <h3 className="text-section-title text-ink">Maintainer &amp; Builder</h3>
                         <p className="mt-1 text-ui font-medium text-ink">
                           Prakashpuri Gauswami (@zvirox)
                         </p>
                         <p className="mt-1 text-micro text-ink-secondary">
-                          Cybersecurity Analyst &amp; SOC Practitioner · Agentic AI Builder ·
-                          Gujarat, India
+                          Cybersecurity Analyst &amp; SOC Practitioner · AI Builder · Gujarat, India
                         </p>
                       </div>
                     </div>
                     <p className="mt-3 text-ui text-ink-secondary">
-                      Orchestrates AI coding agents to architect privacy-first Linux, web, and
-                      Android software under the Zvirox open-source project.
+                      Builds privacy-first Linux, web, and Android tools with AI coding agents under
+                      the Zvirox open-source project.
                     </p>
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-ui">
                       <a
@@ -1670,8 +1663,8 @@ export function SettingsDialog({
                       </div>
                     </div>
                     <p className="mt-3 text-ui text-ink-secondary">
-                      Native AI Gateway for Mothership Code — unified TypeScript inference gateway,
-                      billing, and model qualification platform for coders.
+                      The AI gateway built for Mothership Code. It handles model access, billing,
+                      and model checks for developers.
                     </p>
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-ui">
                       <a

@@ -293,6 +293,39 @@ describe('executeWebFetch content handling', () => {
     expect(result.output).toMatch(/timed out/i);
   });
 
+  it('times out even when DNS resolution stalls', async () => {
+    const transport = vi.fn();
+    setWebFetchTransportForTests({
+      lookup: () => new Promise(() => undefined),
+      transport,
+    });
+    const result = await Promise.race([
+      executeWebFetch(ctx, { url: 'https://slow-dns.example/' }, { timeoutMs: 25 }),
+      new Promise<{ hung: true }>((resolve) => setTimeout(() => resolve({ hung: true }), 300)),
+    ]);
+    expect(result).toEqual({ ok: false, output: 'Request timed out after 25ms' });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('propagates operator abort while DNS resolution is pending', async () => {
+    const controller = new AbortController();
+    setWebFetchTransportForTests({
+      lookup: () => new Promise(() => undefined),
+      transport: vi.fn(),
+    });
+    const pending = executeWebFetch(
+      { ...ctx, abortSignal: controller.signal },
+      { url: 'https://slow-dns-abort.example/' },
+      { timeoutMs: 5000 },
+    );
+    controller.abort();
+    const result = await Promise.race([
+      pending,
+      new Promise<{ hung: true }>((resolve) => setTimeout(() => resolve({ hung: true }), 300)),
+    ]);
+    expect(result).toEqual({ ok: false, output: 'Aborted by operator' });
+  });
+
   it('propagates operator abort before and during fetch', async () => {
     const alreadyAborted = new AbortController();
     alreadyAborted.abort();

@@ -72,19 +72,19 @@ export function discardInvalidationReason(
     return 'The active workspace changed. Close this dialog and review the current workspace.';
   }
   if (state.diffLoading) {
-    return 'The diff is refreshing. Close this dialog and review the latest changes before discarding.';
+    return 'The changes are still loading. Close this dialog and review the latest changes before discarding.';
   }
   if (state.diffError) {
-    return 'The diff could not be refreshed. Close this dialog and review again.';
+    return 'Could not refresh the changes. Close this dialog and review again.';
   }
   if (!state.diff || state.diff.workspace_id !== binding.workspaceId) {
     return 'This review is no longer available. Close this dialog and review again.';
   }
   if (!state.diff.snapshot_id || state.diff.snapshot_id !== binding.snapshotId) {
-    return 'The working tree changed since this review opened. Close this dialog and review the latest changes.';
+    return 'Files changed since this review opened. Close this dialog and review the latest changes.';
   }
   if (state.diff.truncated) {
-    return 'This review is too large to discard safely. Reduce the change set and review again.';
+    return 'This review is too large to discard safely. Remove some changes and review again.';
   }
   return null;
 }

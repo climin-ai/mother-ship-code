@@ -25,7 +25,7 @@ export function ContextRing({
   const dash = (clamped / 100) * circumference;
 
   const label =
-    percent === null ? 'Context usage unavailable' : `Context usage ${percent.toFixed(1)}%`;
+    percent === null ? 'Context usage not available' : `Context usage ${percent.toFixed(1)}%`;
 
   return (
     <button

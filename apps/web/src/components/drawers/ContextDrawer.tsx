@@ -37,14 +37,16 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
     try {
       await compactSession(activeSession.id);
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : 'Could not compact this session.');
+      toast.error(
+        caught instanceof Error ? caught.message : 'Could not summarize this conversation.',
+      );
     } finally {
       setCompacting(false);
     }
   }
 
   const metrics: Array<{ label: string; value: string }> = [
-    { label: 'Session', value: session?.title ?? '—' },
+    { label: 'Conversation', value: session?.title ?? '—' },
     { label: 'Messages', value: formatCount(telemetry?.messages.length ?? 0) },
     { label: 'Provider', value: selectedProvider?.name ?? '—' },
     {
@@ -52,21 +54,21 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
       value: (latestRun?.model_id ?? session?.model_id ?? '—').split('/').pop() ?? '—',
     },
     {
-      label: 'Context Limit',
-      value: contextLimit !== null ? formatCount(contextLimit) : 'unavailable',
+      label: 'Context size',
+      value: contextLimit !== null ? formatCount(contextLimit) : 'Not available',
     },
-    { label: 'Total Tokens', value: formatCount(session?.total_tokens ?? 0) },
+    { label: 'Total tokens', value: formatCount(session?.total_tokens ?? 0) },
     {
-      label: 'Usage %',
-      value: usagePercent !== null ? `${usagePercent.toFixed(1)}%` : 'unavailable',
+      label: 'Context used',
+      value: usagePercent !== null ? `${usagePercent.toFixed(1)}%` : 'Not available',
     },
-    { label: 'Cache Tokens', value: formatCount(session?.cache_read_tokens ?? 0) },
+    { label: 'Cached tokens', value: formatCount(session?.cache_read_tokens ?? 0) },
     // D6: `null` means no price is known, which is not the same as a free run.
-    { label: 'Total Cost', value: formatCost(session?.total_cost_usd) },
+    { label: 'Total cost', value: formatCost(session?.total_cost_usd) },
   ];
 
   return (
-    <SlideOverDrawer open={open} onClose={onClose} title="Context & Telemetry" width="context">
+    <SlideOverDrawer open={open} onClose={onClose} title="Usage & History" width="context">
       {telemetryError ? (
         <div
           role="alert"
@@ -82,7 +84,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </button>
         </div>
       ) : !activeSession ? (
-        <p className="text-ui text-ink-secondary">No session selected.</p>
+        <p className="text-ui text-ink-secondary">No conversation selected.</p>
       ) : telemetryLoading && !telemetryLoaded ? (
         <div className="grid grid-cols-2 gap-2" aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
@@ -91,7 +93,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
         </div>
       ) : !telemetryLoaded ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-surface px-2.5 py-2 text-ui text-ink-secondary">
-          <span>Telemetry unavailable.</span>
+          <span>Usage data unavailable.</span>
           <button
             type="button"
             onClick={() => void refreshTelemetry()}
@@ -114,7 +116,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-2">
-            <p className="label-micro">Raw Message Log</p>
+            <p className="label-micro">Message history</p>
             {activeSession ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -126,7 +128,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
                   {compacting ? (
                     <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
                   ) : null}
-                  <span>{compacting ? 'Compacting…' : 'Compact'}</span>
+                  <span>{compacting ? 'Summarizing…' : 'Summarize'}</span>
                 </button>
                 <a
                   href={api.sessions.exportUrl(activeSession.id)}
@@ -140,7 +142,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
 
           {(telemetry?.messages.length ?? 0) === 0 ? (
-            <p className="mt-2 text-ui text-ink-secondary">No runs recorded in this session yet.</p>
+            <p className="mt-2 text-ui text-ink-secondary">No messages in this conversation yet.</p>
           ) : (
             <table className="mt-2 w-full border border-line bg-surface text-start">
               <thead>
@@ -183,7 +185,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
           {telemetryLoading && telemetryLoaded ? (
             <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
               <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
-              Refreshing telemetry…
+              Refreshing usage…
             </p>
           ) : null}
         </>

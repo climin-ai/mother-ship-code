@@ -176,7 +176,11 @@ export function SessionProvider({
         onUnauthorized();
         return;
       }
-      setError(caught instanceof Error ? caught.message : 'Something went wrong');
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Could not reach the server. Check that it is running and try again.',
+      );
     },
     [onUnauthorized],
   );

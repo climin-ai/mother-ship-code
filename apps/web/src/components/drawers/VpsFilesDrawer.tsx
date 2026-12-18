@@ -229,12 +229,12 @@ export function VpsFilesDrawer({
   }
 
   return (
-    <SlideOverDrawer open={open} onClose={onClose} title="VPS Files" width="files">
+    <SlideOverDrawer open={open} onClose={onClose} title="Server Files" width="files">
       <div className="border-t border-line pt-3 pb-3">
         <div className="flex items-center justify-between">
           <p className="label-micro">Workspace Files</p>
           <span className="font-mono text-micro text-ink-secondary">
-            {filesLoaded ? `${files.length} entries` : '—'}
+            {filesLoaded ? `${files.length} items` : '—'}
           </span>
         </div>
         {filesError ? (
@@ -357,7 +357,7 @@ export function VpsFilesDrawer({
                 </div>
                 {preview.truncated ? (
                   <p className="border-t border-line px-2 py-1 text-micro text-amber-text">
-                    Preview truncated at 500 lines / 50 KB.
+                    Preview cut off at 500 lines / 50 KB.
                   </p>
                 ) : null}
               </>
@@ -372,7 +372,7 @@ export function VpsFilesDrawer({
 
       <div className="border-t border-line pt-3 pb-3">
         <div className="flex items-center justify-between">
-          <p className="label-micro">Changed on VPS</p>
+          <p className="label-micro">Changed on server</p>
           <button
             type="button"
             onClick={() => {
@@ -380,7 +380,7 @@ export function VpsFilesDrawer({
               void refreshPlan();
               void refreshDiff();
             }}
-            aria-label="Refresh VPS files"
+            aria-label="Refresh server files"
             className="inline-flex h-6 w-6 items-center justify-center rounded text-ink-secondary hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <ArrowsClockwise
@@ -419,7 +419,7 @@ export function VpsFilesDrawer({
             </button>
           </div>
         ) : diff.files_changed === 0 ? (
-          <p className="mt-2 text-ui text-ink-secondary">No files changed on the VPS.</p>
+          <p className="mt-2 text-ui text-ink-secondary">No files changed on this server.</p>
         ) : (
           <>
             <ul className="mt-2 flex flex-col gap-0.5">
@@ -545,7 +545,7 @@ export function VpsFilesDrawer({
 
       <div className="border-t border-line">
         <div className="mt-4 rounded-lg border border-line bg-card p-3">
-          <p className="label-micro text-royal-text">PLAN.md Queue</p>
+          <p className="label-micro text-royal-text">PLAN.md Tasks</p>
 
           {planError ? (
             <div
@@ -577,12 +577,12 @@ export function VpsFilesDrawer({
           ) : !plan.has_plan_md ? (
             <p className="mt-1.5 text-ui text-royal-text">
               {hasPlanFile
-                ? 'PLAN.md exists, but has no - [ ] **Task** slices for /next.'
-                : 'No PLAN.md found in repo root.'}
+                ? 'PLAN.md exists, but has no - [ ] **Task** items for /next.'
+                : 'No PLAN.md found in the project root.'}
             </p>
           ) : plan.next_slice === null ? (
             <p className="mt-1.5 text-ui text-royal-text">
-              All PLAN.md slices complete ✓ ({plan.completed_count}/{plan.total_count})
+              All PLAN.md tasks complete ✓ ({plan.completed_count}/{plan.total_count})
             </p>
           ) : (
             <>
@@ -590,11 +590,11 @@ export function VpsFilesDrawer({
               <p className="mt-1 text-ui font-medium text-ink">{plan.next_slice.title}</p>
               {plan.next_slice.verify_command ? (
                 <p className="mt-1 break-all font-mono text-code text-royal-text">
-                  verify: {plan.next_slice.verify_command}
+                  Check: {plan.next_slice.verify_command}
                 </p>
               ) : null}
               <p className="mt-1 font-mono text-code text-royal-text">
-                {plan.completed_count}/{plan.total_count} slices complete
+                {plan.completed_count}/{plan.total_count} tasks complete
               </p>
 
               <Button
@@ -604,7 +604,7 @@ export function VpsFilesDrawer({
                 className="mt-2.5 w-full"
               >
                 <Play aria-hidden="true" data-icon="inline-start" />
-                <span>{activeSession ? 'Execute /next Slice' : 'Start a session first'}</span>
+                <span>{activeSession ? 'Run next task' : 'Start a session first'}</span>
               </Button>
             </>
           )}
@@ -614,7 +614,7 @@ export function VpsFilesDrawer({
       {filesLoading ? (
         <p className="mt-2 flex items-center gap-1.5 text-code text-ink-secondary">
           <CircleNotch aria-hidden="true" className="h-3 w-3 animate-spin" />
-          Reading VPS SSD…
+          Reading server storage…
         </p>
       ) : null}
     </SlideOverDrawer>

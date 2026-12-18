@@ -73,6 +73,27 @@ describe('parseMarkdown', () => {
     expect(blocks.some((block) => block.type === 'paragraph')).toBe(false);
   });
 
+  it('keeps nested fences with whitespace before the info string inside a ```markdown block', () => {
+    const blocks = parseMarkdown(
+      [
+        '```markdown',
+        '# Guide',
+        '``` bash',
+        'git clone https://github.com/climin-ai/orbit-status-demo.git',
+        '```',
+        'Done.',
+        '```',
+      ].join('\n'),
+    );
+
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({ type: 'code', language: 'markdown' });
+    if (blocks[0]?.type === 'code') {
+      expect(blocks[0].code).toContain('``` bash');
+      expect(blocks[0].code).toContain('Done.');
+    }
+  });
+
   it('keeps inner triple-backticks inside a 4-backtick block until the matching closing fence', () => {
     const blocks = parseMarkdown(
       [

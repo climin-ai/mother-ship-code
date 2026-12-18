@@ -296,7 +296,7 @@ async function captureReviewedFile(
 
   const link = await fs.promises.lstat(absolute).catch(() => null);
   if (!link) {
-    throw new ApiError('CONFLICT', `The file ${relative} could not be read for review — retry`, {
+    throw new ApiError('CONFLICT', `Could not read ${relative} for review. Try again.`, {
       path: relative,
     });
   }
@@ -318,7 +318,7 @@ async function captureReviewedFile(
 
   const opened = await openCanonicalReadFile(realRoot, realPath, {
     missingCode: 'CONFLICT',
-    missingMessage: `The file ${relative} could not be read for review — retry`,
+    missingMessage: `Could not read ${relative} for review. Try again.`,
     nonRegularCode: 'CONFLICT',
     nonRegularMessage: `${relative} is not a regular file and cannot be reviewed`,
     directoryCode: 'CONFLICT',
@@ -327,7 +327,7 @@ async function captureReviewedFile(
     symlinkMessage: `${relative} is not a regular file and cannot be reviewed`,
     protectedMessage: 'Blocked read of protected path',
     changedCode: 'CONFLICT',
-    changedMessage: `The file ${relative} changed while it was being read — retry`,
+    changedMessage: `${relative} changed while it was being read. Try again.`,
   });
 
   try {
@@ -346,11 +346,9 @@ async function captureReviewedFile(
       offset += bytesRead;
     }
     if (offset !== stats.size) {
-      throw new ApiError(
-        'CONFLICT',
-        `The file ${relative} changed while it was being read — retry`,
-        { path: relative },
-      );
+      throw new ApiError('CONFLICT', `${relative} changed while it was being read. Try again.`, {
+        path: relative,
+      });
     }
 
     return { content, mode: stats.mode & 0o111 ? '100755' : '100644' };
@@ -417,7 +415,7 @@ export async function diffFromCapturedContent(input: {
 
   // `--no-index` exits 1 whenever the sides differ, which is the normal case.
   if (isDiffFailure(result, true)) {
-    throw new ApiError('CONFLICT', `The diff for ${input.path} could not be generated — retry`, {
+    throw new ApiError('CONFLICT', `Could not generate the diff for ${input.path}. Try again.`, {
       path: input.path,
     });
   }
@@ -483,7 +481,7 @@ async function reviewWorkspaceUnsafe(workspaceId: string, root: string): Promise
       if (baseline.kind === 'error') {
         throw new ApiError(
           'CONFLICT',
-          `The committed version of ${entry.path} could not be read — retry`,
+          `Could not read the committed version of ${entry.path}. Try again.`,
           { path: entry.path },
         );
       }
@@ -491,7 +489,7 @@ async function reviewWorkspaceUnsafe(workspaceId: string, root: string): Promise
       if (entry.status !== 'A' && baseline.kind !== 'content') {
         throw new ApiError(
           'CONFLICT',
-          `The committed version of ${entry.path} is missing from the reviewed HEAD`,
+          `The committed version of ${entry.path} is missing from the reviewed commit.`,
           { path: entry.path },
         );
       }
@@ -583,7 +581,7 @@ async function reviewWorkspace(workspaceId: string, root: string): Promise<Revie
       throw error;
     }
 
-    throw new ApiError('UPSTREAM_ERROR', 'The workspace could not be read for review');
+    throw new ApiError('UPSTREAM_ERROR', 'Could not read the workspace for review.');
   }
 }
 
@@ -633,7 +631,7 @@ async function pathExistsInHead(root: string, relative: string): Promise<boolean
   });
 
   if (result.failure !== null || result.killed || result.exitCode !== 0) {
-    throw new ApiError('UPSTREAM_ERROR', 'The workspace HEAD could not be inspected for revert');
+    throw new ApiError('UPSTREAM_ERROR', "Could not inspect the workspace's last commit.");
   }
 
   return result.stdout.trim().length > 0;
@@ -815,7 +813,7 @@ async function removeReviewedUntrackedFile(
         });
       }
       if (opened.dev !== finalEntry.dev || opened.ino !== finalEntry.ino) {
-        throw new ApiError('CONFLICT', 'The untracked file changed during revert — retry', {
+        throw new ApiError('CONFLICT', 'The new file changed while discarding. Try again.', {
           path: relative,
         });
       }
@@ -828,7 +826,7 @@ async function removeReviewedUntrackedFile(
         beforeUnlink.dev !== opened.dev ||
         beforeUnlink.ino !== opened.ino
       ) {
-        throw new ApiError('CONFLICT', 'The untracked file changed during revert — retry', {
+        throw new ApiError('CONFLICT', 'The new file changed while discarding. Try again.', {
           path: relative,
         });
       }
@@ -837,7 +835,7 @@ async function removeReviewedUntrackedFile(
         await fs.promises.unlink(finalAnchored);
       } catch (error) {
         if (errnoCode(error) === 'ENOENT') return;
-        throw new ApiError('CONFLICT', 'The untracked file could not be removed during revert', {
+        throw new ApiError('CONFLICT', 'Could not remove the new file while discarding.', {
           path: relative,
         });
       }
@@ -895,7 +893,7 @@ export async function revertWorkspaceChanges(
   ) {
     throw new ApiError(
       'CONFLICT',
-      'The diff review is stale — refresh the diff review and try again',
+      'This review is out of date. Refresh the changes and try again.',
       {
         workspace_id: input.workspaceId,
         snapshot_id: input.snapshotId,
@@ -914,7 +912,7 @@ export async function revertWorkspaceChanges(
     targets = Array.from(new Set(normalized));
     for (const target of targets) {
       if (!reviewed.has(target)) {
-        throw new ApiError('VALIDATION_ERROR', 'Path is not part of the reviewed diff', {
+        throw new ApiError('VALIDATION_ERROR', 'This path is not part of the reviewed changes.', {
           path: target,
         });
       }
@@ -928,7 +926,7 @@ export async function revertWorkspaceChanges(
     if (!entry) {
       throw new ApiError(
         'CONFLICT',
-        'The working tree changed — refresh the diff review and try again',
+        'Files changed since this review. Refresh the changes and try again.',
         { path: target },
       );
     }
@@ -1186,7 +1184,7 @@ function verifyAgainstReview(
   if (mismatched.length > 0 || missing.length > 0 || unexpected.length > 0) {
     throw new ApiError(
       'CONFLICT',
-      `The ${label} does not match the reviewed content — refresh the diff and review again`,
+      `The ${label} does not match the reviewed content. Refresh the changes and review again.`,
       {
         stage: 'validate',
         ...(mismatched.length ? { changed: mismatched.slice(0, 20) } : {}),
@@ -1210,7 +1208,7 @@ async function assertNoUnrelatedStaged(root: string, reviewed: Set<string>): Pro
   if (unrelated.length > 0) {
     throw new ApiError(
       'CONFLICT',
-      'Unrelated staged changes would enter the commit — unstage them and review again',
+      'Unrelated staged changes would be included in the commit. Unstage them and review again.',
       { stage: 'validate', paths: unrelated.slice(0, 20) },
     );
   }
@@ -1252,7 +1250,7 @@ async function captureIndexTree(root: string): Promise<string> {
   } catch {
     throw new ApiError(
       'CONFLICT',
-      'The git index has unmerged entries — resolve them before shipping',
+      'Some files still have merge conflicts. Resolve them before shipping.',
       { stage: 'validate' },
     );
   }
@@ -1276,7 +1274,7 @@ function gitCredential(
 }
 
 function invalidRemoteReference(): ApiError {
-  return new ApiError('UPSTREAM_ERROR', 'The remote reference response could not be verified', {
+  return new ApiError('UPSTREAM_ERROR', 'Could not verify the remote branch.', {
     stage: 'push',
     retryable: true,
   });
@@ -1399,14 +1397,14 @@ interface ValidatedPullRequestIdentity {
 }
 
 function invalidPullRequestLookup(): ApiError {
-  return new ApiError('UPSTREAM_ERROR', 'GitHub returned an invalid pull request lookup response', {
+  return new ApiError('UPSTREAM_ERROR', 'GitHub returned an unexpected pull request response.', {
     stage: 'pull_request',
     retryable: true,
   });
 }
 
 function invalidPullRequestCreation(): ApiError {
-  return new ApiError('UPSTREAM_ERROR', 'GitHub returned an unverifiable pull request response', {
+  return new ApiError('UPSTREAM_ERROR', 'Could not verify the GitHub pull request response.', {
     stage: 'pull_request',
     retryable: true,
   });
@@ -1492,7 +1490,7 @@ async function findOpenPullRequest(input: {
   );
 
   if (!response.ok) {
-    throw new ApiError('UPSTREAM_ERROR', 'Could not check for an existing pull request', {
+    throw new ApiError('UPSTREAM_ERROR', 'Could not check for an existing pull request.', {
       status: response.status,
     });
   }
@@ -1520,7 +1518,7 @@ async function findOpenPullRequest(input: {
 
   throw new ApiError(
     'CONFLICT',
-    'A pull request already exists for this branch with a different commit — review again',
+    'A pull request already exists for this branch with a different commit. Review again.',
     { pr_url: identity.url, stage: 'pull_request' },
   );
 }
@@ -1552,7 +1550,7 @@ async function createPullRequest(input: {
   );
 
   if (!response.ok) {
-    throw new ApiError('UPSTREAM_ERROR', 'GitHub rejected the pull request', {
+    throw new ApiError('UPSTREAM_ERROR', 'GitHub rejected the pull request.', {
       status: response.status,
     });
   }
@@ -1607,13 +1605,13 @@ export async function shipPullRequest(
 ): Promise<ShippedPullRequest> {
   const branchCheck = branchNameSchema.safeParse(input.branchName);
   if (!branchCheck.success) {
-    throw new ApiError('VALIDATION_ERROR', 'Invalid git branch name', {
+    throw new ApiError('VALIDATION_ERROR', 'Enter a valid branch name.', {
       field: 'branch_name',
     });
   }
 
   if (inFlight.has(input.workspaceId)) {
-    throw new ApiError('CONFLICT', 'A shipping operation is already running for this workspace', {
+    throw new ApiError('CONFLICT', 'A shipping operation is already running for this workspace.', {
       stage: 'validate',
       retryable: true,
     });
@@ -1637,7 +1635,7 @@ export async function shipPullRequest(
     if (pending && pending.repoKey !== canonical.key) {
       throw new ApiError(
         'CONFLICT',
-        'The pending shipping operation belongs to a different repository — refresh and review again',
+        'The pending shipping operation belongs to a different repository. Refresh and review again.',
         safeDetails({
           stage: 'validate',
           branch_name: input.branchName,
@@ -1657,7 +1655,7 @@ export async function shipPullRequest(
     if (pending && pending.snapshotId === input.snapshotId && pending.pushState === 'conflicted') {
       throw new ApiError(
         'CONFLICT',
-        'This operation conflicted with a different remote commit — refresh and review again',
+        'This operation conflicted with a different remote commit. Refresh and review again.',
         safeDetails({
           stage: 'push',
           branch_name: input.branchName,
@@ -1685,7 +1683,7 @@ export async function shipPullRequest(
           // automatic re-push for this operation, even after the branch vanishes.
           throw new ApiError(
             'CONFLICT',
-            'This operation conflicted with a different remote commit — refresh and review again',
+            'This operation conflicted with a different remote commit. Refresh and review again.',
             safeDetails({
               stage: 'push',
               branch_name: input.branchName,
@@ -1701,7 +1699,7 @@ export async function shipPullRequest(
           // state: never recreate it automatically.
           throw new ApiError(
             'CONFLICT',
-            'The pushed branch has been deleted on the remote — refresh and review again',
+            'The pushed branch was deleted on GitHub. Refresh and review again.',
             safeDetails({
               stage: 'push',
               branch_name: input.branchName,
@@ -1863,23 +1861,31 @@ export async function shipPullRequest(
     const current = review.preview;
 
     if (current.truncated) {
-      throw new ApiError('CONFLICT', 'The review is incomplete — reduce the change set and retry', {
-        stage: 'validate',
-      });
+      throw new ApiError(
+        'CONFLICT',
+        'The review is incomplete. Remove some changes and try again.',
+        {
+          stage: 'validate',
+        },
+      );
     }
 
     if (current.snapshot_id === null || current.files.length === 0) {
-      throw new ApiError('CONFLICT', 'Nothing to ship — the working tree is clean', {
+      throw new ApiError('CONFLICT', 'There are no changes to ship.', {
         stage: 'validate',
       });
     }
 
     if (current.snapshot_id !== input.snapshotId) {
-      throw new ApiError('CONFLICT', 'The review is out of date — refresh the diff and try again', {
-        stage: 'validate',
-        expected: current.snapshot_id,
-        provided: input.snapshotId,
-      });
+      throw new ApiError(
+        'CONFLICT',
+        'The review is out of date. Refresh the changes and try again.',
+        {
+          stage: 'validate',
+          expected: current.snapshot_id,
+          provided: input.snapshotId,
+        },
+      );
     }
 
     const reviewedPaths = review.reviewed.map((file) => file.path);
@@ -2083,8 +2089,8 @@ export async function shipPullRequest(
         throw new ApiError(
           'CONFLICT',
           outcome === 'unknown'
-            ? 'The push outcome could not be confirmed — the branch and commit are preserved; retry when the remote is reachable'
-            : 'The remote branch already points at a different commit — review again before shipping',
+            ? 'Could not confirm whether the branch was pushed. The branch and commit are still saved. Try again when GitHub is reachable.'
+            : 'The remote branch points at a different commit. Review again before shipping.',
           safeDetails({
             stage: 'push',
             branch_name: input.branchName,

@@ -340,7 +340,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
       await deleteSession(deleteTarget.id);
       setDeleteTarget(null);
     } catch (caught) {
-      setDeleteError(caught instanceof Error ? caught.message : 'Could not delete session.');
+      setDeleteError(caught instanceof Error ? caught.message : 'Could not delete this session.');
     } finally {
       setDeletingSession(false);
     }
@@ -513,7 +513,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
           {appMode === 'code' ? (
             <>
-              <p className="label-micro px-1 py-2">VPS Projects</p>
+              <p className="label-micro px-1 py-2">Projects</p>
 
               {sessionsLoading && workspaces.length === 0 ? (
                 <div className="flex flex-col gap-1.5 px-1" aria-hidden="true">
@@ -735,10 +735,10 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
               className="flex items-center gap-1.5 font-mono text-code text-ink-secondary"
               title={
                 healthLoading
-                  ? 'Checking API and Docker health'
+                  ? 'Checking server health'
                   : healthy
-                    ? 'API and Docker are healthy'
-                    : 'API or Docker is unavailable'
+                    ? 'Server is healthy'
+                    : 'Server is unavailable'
               }
             >
               <span
@@ -752,7 +752,7 @@ export function LeftSidebar({ onSignOut }: { onSignOut: () => void }) {
                       : 'bg-crimson-text',
                 )}
               />
-              {healthLoading ? 'Checking…' : healthy ? 'Docker OK' : 'Docker DOWN'}
+              {healthLoading ? 'Checking…' : healthy ? 'Server OK' : 'Server down'}
             </span>
 
             <button

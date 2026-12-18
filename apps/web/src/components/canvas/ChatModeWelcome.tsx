@@ -9,15 +9,15 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 const CHAT_WELCOME_STARTS = [
   {
     label: 'Draft a PLAN.md',
-    prompt: 'Draft a concise PLAN.md with scoped - [ ] **Title** slices for a new project.',
+    prompt: 'Draft a short PLAN.md with a checklist of clear tasks for a new project.',
   },
   {
     label: 'Draft an AGENTS.md',
-    prompt: 'Draft a concise AGENTS.md with project rules, boundaries and verification steps.',
+    prompt: 'Draft a short AGENTS.md with project rules, limits, and how to check the work.',
   },
   {
     label: 'Compare reasoning',
-    prompt: 'Compare how you would reason through a tricky engineering trade-off step by step.',
+    prompt: 'Compare how you would think through a tricky engineering trade-off step by step.',
   },
 ];
 
@@ -45,12 +45,11 @@ export function ChatModeWelcome() {
               <h1 className="text-page-title text-ink">Chat Mode</h1>
               <p className="max-w-xl text-body text-ink-secondary">
                 Chat with the selected model without cloning a repository. Test speed and reasoning,
-                draft PLAN.md / AGENTS.md / README.md, and send replies to the docked Document
-                Canvas.
+                draft Markdown files, or send a reply to the Document Canvas.
               </p>
               {!selectedProvider ? (
                 <p role="alert" className="text-ui text-crimson-text">
-                  Add a provider in Settings or Setup Provider before starting a chat.
+                  Add an AI provider in Settings or Setup Provider before starting a chat.
                 </p>
               ) : null}
             </div>

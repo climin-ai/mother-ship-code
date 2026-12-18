@@ -48,7 +48,7 @@ describe('Security B3 system metrics error sanitization', () => {
       error: { code: string; message: string; details?: Record<string, unknown> };
     };
     expect(body.error.code).toBe('INTERNAL_ERROR');
-    expect(body.error.message).toBe('VPS metrics are unavailable');
+    expect(body.error.message).toBe('Server metrics are unavailable');
     expect(body.error.details).toEqual({ cause: 'statfs_failed' });
 
     const serialized = JSON.stringify(body);

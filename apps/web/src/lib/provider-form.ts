@@ -35,21 +35,21 @@ export function buildProviderCreateInput(values: AddProviderValues): {
   const defaultModel = values.defaultModel.trim();
   const apiKey = values.apiKey.trim();
 
-  if (name.length === 0) return { input: null, error: 'Provider name is required.' };
-  if (baseUrl.length === 0) return { input: null, error: 'Base URL is required.' };
+  if (name.length === 0) return { input: null, error: 'Enter a provider name.' };
+  if (baseUrl.length === 0) return { input: null, error: 'Enter an API URL.' };
 
   const parsedUrl = providerBaseUrlSchema.safeParse(baseUrl);
   if (!parsedUrl.success) {
-    return { input: null, error: 'Base URL must be a valid http(s) URL.' };
+    return { input: null, error: 'Enter a valid API URL that starts with http:// or https://.' };
   }
 
   if (defaultModel.length === 0) {
-    return { input: null, error: 'Default model ID is required.' };
+    return { input: null, error: 'Enter a default model.' };
   }
 
   const slug = deriveProviderSlug(name);
   if (slug.length === 0) {
-    return { input: null, error: 'Provider name must contain letters or numbers.' };
+    return { input: null, error: 'Use letters or numbers in the provider name.' };
   }
 
   const input: CreateProviderInput = {
@@ -63,7 +63,7 @@ export function buildProviderCreateInput(values: AddProviderValues): {
 
   const parsed = providerCreateSchema.safeParse(input);
   if (!parsed.success) {
-    return { input: null, error: parsed.error.issues[0]?.message ?? 'Invalid provider details.' };
+    return { input: null, error: parsed.error.issues[0]?.message ?? 'Check the provider details.' };
   }
 
   return { input, error: null };

@@ -31,8 +31,8 @@ export function StatusBar() {
 
   const effectiveMode = liveMode ?? activeSession?.mode ?? null;
   const effectivePermission = livePermissionMode ?? activeSession?.permission_mode ?? null;
-  // Shell status labels come from shellState: Shell disabled, Shell unavailable,
-  // Shell off in Plan/Ask, Shell read-only.
+  // Command status labels come from shellState: Commands off, Commands unavailable,
+  // Commands off in Plan/Ask, Commands read-only.
   const shell = shellState(system, effectiveMode, effectivePermission);
   const shellLabel = shell.available ? null : shell.label;
   const shellTitle = shell.title;
@@ -49,12 +49,12 @@ export function StatusBar() {
     : diffReady && diff
       ? `${diff.files_changed} changed`
       : diffError
-        ? 'diff unavailable'
-        : 'diff loading…';
+        ? 'changes unavailable'
+        : 'loading changes…';
 
   return (
     <footer
-      aria-label="IDE status bar"
+      aria-label="Status bar"
       className="flex h-7 shrink-0 items-center justify-between gap-2 overflow-hidden border-t border-line bg-sidebar px-2.5 py-0.5 font-mono text-micro leading-4 text-ink-secondary"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
@@ -73,7 +73,7 @@ export function StatusBar() {
 
         <span className="min-w-0 truncate" title={activeWorkspace?.repo_url}>
           {isChatMode
-            ? 'Chat Mode (no repo)'
+            ? 'Chat Mode (no repository)'
             : activeWorkspace
               ? `${activeWorkspace.slug}@${activeWorkspace.default_branch}`
               : 'No open workspace'}
@@ -85,12 +85,12 @@ export function StatusBar() {
             onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
             aria-label={
               !activeWorkspace
-                ? 'Open VPS Files'
+                ? 'Open server files'
                 : diffError
-                  ? 'Open VPS Files (diff unavailable)'
+                  ? 'Open server files (changes unavailable)'
                   : diffReady && diff
-                    ? `Open VPS Files (${diff.files_changed} changed files)`
-                    : 'Open VPS Files (diff loading)'
+                    ? `Open server files (${diff.files_changed} changed files)`
+                    : 'Open server files (loading changes)'
             }
             title={diffError ? diffError : undefined}
             className="shrink-0 rounded px-1 text-ink-secondary transition-colors duration-150 hover:bg-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -118,7 +118,11 @@ export function StatusBar() {
         <span
           className="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
           title={
-            healthLoading ? 'Checking API health' : healthy ? 'API healthy' : 'API unavailable'
+            healthLoading
+              ? 'Checking server health'
+              : healthy
+                ? 'Server is healthy'
+                : 'Server is unavailable'
           }
         >
           <span
@@ -129,7 +133,7 @@ export function StatusBar() {
             )}
           />
           <span className="text-ink-secondary">
-            {healthLoading ? 'API checking…' : healthy ? 'API OK' : 'API DOWN'}
+            {healthLoading ? 'Server checking…' : healthy ? 'Server OK' : 'Server down'}
           </span>
         </span>
         <button

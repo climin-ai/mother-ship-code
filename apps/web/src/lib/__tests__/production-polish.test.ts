@@ -127,7 +127,7 @@ describe('shell capability truth table', () => {
     expect(shellCapability(null)).toBe('unknown');
     expect(shellCapability(undefined)).toBe('unknown');
     expect(shellCapability({})).toBe('unknown');
-    expect(shellPolicyLabel(null)).toBe('Shell unavailable');
+    expect(shellPolicyLabel(null)).toBe('Commands unavailable');
   });
 
   it('respects deployment policy, mode and read-only permission', () => {
@@ -195,7 +195,7 @@ describe('workspace and health correctness contracts', () => {
     const status = source('components/layout/StatusBar.tsx');
     expect(status).toContain('shellState(system, effectiveMode, effectivePermission)');
     expect(status).toContain('healthLoading');
-    expect(status).toContain('API checking…');
+    expect(status).toContain('Server checking…');
     expect(status).toContain('diffError');
     expect(status).toContain('diffReady');
   });
@@ -217,12 +217,12 @@ describe('inspector and diff integrity contracts', () => {
   it('renders loading, error, unavailable, clean and truncated diff states', () => {
     const diff = source('components/canvas/DiffViewerCard.tsx');
     expect(diff).toContain('if (diffError && !recovery)');
-    expect(diff).toContain('Loading diff…');
-    expect(diff).toContain('Diff unavailable.');
-    expect(diff).toContain('Working tree clean — no uncommitted changes.');
+    expect(diff).toContain('Loading changes…');
+    expect(diff).toContain('Changes unavailable.');
+    expect(diff).toContain('No changes to review.');
     expect(diff).toContain('currentSnapshotRef');
     expect(diff.indexOf('if (diffError && !recovery)')).toBeLessThan(
-      diff.indexOf('Working tree clean — no uncommitted changes.'),
+      diff.indexOf('No changes to review.'),
     );
     expect(diff).toContain('onClick={() => void refreshDiff()}');
   });
@@ -268,7 +268,7 @@ describe('settings correctness contracts', () => {
   it('shows checking/unknown server states instead of claiming healthy', () => {
     const settings = source('components/settings/SettingsDialog.tsx');
     expect(settings).toContain("healthLoading ? 'checking…' : healthy ? 'healthy' : 'unavailable'");
-    expect(settings).toContain('Shell unavailable');
+    expect(settings).toContain('shellPolicyLabel(system)');
   });
 
   it('renders deployment shell policy helper copy without unconditional refusal or availability claims', () => {

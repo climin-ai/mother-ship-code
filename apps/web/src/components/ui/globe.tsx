@@ -41,6 +41,83 @@ export interface GlobeProps {
   config?: Partial<COBEOptions>;
 }
 
+/** Static silver/cherry globe used when WebGL or cobe is unavailable. */
+export function GlobeFallback({ className }: { className?: string }) {
+  const markers = [
+    [300, 150],
+    [260, 205],
+    [115, 150],
+    [185, 125],
+    [270, 245],
+    [145, 285],
+    [180, 130],
+    [310, 285],
+  ] as const;
+
+  return (
+    <div
+      data-globe-fallback="true"
+      aria-hidden="true"
+      className={cn(
+        'pointer-events-none absolute inset-0 flex items-center justify-center',
+        className,
+      )}
+    >
+      <svg viewBox="0 0 400 400" className="h-full w-full" fill="none">
+        <circle
+          cx="200"
+          cy="200"
+          r="148"
+          fill="#F2F4F7"
+          fillOpacity="0.14"
+          stroke="#F2F4F7"
+          strokeOpacity="0.55"
+          strokeWidth="1.5"
+        />
+        <ellipse
+          cx="200"
+          cy="200"
+          rx="74"
+          ry="148"
+          stroke="#F2F4F7"
+          strokeOpacity="0.35"
+          strokeWidth="1"
+        />
+        <ellipse
+          cx="200"
+          cy="200"
+          rx="148"
+          ry="54"
+          stroke="#F2F4F7"
+          strokeOpacity="0.35"
+          strokeWidth="1"
+        />
+        <ellipse
+          cx="200"
+          cy="140"
+          rx="132"
+          ry="22"
+          stroke="#F2F4F7"
+          strokeOpacity="0.28"
+          strokeWidth="1"
+        />
+        <ellipse
+          cx="200"
+          cy="260"
+          rx="132"
+          ry="22"
+          stroke="#F2F4F7"
+          strokeOpacity="0.28"
+          strokeWidth="1"
+        />
+        {markers.map(([cx, cy]) => (
+          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="4.5" fill="#E8385C" />
+        ))}
+      </svg>
+    </div>
+  );
+}
+
 /**
  * Interactive 3D WebGL globe. Drag horizontally to rotate; idle spin pauses
  * under `prefers-reduced-motion: reduce` while manual drag stays available.
@@ -56,6 +133,7 @@ export function Globe({ className, config }: GlobeProps) {
   const draggingRef = useRef(false);
   const configRef = useRef(config);
   const [dragging, setDragging] = useState(false);
+  const [fallback, setFallback] = useState(false);
 
   configRef.current = config;
 
@@ -75,7 +153,10 @@ export function Globe({ className, config }: GlobeProps) {
     } catch {
       hasWebGl = false;
     }
-    if (!hasWebGl) return;
+    if (!hasWebGl) {
+      setFallback(true);
+      return;
+    }
 
     const merged = { ...GLOBE_CONFIG, ...configRef.current };
     const initialWidth = canvas.offsetWidth || 280;
@@ -92,6 +173,7 @@ export function Globe({ className, config }: GlobeProps) {
         phi: phiRef.current,
       });
     } catch {
+      setFallback(true);
       return;
     }
 
@@ -197,6 +279,7 @@ export function Globe({ className, config }: GlobeProps) {
         onPointerCancel={endDrag}
         onPointerLeave={endDrag}
       />
+      {fallback ? <GlobeFallback /> : null}
     </div>
   );
 }

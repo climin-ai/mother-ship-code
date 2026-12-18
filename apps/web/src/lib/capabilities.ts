@@ -41,10 +41,10 @@ export function shellStateFromCapability(
       capability,
       available: false,
       reason: 'deployment',
-      label: 'Shell disabled',
+      label: 'Commands off',
       title:
-        'This deployment disables agent command execution by security policy. File tools, diff review and pull requests still work.',
-      hint: 'shell (disabled)',
+        'Commands are turned off for this server. File tools, diff review, and pull requests still work.',
+      hint: 'commands (off)',
     };
   }
 
@@ -53,10 +53,10 @@ export function shellStateFromCapability(
       capability,
       available: false,
       reason: 'unknown',
-      label: 'Shell unavailable',
+      label: 'Commands unavailable',
       title:
-        'Shell availability could not be read from the server. Shell commands are blocked until it is confirmed.',
-      hint: 'shell (unavailable)',
+        'Could not check whether commands are allowed. Commands stay blocked until the server responds.',
+      hint: 'commands (unavailable)',
     };
   }
 
@@ -65,9 +65,9 @@ export function shellStateFromCapability(
       capability,
       available: false,
       reason: 'permission',
-      label: 'Shell read-only',
-      title: 'Shell tools are blocked by the read-only permission.',
-      hint: 'shell (read-only)',
+      label: 'Commands read-only',
+      title: 'Commands are blocked in read-only mode.',
+      hint: 'commands (read-only)',
     };
   }
 
@@ -76,9 +76,9 @@ export function shellStateFromCapability(
       capability,
       available: false,
       reason: 'mode',
-      label: 'Shell off in Plan',
-      title: 'Plan mode is read-only; shell tools are blocked.',
-      hint: 'shell (blocked in Plan)',
+      label: 'Commands off in Plan',
+      title: 'Plan mode is read-only, so commands are blocked.',
+      hint: 'commands (blocked in Plan)',
     };
   }
 
@@ -87,9 +87,9 @@ export function shellStateFromCapability(
       capability,
       available: false,
       reason: 'mode',
-      label: 'Shell off in Ask',
-      title: 'Ask mode is read-only; shell tools are blocked.',
-      hint: 'shell (blocked in Ask)',
+      label: 'Commands off in Ask',
+      title: 'Ask mode is read-only, so commands are blocked.',
+      hint: 'commands (blocked in Ask)',
     };
   }
 
@@ -97,9 +97,9 @@ export function shellStateFromCapability(
     capability,
     available: true,
     reason: null,
-    label: 'Shell enabled',
-    title: 'Shell execution is available in this session.',
-    hint: 'shell',
+    label: 'Commands on',
+    title: 'Commands are allowed in this session.',
+    hint: 'commands',
   };
 }
 
@@ -130,9 +130,9 @@ export function shellIndicator(
   if (!system || system.run_command_enabled) return null;
 
   return {
-    label: 'Shell disabled',
+    label: 'Commands off',
     title:
-      'This deployment disables agent command execution by security policy. File tools, diff review and pull requests still work.',
+      'Commands are turned off for this server. File tools, diff review, and pull requests still work.',
   };
 }
 
@@ -140,8 +140,8 @@ export function shellPolicyLabel(
   system: { run_command_enabled?: boolean } | null | undefined,
 ): string {
   const capability = shellCapability(system);
-  if (capability === 'unknown') return 'Shell unavailable';
-  return capability === 'enabled' ? 'Shell enabled' : 'Shell disabled';
+  if (capability === 'unknown') return 'Commands unavailable';
+  return capability === 'enabled' ? 'Commands on' : 'Commands off';
 }
 
 /**
@@ -154,10 +154,10 @@ export function shellPolicyHelper(
 ): string {
   const capability = shellCapability(system);
   if (capability === 'enabled') {
-    return 'Commands run in the isolated runner, subject to session permissions.';
+    return 'Commands run in a separate sandbox, limited by the current session permissions.';
   }
   if (capability === 'disabled') {
-    return 'Command execution is disabled by deployment policy.';
+    return 'Commands are turned off for this server.';
   }
-  return 'Shell availability could not be confirmed.';
+  return 'Could not check whether commands are allowed.';
 }

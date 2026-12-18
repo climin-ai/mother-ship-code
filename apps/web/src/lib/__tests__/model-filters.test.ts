@@ -63,10 +63,10 @@ describe('G4 model filters', () => {
 
   it('returns helpful empty-filter messages', () => {
     expect(emptyModelsMessage('free', '')).toBe(
-      'No free models match (or provider does not publish pricing). Try All.',
+      'No free models match. This provider may not list prices. Try All.',
     );
     expect(emptyModelsMessage('paid', '')).toBe(
-      'No paid models match (or provider does not publish pricing). Try All.',
+      'No paid models match. This provider may not list prices. Try All.',
     );
     expect(emptyModelsMessage('all', 'zzz')).toBe('No models match that search.');
   });

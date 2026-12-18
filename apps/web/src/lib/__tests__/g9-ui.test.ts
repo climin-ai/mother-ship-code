@@ -41,7 +41,7 @@ describe('G9 dual-mode state and shell contracts', () => {
     expect(sidebar).toContain('createChatSession');
     expect(sidebar).toContain('Automations');
     expect(sidebar).toContain('/next');
-    expect(sidebar).toContain('VPS Projects');
+    expect(sidebar).toContain('Projects');
   });
 
   it('renders the unlocked Chat Mode landing and Document Canvas alongside the drawers', () => {
@@ -69,7 +69,7 @@ describe('G9 dual-mode state and shell contracts', () => {
     expect(subheader).toContain('downloadMarkdownFile');
     expect(subheader).toContain('formatSessionMarkdown');
     expect(subheader).toContain('aria-label="Toggle document canvas"');
-    expect(subheader).toContain('aria-label="Toggle VPS files drawer"');
+    expect(subheader).toContain('aria-label="Toggle server files drawer"');
     expect(subheader).toContain('<ContextRing');
   });
 });
@@ -103,7 +103,7 @@ describe('G9 Document Canvas and Send to Document contracts', () => {
     const feed = source('components/canvas/AgentFeed.tsx');
     expect(feed).toContain('chatMode');
     expect(feed).toContain('onSendToDocument');
-    expect(feed).toContain('Start a repo-free chat');
+    expect(feed).toContain('Start a chat without a repository');
     expect(feed).toContain('Draft a PLAN.md');
     expect(feed).toContain('Send to Document');
   });

@@ -56,11 +56,11 @@ describe('F5 validateDraftFile', () => {
 
   it('enforces the per-message count, image count and combined size', () => {
     const ten = Array.from({ length: 10 }, () => draft());
-    expect(validateDraftFile({ name: 'x.txt', size: 10 }, ten).error).toMatch(/at most 10/);
+    expect(validateDraftFile({ name: 'x.txt', size: 10 }, ten).error).toMatch(/up to 10 files/);
 
     const threeImages = Array.from({ length: 3 }, () => draft({ kind: 'image', name: 'i.png' }));
     expect(validateDraftFile({ name: 'four.png', size: 10 }, threeImages).error).toMatch(
-      /At most 3 images/,
+      /up to 3 images/,
     );
 
     const big = draft({ size: ATTACHMENT_LIMITS.maxMessageBytes - 5 });

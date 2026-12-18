@@ -42,14 +42,14 @@ describe('G8 Option A split-screen login', () => {
     expect(login).toContain('rounded-2xl border border-cherry-border');
     expect(login).toContain('Ship code from any browser');
     expect(login).toContain(
-      'Self-hosted AI coding workspace on your VPS with path-jailed tools, Nexus Auto vision,',
+      'A self-hosted AI coding workspace on your server. File tools stay inside the project,',
     );
     for (const feature of [
-      'Workspace Jail',
-      'Nexus Auto Vision',
-      'Git Diff & PRs',
-      'Isolated Shell',
-      '@file & /compact',
+      'Scoped file access',
+      'Image input',
+      'Diffs & pull requests',
+      'Sandboxed commands',
+      'File mentions & summaries',
     ]) {
       expect(login).toContain(feature);
     }
@@ -84,10 +84,10 @@ describe('G8 Option A split-screen login', () => {
     expect(login).toContain('Enter the admin password to continue.');
     expect(login).toContain('Incorrect password. Try again.');
     expect(login).toContain('Too many attempts. Wait a few minutes and try again.');
-    expect(login).toContain('Could not reach the VPS. Check the server is running and retry.');
+    expect(login).toContain('Could not reach the server. Check that it is running and try again.');
     expect(login).toContain('Signing in…');
     expect(login).toContain('Sign In');
-    expect(login).toContain('Self-hosted VPS · HTTP-only JWT session');
+    expect(login).toContain('Self-hosted · Secure sign-in session');
     expect(login).toContain('api.auth.login(password)');
     expect(login).toContain('text-primary-foreground');
     expect(login).toContain('max-w-[380px]');

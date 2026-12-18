@@ -335,17 +335,17 @@ export interface SlashCommand {
 export const SLASH_COMMANDS: SlashCommand[] = [
   {
     command: '/next',
-    description: 'Execute next unchecked PLAN.md slice',
+    description: 'Run the next unchecked task in PLAN.md',
     action: 'next',
   },
   {
     command: '/compact',
-    description: 'Summarize session into a fresh continuation thread',
+    description: 'Summarize this chat into a new conversation',
     action: 'compact',
   },
   {
     command: '/diff',
-    description: 'Open VPS Files & PLAN.md drawer',
+    description: 'Open server files and the PLAN.md task list',
     action: 'diff',
   },
   {
@@ -355,19 +355,19 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   },
   {
     command: '/build',
-    description: 'Switch composer mode to Build',
+    description: 'Switch the message mode to Build',
     action: 'mode',
     mode: 'build',
   },
   {
     command: '/plan',
-    description: 'Switch composer mode to Plan',
+    description: 'Switch the message mode to Plan',
     action: 'mode',
     mode: 'plan',
   },
   {
     command: '/ask',
-    description: 'Switch composer mode to Ask',
+    description: 'Switch the message mode to Ask',
     action: 'mode',
     mode: 'ask',
   },
@@ -386,7 +386,7 @@ export function filterSlashCommands(query: string): SlashCommand[] {
 }
 
 export const SHELL_DISABLED_MESSAGE =
-  'Shell execution is disabled on this deployment. Remove the ! command and use workspace file tools instead.';
+  'Commands are turned off for this server. Remove the ! command and use the file tools instead.';
 
 export function shellDisabledSubmissionError(
   value: string,
@@ -404,10 +404,10 @@ export function shellSubmissionError(
   if (!value.trimStart().startsWith('!') || shell.available) return null;
   if (shell.reason === 'deployment') return SHELL_DISABLED_MESSAGE;
   if (shell.reason === 'unknown') {
-    return 'Shell availability could not be confirmed. Retry when the server is reachable, or remove the ! command.';
+    return 'Could not check whether commands are allowed. Try again when the server is reachable, or remove the ! command.';
   }
   if (shell.reason === 'permission') {
-    return 'Shell execution is blocked by the read-only permission. Switch to a writable permission to use ! commands.';
+    return 'Commands are blocked in read-only mode. Switch to a writable permission to use ! commands.';
   }
-  return `Shell execution is blocked in this mode (${shell.label}). Switch to Build to use ! commands.`;
+  return `Commands are blocked in this mode (${shell.label}). Switch to Build to use ! commands.`;
 }

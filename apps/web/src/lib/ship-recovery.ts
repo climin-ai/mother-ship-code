@@ -49,15 +49,15 @@ export interface ShipFailure {
  * separately so it is never mistaken for an unknown push or a moved branch.
  */
 export function recoveryTitle(recovery: ShipRecovery): string {
-  if (recovery.rollbackIncomplete) return 'Rollback incomplete';
+  if (recovery.rollbackIncomplete) return 'Restore incomplete';
   if (recovery.stage === 'push') {
-    return recovery.retryable ? 'Push status unknown' : 'Remote branch moved';
+    return recovery.retryable ? 'Push not confirmed' : 'Branch changed on GitHub';
   }
   if (recovery.stage === 'pull_request') {
     return recovery.retryable ? 'Branch pushed' : 'Pull request conflict';
   }
   if (recovery.stage === 'record') return 'Branch pushed';
-  return recovery.retryable ? 'Branch pushed' : 'Recovery requires review';
+  return recovery.retryable ? 'Branch pushed' : 'Review needed';
 }
 
 function stringDetail(details: Record<string, unknown> | undefined, key: string): string | null {
@@ -76,7 +76,10 @@ export function isNetworkFailure(caught: unknown): boolean {
 
 export function shipFailureFrom(caught: unknown): ShipFailure {
   if (!(caught instanceof ApiClientError)) {
-    return { message: 'Could not reach the VPS. Check the server and retry.', recovery: null };
+    return {
+      message: 'Could not reach the server. Check that it is running and try again.',
+      recovery: null,
+    };
   }
 
   const details = caught.details;
@@ -114,7 +117,7 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
   if (rollbackIncomplete) {
     return {
       message:
-        'Shipping stopped and the workspace checkout could not be fully restored. Inspect the checkout before continuing, then review the current changes.',
+        'Shipping stopped and the workspace files could not be fully restored. Check the workspace before continuing, then review the current changes.',
       recovery: recoveryFor(),
       stage,
       ...(prUrl ? { prUrl } : {}),
@@ -124,7 +127,7 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
   if (stage === 'pull_request' && branchName && commitSha) {
     return {
       message: retryable
-        ? 'The branch was pushed, but the pull request could not be created. Retry to finish it — nothing is committed again.'
+        ? 'The branch was pushed, but the pull request could not be created. Retry to finish it. Nothing will be committed again.'
         : 'The branch was pushed, but a pull request for a different commit already exists. Review again before shipping.',
       recovery: recoveryFor(),
       ...(retryable ? {} : { terminalConflict: true }),
@@ -136,8 +139,8 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
   if (stage === 'record' && branchName && commitSha) {
     return {
       message: prUrl
-        ? 'The pull request exists, but the shipping record could not be updated. Retry to finish it.'
-        : 'The branch was pushed, but the shipping record could not be saved. Retry to finish it.',
+        ? 'The pull request exists, but the pull request record could not be updated. Retry to finish it.'
+        : 'The branch was pushed, but the pull request record could not be saved. Retry to finish it.',
       recovery: recoveryFor(),
       stage,
       ...(prUrl ? { prUrl } : {}),
@@ -152,7 +155,7 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
       if (details?.retryable === false) {
         return {
           message:
-            'The remote branch is no longer available for this shipment. Review the current changes before shipping again.',
+            'The remote branch is no longer available. Review the current changes before shipping again.',
           recovery: null,
           terminalConflict: true,
           stage,
@@ -167,7 +170,7 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
 
     return {
       message: retryable
-        ? 'The push outcome could not be confirmed. The branch and commit are preserved — retry when the remote is reachable.'
+        ? 'Could not confirm whether the branch was pushed. The branch and commit are still saved. Try again when GitHub is reachable.'
         : 'The remote branch points at a different commit. Review again before shipping.',
       recovery: recoveryFor(),
       ...(retryable ? {} : { terminalConflict: true }),
@@ -177,14 +180,14 @@ export function shipFailureFrom(caught: unknown): ShipFailure {
 
   if (caught.status === 409) {
     return {
-      message: 'The working tree changed since this review. Refreshing the diff — review again.',
+      message: 'The files changed since this review. Refreshing the changes. Review them again.',
       recovery: null,
     };
   }
 
   if (caught.status === 403) {
     return {
-      message: 'This workspace has no GitHub PAT. Add one before shipping.',
+      message: 'This workspace has no GitHub access token. Add one before shipping.',
       recovery: null,
     };
   }

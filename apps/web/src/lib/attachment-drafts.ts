@@ -70,27 +70,27 @@ export function validateDraftFile(
       name,
       error: extension
         ? `Unsupported file type ${extension}`
-        : 'The file needs a recognised extension',
+        : 'Choose a file with a supported extension',
     };
   }
 
   if (file.size === 0) {
-    return { kind, name, error: 'The file is empty' };
+    return { kind, name, error: 'This file is empty' };
   }
 
   if (kind === 'text' && file.size > ATTACHMENT_LIMITS.maxTextBytes) {
-    return { kind, name, error: 'Text files are limited to 2 MB' };
+    return { kind, name, error: 'Text files must be 2 MB or smaller' };
   }
 
   if (kind === 'image' && file.size > ATTACHMENT_LIMITS.maxImageBytes) {
-    return { kind, name, error: 'Images are limited to 10 MB' };
+    return { kind, name, error: 'Images must be 10 MB or smaller' };
   }
 
   if (existing.length + 1 > ATTACHMENT_LIMITS.maxFilesPerMessage) {
     return {
       kind,
       name,
-      error: `A message can carry at most ${ATTACHMENT_LIMITS.maxFilesPerMessage} attachments`,
+      error: `You can attach up to ${ATTACHMENT_LIMITS.maxFilesPerMessage} files to one message`,
     };
   }
 
@@ -100,13 +100,13 @@ export function validateDraftFile(
     return {
       kind,
       name,
-      error: `At most ${ATTACHMENT_LIMITS.maxImagesPerTurn} images can be sent in one turn`,
+      error: `You can send up to ${ATTACHMENT_LIMITS.maxImagesPerTurn} images in one message`,
     };
   }
 
   const total = existing.reduce((sum, draft) => sum + draft.size, 0) + file.size;
   if (total > ATTACHMENT_LIMITS.maxMessageBytes) {
-    return { kind, name, error: 'The attachments exceed the 25 MB combined limit' };
+    return { kind, name, error: 'Attachments must total 25 MB or less' };
   }
 
   return { kind, name, error: null };

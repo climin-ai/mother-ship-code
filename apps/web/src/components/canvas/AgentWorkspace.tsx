@@ -267,7 +267,7 @@ function AgentCanvas({
         setPermissionPending(false);
 
         if (!saved) {
-          toast.error('Could not save the permission mode — reverted to the last confirmed value.');
+          toast.error('Could not save the permission change. Restored the last saved setting.');
           return;
         }
 
@@ -499,7 +499,7 @@ function AgentCanvas({
     onError: (caught) => {
       // A refused run (for example `/next` in Ask mode) carries the API error
       // envelope; show the sentence, not the JSON.
-      const message = `Run failed: ${readableRunError(caught)}`;
+      const message = `Could not finish: ${readableRunError(caught)}`;
 
       // The toast is the single announcement; a second role="alert" with the
       // same text would double-announce to a screen reader.
@@ -748,7 +748,9 @@ function AgentCanvas({
     try {
       await compactSession(activeSession.id);
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : 'Could not compact this session.');
+      toast.error(
+        caught instanceof Error ? caught.message : 'Could not summarize this conversation.',
+      );
     } finally {
       setCompacting(false);
     }
@@ -906,7 +908,7 @@ function AgentCanvas({
         onPermissionChange={changePermissionMode}
         permissionDisabled={permissionPending}
         reasoningEffort={reasoningEffort}
-        providerLabel={selectedProvider?.name ?? 'No provider'}
+        providerLabel={selectedProvider?.name ?? 'No AI provider'}
         providerNeedsKey={selectedProvider ? isProviderKeyMissing(selectedProvider) : false}
         modelLabel={selectedModelId?.split('/').pop() ?? '—'}
         onOpenProviderModal={(trigger) => openProviderModal(trigger)}

@@ -4,7 +4,7 @@
  * The operator should read the sentence, not the JSON.
  */
 export function readableRunError(caught: unknown): string {
-  const fallback = 'Check the provider key and retry.';
+  const fallback = 'Check the API key and try again.';
 
   if (!(caught instanceof Error)) return fallback;
 

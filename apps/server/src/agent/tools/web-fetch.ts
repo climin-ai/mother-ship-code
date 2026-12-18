@@ -500,12 +500,8 @@ function createDefaultTransport(): WebFetchTransport {
     });
 }
 
-function requestWithAbort(
-  transport: WebFetchTransport,
-  request: WebFetchTransportRequest,
-  signal: AbortSignal,
-): Promise<WebFetchTransportResponse> {
-  return new Promise<WebFetchTransportResponse>((resolve, reject) => {
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
     let settled = false;
     const onAbort = (): void => {
       if (settled) return;
@@ -519,12 +515,12 @@ function requestWithAbort(
     }
 
     signal.addEventListener('abort', onAbort, { once: true });
-    transport(request).then(
-      (response) => {
+    promise.then(
+      (value) => {
         if (settled) return;
         settled = true;
         signal.removeEventListener('abort', onAbort);
-        resolve(response);
+        resolve(value);
       },
       (error: unknown) => {
         if (settled) return;
@@ -534,6 +530,14 @@ function requestWithAbort(
       },
     );
   });
+}
+
+function requestWithAbort(
+  transport: WebFetchTransport,
+  request: WebFetchTransportRequest,
+  signal: AbortSignal,
+): Promise<WebFetchTransportResponse> {
+  return raceWithAbort(transport(request), signal);
 }
 
 export async function executeWebFetch(
@@ -572,7 +576,16 @@ export async function executeWebFetch(
     let redirects = 0;
 
     for (;;) {
-      const destination = await resolveDestination(currentUrl);
+      let destination: DestinationResult;
+      try {
+        destination = await raceWithAbort(resolveDestination(currentUrl), controller.signal);
+      } catch {
+        if (timedOut) return { ok: false, output: `Request timed out after ${timeoutLabel}` };
+        if (operatorAborted || ctx.abortSignal?.aborted) {
+          return { ok: false, output: 'Aborted by operator' };
+        }
+        return { ok: false, output: 'Fetch failed' };
+      }
       if (!destination.ok) {
         return {
           ok: false,

@@ -8,18 +8,18 @@ export function cn(...inputs: ClassValue[]): string {
 
 const integerFormatter = new Intl.NumberFormat('en-US');
 
-/** `578785` → `578,785`. Used by the Context & Telemetry drawer. */
+/** `578785` → `578,785`. Used by the Usage & History drawer. */
 export function formatCount(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   return integerFormatter.format(Math.round(value));
 }
 
-/** `1284.5` → `1,284 tok/s`. */
+/** `1284.5` → `1,284 tokens/s`. */
 export function formatTokensPerSecond(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
-    return '— tok/s';
+    return '— tokens/s';
   }
-  return `${integerFormatter.format(Math.round(value))} tok/s`;
+  return `${integerFormatter.format(Math.round(value))} tokens/s`;
 }
 
 /** `0.042` → `$0.0420`. Sub-cent costs stay legible. */

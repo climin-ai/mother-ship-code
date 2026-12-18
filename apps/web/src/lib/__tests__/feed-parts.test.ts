@@ -73,7 +73,7 @@ describe('AgentFeed empty assistant suppression', () => {
       }),
     );
 
-    expect(html).toContain('No prompts yet');
+    expect(html).toContain('Start a conversation');
     expect(html).not.toContain('Mothership');
   });
 });

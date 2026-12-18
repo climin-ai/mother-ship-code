@@ -180,7 +180,7 @@ export function createWorkspaceRoutes(): Hono {
         if (preserved) {
           throw new ApiError(
             'CONFLICT',
-            'Workspace registration conflicted and the destination was preserved because ownership could not be verified',
+            'The workspace could not be registered. The existing folder was left in place because its owner could not be verified.',
             { slug, cleanup: 'preserved', retryable: true },
           );
         }
@@ -193,7 +193,7 @@ export function createWorkspaceRoutes(): Hono {
       if (preserved) {
         throw new ApiError(
           'INTERNAL_ERROR',
-          'Workspace registration failed and the destination was preserved because ownership could not be verified',
+          'The workspace could not be registered. The existing folder was left in place because its owner could not be verified.',
           { stage: 'register', cleanup: 'preserved', retryable: true },
         );
       }
@@ -201,7 +201,7 @@ export function createWorkspaceRoutes(): Hono {
       throw new ApiError(
         'INTERNAL_ERROR',
         cleanup === 'missing'
-          ? 'Workspace registration failed — no workspace was created'
+          ? 'Workspace registration failed. No workspace was created.'
           : 'Workspace registration failed — the cloned checkout was removed',
         {
           stage: 'register',
@@ -213,7 +213,7 @@ export function createWorkspaceRoutes(): Hono {
 
     const created = findWorkspaceById(id);
     if (!created) {
-      throw new ApiError('INTERNAL_ERROR', 'Workspace was created but could not be read back');
+      throw new ApiError('INTERNAL_ERROR', 'The workspace was created but could not be loaded.');
     }
 
     return c.json(toWorkspaceDto(created), 201);
@@ -250,7 +250,7 @@ export function createWorkspaceRoutes(): Hono {
 
     const updated = findWorkspaceById(id);
     if (!updated) {
-      throw new ApiError('INTERNAL_ERROR', 'Workspace could not be read back after update');
+      throw new ApiError('INTERNAL_ERROR', 'The workspace was updated but could not be loaded.');
     }
 
     return c.json(toWorkspaceDto(updated));
@@ -287,7 +287,7 @@ export function createWorkspaceRoutes(): Hono {
     assertReadableWorkspaceRoot(existing);
 
     if (!workspaceCheckoutExists(existing.local_path)) {
-      throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
+      throw new ApiError('NOT_FOUND', 'The workspace folder is missing on the server.');
     }
 
     return c.json(await getDiff(id, existing.local_path));
@@ -304,7 +304,7 @@ export function createWorkspaceRoutes(): Hono {
     assertReadableWorkspaceRoot(existing);
 
     if (!workspaceCheckoutExists(existing.local_path)) {
-      throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
+      throw new ApiError('NOT_FOUND', 'The workspace folder is missing on the server.');
     }
 
     const raw = await c.req.json().catch(() => null);
@@ -354,7 +354,7 @@ export function createWorkspaceRoutes(): Hono {
     if (!existing.github_pat_encrypted) {
       throw new ApiError(
         'SANDBOX_VIOLATION',
-        'This workspace has no GitHub PAT. Add one with PATCH /api/v1/workspaces/:id before shipping.',
+        'This workspace has no GitHub access token. Add one before shipping.',
         { workspace_id: id },
       );
     }
@@ -449,7 +449,7 @@ export function createWorkspaceRoutes(): Hono {
     assertReadableWorkspaceRoot(existing);
 
     if (!workspaceCheckoutExists(existing.local_path)) {
-      throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
+      throw new ApiError('NOT_FOUND', 'The workspace folder is missing on the server.');
     }
 
     const requestedPath = c.req.query('path');
@@ -476,7 +476,7 @@ export function createWorkspaceRoutes(): Hono {
     assertReadableWorkspaceRoot(existing);
 
     if (!workspaceCheckoutExists(existing.local_path)) {
-      throw new ApiError('NOT_FOUND', 'The workspace checkout is missing on the VPS');
+      throw new ApiError('NOT_FOUND', 'The workspace folder is missing on the server.');
     }
 
     const requestedPath = c.req.query('path');

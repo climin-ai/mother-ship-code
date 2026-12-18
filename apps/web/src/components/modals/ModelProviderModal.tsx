@@ -144,7 +144,7 @@ export function ModelProviderModal() {
           warning:
             caught instanceof ApiClientError
               ? caught.message
-              : 'Could not load live models from provider; showing saved defaults.',
+              : 'Could not load models from this provider. Showing saved models.',
         },
       }));
     } finally {
@@ -244,7 +244,7 @@ export function ModelProviderModal() {
   const showEmpty =
     (pricingFilter !== 'all' || query.trim().length > 0) && filteredModelCount === 0;
   const emptyText =
-    providers.length === 0 ? 'No providers configured.' : emptyModelsMessage(pricingFilter, query);
+    providers.length === 0 ? 'No providers added yet.' : emptyModelsMessage(pricingFilter, query);
 
   function resetAddForm(): void {
     setAddName('');
@@ -458,7 +458,7 @@ export function ModelProviderModal() {
                     />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
-                    Base URL
+                    API URL
                     <input
                       value={addBaseUrl}
                       disabled={addingProvider}
@@ -468,7 +468,7 @@ export function ModelProviderModal() {
                     />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
-                    Default Model ID
+                    Default model
                     <input
                       value={addDefaultModel}
                       disabled={addingProvider}
@@ -478,14 +478,14 @@ export function ModelProviderModal() {
                     />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1 text-micro text-ink-secondary">
-                    API Key (optional)
+                    API key (optional)
                     <input
                       type="password"
                       autoComplete="off"
                       value={addApiKey}
                       disabled={addingProvider}
                       onChange={(event) => setAddApiKey(event.target.value)}
-                      placeholder="Encrypted with AES-256-GCM"
+                      placeholder="Stored encrypted"
                       className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                     />
                   </label>
@@ -638,7 +638,7 @@ export function ModelProviderModal() {
                               </span>
                               {model.supports_vision === true ? (
                                 <span className="shrink-0 rounded border border-line bg-elevated px-1 py-0.5 font-mono text-micro text-ink-secondary">
-                                  Vision
+                                  Images
                                 </span>
                               ) : null}
                               {model.pricing_tier === 'free' ? (
@@ -675,7 +675,7 @@ export function ModelProviderModal() {
             </div>
 
             <div className="w-full border-t border-line px-3 py-3 sm:w-[208px] sm:shrink-0 sm:border-t-0 sm:border-s">
-              <p className="label-micro">Reasoning Effort</p>
+              <p className="label-micro">Reasoning level</p>
               <div className="mt-1.5 flex flex-col gap-1">
                 {REASONING_EFFORTS.map((effort) => {
                   const isSelected = draftEffort === effort;
@@ -686,7 +686,7 @@ export function ModelProviderModal() {
                       key={effort}
                       type="button"
                       aria-pressed={isSelected}
-                      title={isAdvertised ? 'Advertised by provider API' : undefined}
+                      title={isAdvertised ? 'Listed by the provider' : undefined}
                       onClick={() => setDraftEffort(effort)}
                       className={cn(
                         'flex items-center justify-between rounded-md px-2 py-1.5 text-ui transition-colors duration-150',
@@ -713,19 +713,19 @@ export function ModelProviderModal() {
               {draftProvider ? (
                 <>
                   <div className="mt-4 border-t border-line pt-3">
-                    <p className="label-micro">Reasoning</p>
+                    <p className="label-micro">Reasoning support</p>
                     <p className="mt-1 font-mono text-code text-ink">
                       {formatReasoningSummary(draftModel)}
                     </p>
                   </div>
                   <div className="mt-4 border-t border-line pt-3">
-                    <p className="label-micro">Model Capacity</p>
+                    <p className="label-micro">Context size</p>
                     <p className="mt-1 font-mono text-code text-ink">
                       {formatCapacity(draftModelId, draftModels, draftProvider.slug)}
                     </p>
                   </div>
                   <div className="mt-4 border-t border-line pt-3">
-                    <p className="label-micro">Supported Inputs</p>
+                    <p className="label-micro">Accepts</p>
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {formatSupportedInputs(draftModel).map((input) => (
                         <span
@@ -754,7 +754,7 @@ export function ModelProviderModal() {
                       : 'border-line bg-canvas text-ink-secondary',
                   )}
                 >
-                  {draftProvider.has_api_key ? 'configured' : 'not configured'}
+                  {draftProvider.has_api_key ? 'key saved' : 'no key'}
                 </span>
               </label>
 
@@ -766,7 +766,7 @@ export function ModelProviderModal() {
                   value={apiKey}
                   disabled={savingKey}
                   onChange={(event) => setApiKey(event.target.value)}
-                  placeholder="Paste a key to store it encrypted"
+                  placeholder="Paste an API key"
                   className="min-w-0 flex-1 rounded-md border border-input-border bg-background px-3 py-1.5 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                 />
                 <button
@@ -785,7 +785,7 @@ export function ModelProviderModal() {
               </div>
 
               <p className="mt-1.5 text-micro text-ink-secondary">
-                Encrypted with AES-256-GCM before it touches SQLite. Never returned by any endpoint.
+                Stored encrypted and never shown again.
               </p>
             </div>
           ) : null}
@@ -814,7 +814,7 @@ export function ModelProviderModal() {
             {savingSelection ? (
               <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
             ) : null}
-            <span>{savingSelection ? 'Saving…' : 'Use selection'}</span>
+            <span>{savingSelection ? 'Saving…' : 'Use this model'}</span>
           </button>
         </div>
       </DialogContent>
@@ -828,32 +828,32 @@ function formatCapacity(
   models: ProviderModelOption[],
   providerSlug?: string,
 ): string {
-  if (!modelId) return 'unavailable';
+  if (!modelId) return 'Not available';
   const model = models.find((entry) => entry.id === modelId);
   if (model?.context_limit) {
     if (model.context_limit >= 1_000_000) {
       const millions = Number((model.context_limit / 1_000_000).toFixed(1));
-      return `${millions.toLocaleString('en-US')}M context`;
+      return `${millions.toLocaleString('en-US')}M tokens`;
     }
-    return `${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k context`;
+    return `${Math.round(model.context_limit / 1000).toLocaleString('en-US')}k tokens`;
   }
   if (
     providerSlug === 'fireworks' &&
     (modelId === 'auto' || modelId === 'accounts/fireworks/routers/nexus')
   ) {
-    return 'Router-managed';
+    return 'Provider-managed';
   }
-  return 'unavailable';
+  return 'Not available';
 }
 
 function formatReasoningSummary(model: ProviderModelOption | undefined): string {
-  if (!model) return 'Unverified';
+  if (!model) return 'Not confirmed';
   const levels = model.reasoning_levels ?? [];
   if (levels.length > 0) {
-    return `Supported · ${levels.map((level) => REASONING_EFFORT_LABELS[level]).join(' · ')}`;
+    return `Available: ${levels.map((level) => REASONING_EFFORT_LABELS[level]).join(' · ')}`;
   }
-  if (model.supports_reasoning === true) return 'Model-managed';
-  return 'Unverified';
+  if (model.supports_reasoning === true) return 'Set by the model';
+  return 'Not confirmed';
 }
 
 function formatSupportedInputs(model: ProviderModelOption | undefined): string[] {

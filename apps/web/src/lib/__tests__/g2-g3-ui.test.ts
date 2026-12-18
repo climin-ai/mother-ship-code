@@ -9,7 +9,7 @@ describe('G2 provider modal contracts', () => {
   it('shows a Vision badge only for vision-enabled catalog models', () => {
     const modal = source('components/modals/ModelProviderModal.tsx');
     expect(modal).toContain('model.supports_vision === true');
-    expect(modal).toMatch(/>\s*Vision\s*</);
+    expect(modal).toMatch(/>\s*Images\s*</);
   });
 
   it('has a collapsible + Add Provider form backed by api.providers.create', () => {
@@ -86,8 +86,8 @@ describe('G3 compact frontend contracts', () => {
     expect(compactBlock).not.toContain('catch');
 
     const drawer = source('components/drawers/ContextDrawer.tsx');
-    expect(drawer).toContain('Compact');
-    expect(drawer).toContain('Compacting…');
+    expect(drawer).toContain('Summarize');
+    expect(drawer).toContain('Summarizing…');
     expect(drawer).toContain('compactSession(activeSession.id)');
     expect(drawer).toContain('toast.error');
     expect(drawer).toContain('Export JSON');

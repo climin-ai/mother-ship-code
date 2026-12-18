@@ -21,8 +21,8 @@ describe('G7.5 snapshot-bound discard changes contract', () => {
     expect(diff).toContain('refreshFiles');
     expect(diff).toContain('refreshPlan');
     expect(diff).toContain('Discard changes');
-    expect(diff).toContain('Discard uncommitted changes?');
-    expect(diff).toContain('Discard Changes');
+    expect(diff).toContain('Discard changes?');
+    expect(diff).toContain('Discard changes');
     expect(diff).toContain('Discarding…');
     expect(diff).toContain('Cancel');
     expect(diff).toContain('variant="outline"');

@@ -21,7 +21,7 @@ describe('G8 deriveAgentActivity', () => {
     expect(deriveAgentActivity('submitted', messages)).toEqual({
       phase: 'thinking',
       label: 'Thinking…',
-      detail: 'Reasoning and planning next step',
+      detail: 'Thinking through the next step',
     });
   });
 
@@ -55,7 +55,7 @@ describe('G8 deriveAgentActivity', () => {
     expect(deriveAgentActivity('streaming', available)).toEqual({
       phase: 'working',
       label: 'Working…',
-      detail: 'Running shell command',
+      detail: 'Running command',
     });
 
     const unknown = [message('assistant', [{ type: 'tool-mystery', state: 'input-streaming' }])];
@@ -78,7 +78,7 @@ describe('G8 deriveAgentActivity', () => {
     expect(deriveAgentActivity('streaming', messages)).toEqual({
       phase: 'writing',
       label: 'Writing…',
-      detail: 'Streaming response',
+      detail: 'Writing reply',
     });
   });
 

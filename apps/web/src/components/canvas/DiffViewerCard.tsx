@@ -305,7 +305,7 @@ export function DiffViewerCard() {
         className="flex items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
       >
         <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-        <span>Loading diff…</span>
+        <span>Loading changes…</span>
       </p>
     );
   }
@@ -316,7 +316,7 @@ export function DiffViewerCard() {
         role="status"
         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
       >
-        <span>Diff unavailable.</span>
+        <span>Changes unavailable.</span>
         <Button
           type="button"
           variant="outline"
@@ -336,7 +336,7 @@ export function DiffViewerCard() {
         dir="auto"
         className="rounded-lg border border-line bg-surface px-3 py-2 text-start text-ui text-ink-secondary"
       >
-        Working tree clean — no uncommitted changes.
+        No changes to review.
       </p>
     );
   }
@@ -415,7 +415,7 @@ export function DiffViewerCard() {
         // The toast is the single live announcement; the recovery panel keeps
         // its persistent identity and Retry action without repeating the error.
         setError(null);
-        toast.error('Could not reach the VPS. The pushed branch is unchanged — retry again.');
+        toast.error('Could not reach the server. The branch is still pushed. Try again.');
         return;
       }
 
@@ -521,7 +521,7 @@ export function DiffViewerCard() {
       })
     ) {
       setFreshReviewState('error');
-      setFreshReviewDetail('Could not verify the current review.');
+      setFreshReviewDetail('Could not check the current changes.');
       setError(null);
       return;
     }
@@ -587,7 +587,7 @@ export function DiffViewerCard() {
       const message =
         caught instanceof ApiClientError
           ? caught.message
-          : 'Could not discard changes. Refresh the diff and try again.';
+          : 'Could not discard changes. Refresh the changes and try again.';
       setDiscardError(message);
       toast.error(message);
     } finally {
@@ -637,7 +637,7 @@ export function DiffViewerCard() {
               className="flex flex-wrap items-center justify-between gap-2 border-b border-crimson-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text"
             >
               <span className="min-w-0 break-words">
-                Preview refresh failed: {diffError}. Your shipping recovery is preserved.
+                Could not refresh the preview: {diffError}. Your shipping recovery is still saved.
               </span>
               <Button
                 type="button"
@@ -697,7 +697,7 @@ export function DiffViewerCard() {
 
           {diff?.truncated && !(recovery && shownFreshReviewState === 'truncated') ? (
             <p className="border-t border-cherry-border bg-crimson-bg px-3 py-2 text-ui text-crimson-text">
-              This review is too large to ship. Reduce the change set and refresh.
+              This review is too large to ship. Remove some changes and refresh.
             </p>
           ) : null}
 
@@ -778,7 +778,7 @@ export function DiffViewerCard() {
                 {recovery.rollbackIncomplete ? (
                   <p className="mt-1.5 rounded border border-crimson-border bg-crimson-bg px-2 py-1 text-ui text-crimson-text">
                     {recoveryMessage ??
-                      'Rollback incomplete: the workspace checkout could not be fully restored. Inspect the checkout before continuing.'}
+                      'Restore incomplete: the workspace files could not be fully restored. Check the workspace before continuing.'}
                   </p>
                 ) : recoveryMessage ? (
                   <p className="mt-1 break-words text-ui">{recoveryMessage}</p>
@@ -805,7 +805,7 @@ export function DiffViewerCard() {
                       : recovery.stage === 'push'
                         ? 'Retry verification'
                         : recovery.stage === 'record'
-                          ? 'Save shipping record'
+                          ? 'Save pull request record'
                           : 'Retry pull request'}
                   </button>
                 ) : (
@@ -822,19 +822,18 @@ export function DiffViewerCard() {
                     </button>
                     {shownFreshReviewState === 'clean' ? (
                       <p role="status" className="break-words text-ui">
-                        Working tree is clean — no current changes are available for a new review.
-                        Recovery details are preserved.
+                        There are no current changes to review. Recovery details are still saved.
                       </p>
                     ) : null}
                     {shownFreshReviewState === 'truncated' ? (
                       <p role="status" className="break-words text-ui">
-                        The current preview is too large to review completely. Reduce the change set
+                        The current preview is too large to review completely. Remove some changes
                         and refresh before reviewing or shipping.
                       </p>
                     ) : null}
                     {shownFreshReviewState === 'incomplete' ? (
                       <p role="status" className="break-words text-ui">
-                        The current preview has changes but no usable review snapshot. Refresh and
+                        The current preview has changes but no usable review version. Refresh and
                         review the current changes again.
                       </p>
                     ) : null}
@@ -926,7 +925,7 @@ export function DiffViewerCard() {
       >
         <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-4 overflow-y-auto p-4 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-section-title">Discard uncommitted changes?</DialogTitle>
+            <DialogTitle className="text-section-title">Discard changes?</DialogTitle>
           </DialogHeader>
 
           <p className="text-body text-ink-secondary">
@@ -935,7 +934,7 @@ export function DiffViewerCard() {
               {discardBinding?.filesChanged ?? filesChanged}{' '}
               {(discardBinding?.filesChanged ?? filesChanged) === 1 ? 'file' : 'files'}
             </span>{' '}
-            back to HEAD and removes reviewed untracked files. This cannot be undone.
+            back to the last commit and removes new files you reviewed. This cannot be undone.
           </p>
 
           {discardInvalidation ? (
@@ -972,7 +971,7 @@ export function DiffViewerCard() {
               {reverting ? (
                 <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
               ) : null}
-              <span>{reverting ? 'Discarding…' : 'Discard Changes'}</span>
+              <span>{reverting ? 'Discarding…' : 'Discard changes'}</span>
             </Button>
           </div>
         </DialogContent>

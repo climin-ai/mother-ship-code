@@ -79,7 +79,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       credentials: 'include',
     });
   } catch {
-    throw new ApiClientError(0, null, 'Network request failed');
+    throw new ApiClientError(0, null, 'Could not reach the server.');
   }
 
   const raw = await response.text();

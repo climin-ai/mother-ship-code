@@ -189,14 +189,14 @@ export function allowedRoots(ctx: SandboxContext): string[] {
 
   if (ctx.mode === 'extended_path') {
     if (!ctx.extendedRoot) {
-      throw violation('Extended VPS Path is not provisioned on this deployment');
+      throw violation('Extra server path access is not enabled on this server.');
     }
     roots.push(path.resolve(ctx.extendedRoot));
   }
 
   if (ctx.mode === 'full_ssd') {
     if (!ctx.fullSsdEnabled) {
-      throw violation('Full VPS SSD is not provisioned on this deployment');
+      throw violation('Full server access is not enabled on this server.');
     }
     roots.push(path.parse(path.resolve(ctx.workspaceRoot)).root);
   }
@@ -487,15 +487,15 @@ export function requiresApproval(ctx: SandboxContext, tool: ToolName): boolean {
 /** `read_only` refuses mutations outright instead of asking. */
 export function assertToolAllowed(ctx: SandboxContext, tool: ToolName): void {
   if (ctx.mode === 'read_only' && !READ_ONLY_TOOLS.has(tool)) {
-    throw violation(`${tool} is not available in Read-Only SSD mode`, { tool, mode: ctx.mode });
+    throw violation(`${tool} is not available in read-only mode`, { tool, mode: ctx.mode });
   }
 
   // Unprovisioned elevated modes must fail loudly, never silently downgrade.
   if (ctx.mode === 'extended_path' && !ctx.extendedRoot) {
-    throw violation('Extended VPS Path is not provisioned on this deployment');
+    throw violation('Extra server path access is not enabled on this server.');
   }
 
   if (ctx.mode === 'full_ssd' && !ctx.fullSsdEnabled) {
-    throw violation('Full VPS SSD is not provisioned on this deployment');
+    throw violation('Full server access is not enabled on this server.');
   }
 }

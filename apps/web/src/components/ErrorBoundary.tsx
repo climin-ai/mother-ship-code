@@ -51,10 +51,10 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div role="alert" className="flex min-h-0 flex-1 items-center justify-center p-6">
         <div className="w-full max-w-md rounded-lg border border-crimson-border bg-surface p-5">
-          <h2 className="text-section-title text-ink">This view could not be rendered</h2>
+          <h2 className="text-section-title text-ink">This view could not load</h2>
           <p className="mt-2 text-body text-ink-secondary">
-            {this.props.scope} hit an error. The rest of the app still works — retry, or reload if
-            it keeps happening.
+            {this.props.scope} hit an error. The rest of the app still works. Try again, or reload
+            if it keeps happening.
           </p>
           <p className="mt-3 break-words rounded-md border border-border bg-canvas px-2.5 py-2 font-mono text-mono text-crimson-text">
             {error.message}

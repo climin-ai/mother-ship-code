@@ -263,17 +263,16 @@ describe('R40 consolidated recovery errors and announcements', () => {
     expect(card).toContain("shownFreshReviewState !== 'error'");
     expect(card).toContain("!(recovery && shownFreshReviewState === 'truncated')");
     expect(card).toContain("{shownFreshReviewState === 'error' ? (");
-    expect(card).toContain('Recovery\n                        details are preserved.');
+    expect(card).toContain('Recovery details are still saved.');
     expect(card).toContain('recovery.rollbackIncomplete ? (');
-    expect(card).not.toContain(
-      'Rollback incomplete — the workspace checkout could not be fully restored.',
-    );
+    expect(card).not.toContain('Rollback incomplete —');
+    expect(card).toContain('Restore incomplete: the workspace files could not be fully restored.');
     // Generic error text is visual only; toast/fresh-outcome owns live alerts.
     expect(card).toMatch(
       /\{error && \(!recovery \|\| error !== recoveryMessage\) \? \(\s*<p className="text-micro text-crimson-text">/,
     );
     // Network retry leaves the toast as the single live announcement.
-    expect(card).toContain("setError(null);\n        toast.error('Could not reach the VPS.");
+    expect(card).toContain("setError(null);\n        toast.error('Could not reach the server.");
     const drawer = source('components/drawers/VpsFilesDrawer.tsx');
     const diffErrorBlock = drawer.slice(
       drawer.indexOf('{diffError ? ('),
@@ -289,6 +288,6 @@ describe('R40 consolidated recovery errors and announcements', () => {
       'toast.error(`${recoveryTitle(nextRecovery)}. Open Changed files for recovery details.`)',
     );
     expect(card).toContain('setFreshReviewDetail(refreshResult.error');
-    expect(card).toContain('Could not verify the current review.');
+    expect(card).toContain('Could not check the current changes.');
   });
 });

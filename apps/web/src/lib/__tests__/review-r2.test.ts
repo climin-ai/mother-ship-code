@@ -64,7 +64,7 @@ describe('R26 terminal shipping recovery', () => {
       retryable: false,
       stage: 'push',
     });
-    expect(recoveryTitle(failure.recovery!)).toBe('Remote branch moved');
+    expect(recoveryTitle(failure.recovery!)).toBe('Branch changed on GitHub');
     expect(failure.message).toMatch(/different commit/i);
     expect(failure.message).not.toMatch(/outcome could not be confirmed/i);
   });
@@ -84,7 +84,7 @@ describe('R26 terminal shipping recovery', () => {
 
     expect(isNetworkFailure(apiError(0, 'Network request failed'))).toBe(true);
     const preserved = mergeShipRecovery(pushed.recovery, {
-      message: 'Could not reach the VPS.',
+      message: 'Could not reach the server.',
       recovery: null,
     });
     expect(preserved).toEqual(pushed.recovery);
@@ -131,7 +131,7 @@ describe('R26 terminal shipping recovery', () => {
       }),
     );
     expect(incomplete.recovery?.rollbackIncomplete).toBe(true);
-    expect(recoveryTitle(incomplete.recovery!)).toBe('Rollback incomplete');
+    expect(recoveryTitle(incomplete.recovery!)).toBe('Restore incomplete');
     expect(incomplete.message).toMatch(/could not be fully restored/i);
   });
 
@@ -205,11 +205,11 @@ describe('R26 terminal shipping recovery', () => {
     expect(card).toContain(
       'setLastPayload(nextRecovery && canRetryShipRecovery(nextRecovery) ? payload : null)',
     );
-    expect(card).toContain('no current changes are available for a new review');
+    expect(card).toContain('There are no current changes to review');
     expect(card).toContain("shownFreshReviewState === 'error'");
     expect(card).toContain('recoveryTitle(recovery)');
     expect(card).toContain('recovery.commitSha');
-    expect(card).toContain('Rollback incomplete');
+    expect(card).toContain('Restore incomplete');
     expect(card).toContain('recoveryRetryable ? (');
     expect(card).not.toMatch(/auto.*retry/i);
   });

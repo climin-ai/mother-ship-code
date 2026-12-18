@@ -21,11 +21,11 @@ export function submitBlockReason(input: {
   attachmentPending?: string | null;
 }): SubmitBlockReason {
   if (input.permissionPending) {
-    return 'A permission change is still saving. Try again once it is confirmed.';
+    return 'A permission change is still saving. Try again once it finishes.';
   }
 
   if (!input.hasSession || !input.hasProvider) {
-    return 'Pick a provider and model before sending a prompt.';
+    return 'Pick an AI provider and model before sending a message.';
   }
 
   if (input.attachmentPending) {

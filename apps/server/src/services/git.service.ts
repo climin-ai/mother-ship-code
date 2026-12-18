@@ -1288,7 +1288,7 @@ export async function cloneRepository(
   const localPath = assertInsideWorkspaces(input.localPath);
 
   if (fs.existsSync(localPath)) {
-    throw new ApiError('CONFLICT', 'Workspace directory already exists on the VPS', {
+    throw new ApiError('CONFLICT', 'A folder for this repository already exists on the server.', {
       local_path: localPath,
     });
   }
@@ -1342,11 +1342,15 @@ export async function cloneRepository(
       fs.mkdirSync(localPath);
     } catch (error) {
       if (errnoCode(error) === 'EEXIST') {
-        throw new ApiError('CONFLICT', 'Workspace directory already exists on the VPS', {
-          local_path: localPath,
-        });
+        throw new ApiError(
+          'CONFLICT',
+          'A folder for this repository already exists on the server.',
+          {
+            local_path: localPath,
+          },
+        );
       }
-      throw new ApiError('UPSTREAM_ERROR', 'Workspace destination could not be reserved', {
+      throw new ApiError('UPSTREAM_ERROR', 'Could not reserve a folder for this repository.', {
         stage: 'clone',
         classification: 'destination_unavailable',
         exit_code: null,
@@ -1357,7 +1361,7 @@ export async function cloneRepository(
     reservation = lstatOwnership(localPath);
     if (!reservation || !ownershipMatches(reservation)) {
       reservation = null;
-      throw new ApiError('CONFLICT', 'Workspace destination changed during clone', {
+      throw new ApiError('CONFLICT', 'The destination folder changed while cloning.', {
         local_path: localPath,
       });
     }
@@ -1371,7 +1375,7 @@ export async function cloneRepository(
       currentReservation.ino !== reservation.ino
     ) {
       reservation = null;
-      throw new ApiError('CONFLICT', 'Workspace destination changed during clone', {
+      throw new ApiError('CONFLICT', 'The destination folder changed while cloning.', {
         local_path: localPath,
       });
     }
@@ -1384,7 +1388,7 @@ export async function cloneRepository(
       published.dev !== checkoutOwnership.dev ||
       published.ino !== checkoutOwnership.ino
     ) {
-      throw new ApiError('CONFLICT', 'Workspace destination changed during clone', {
+      throw new ApiError('CONFLICT', 'The destination folder changed while cloning.', {
         local_path: localPath,
       });
     }

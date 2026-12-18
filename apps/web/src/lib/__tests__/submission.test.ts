@@ -25,8 +25,8 @@ describe('submitBlockReason', () => {
   });
 
   it('still reports a missing session or provider', () => {
-    expect(submitBlockReason({ ...READY, hasSession: false })).toMatch(/pick a provider/i);
-    expect(submitBlockReason({ ...READY, hasProvider: false })).toMatch(/pick a provider/i);
+    expect(submitBlockReason({ ...READY, hasSession: false })).toMatch(/pick an ai provider/i);
+    expect(submitBlockReason({ ...READY, hasProvider: false })).toMatch(/pick an ai provider/i);
   });
 
   it('prefers the pending message when both conditions apply', () => {

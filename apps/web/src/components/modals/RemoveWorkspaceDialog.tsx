@@ -62,7 +62,7 @@ export function RemoveWorkspaceDialog({
 
         <p className="text-body text-ink-secondary">
           <span className="font-medium text-ink">{workspace.name}</span> will be removed from
-          Mothership Code. Its sessions and history are soft-deleted.
+          Mothership Code. Its sessions and history are hidden, not erased.
         </p>
 
         <label htmlFor={checkboxId} className="flex items-start gap-2 text-ui text-ink-secondary">
@@ -74,7 +74,7 @@ export function RemoveWorkspaceDialog({
             onChange={(event) => setPurgeFiles(event.target.checked)}
             className="mt-0.5 h-3.5 w-3.5 rounded border border-input-border bg-background accent-cherry"
           />
-          <span>Also delete repository files from /workspaces</span>
+          <span>Also delete the repository files from the server</span>
         </label>
 
         {error ? (

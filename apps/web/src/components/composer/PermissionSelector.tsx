@@ -38,7 +38,7 @@ export function PermissionSelector({
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={disabled}
-        aria-label={`VPS permission mode: ${PERMISSION_MODE_LABELS[value]}`}
+        aria-label={`File access: ${PERMISSION_MODE_LABELS[value]}`}
         className={cn(
           'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-ui transition-colors duration-150',
           'disabled:pointer-events-none disabled:opacity-60',
@@ -61,7 +61,7 @@ export function PermissionSelector({
           onValueChange={(next) => onChange(next as PermissionMode)}
         >
           <DropdownMenuLabel className="text-micro text-ink-secondary">
-            VPS SSD Permission
+            File access
           </DropdownMenuLabel>
           {PERMISSION_MODES.map((mode) => {
             const available = DEFAULT_AVAILABLE_PERMISSION_MODES.includes(mode);
@@ -83,7 +83,7 @@ export function PermissionSelector({
                   <span className="block">{PERMISSION_MODE_LABELS[mode]}</span>
                   {!available ? (
                     <span className="block text-micro leading-4 text-ink-secondary">
-                      Not provisioned on this deployment
+                      Not available on this server
                     </span>
                   ) : null}
                 </span>

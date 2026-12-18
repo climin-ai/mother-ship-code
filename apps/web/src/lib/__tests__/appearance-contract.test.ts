@@ -218,9 +218,9 @@ describe('F5 composer attachment contract', () => {
 
   it('discloses what is sent to the provider in neutral tokens', () => {
     const bar = file('components/composer/AttachmentBar.tsx');
-    expect(bar).toContain('configured AI provider');
-    expect(bar).toContain('text as bounded context');
-    expect(bar).toContain('normalized previews only when the selected model supports vision');
+    expect(bar).toContain('Attachments go to your AI provider.');
+    expect(bar).toContain('Text is trimmed to fit the context limit');
+    expect(bar).toContain('resized and sent only if the selected model can read images');
     expect(bar).toContain('text-start text-micro text-ink-secondary');
   });
 
@@ -310,7 +310,7 @@ describe('F6 persistent attachment cards contract', () => {
     expect(card).toContain('onError={() => setPreviewFailed(true)}');
     expect(card).toContain('Download');
     expect(card).toContain('max-h-48');
-    expect(card).toContain('Truncated for the model');
+    expect(card).toContain('Shortened for the model');
     expect(card).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
     );
@@ -491,7 +491,7 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
 
   it('distinguishes an empty PLAN.md from a missing one and advertises /next only for runnable slices', () => {
     const drawer = file('components/drawers/VpsFilesDrawer.tsx');
-    expect(drawer).toContain('PLAN.md exists, but has no - [ ] **Task** slices for /next.');
+    expect(drawer).toContain('PLAN.md exists, but has no - [ ] **Task** items for /next.');
     expect(drawer).toContain("file.path === 'PLAN.md'");
     expect(file('components/canvas/WorkspaceDetails.tsx')).toContain('plan?.has_plan_md');
   });
@@ -522,8 +522,8 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
     );
     expect(details).toContain('role="alert"');
-    expect(details).toContain('Rotate PAT');
-    expect(details).toContain('Add PAT');
+    expect(details).toContain('Replace token');
+    expect(details).toContain('Add token');
     expect(details).toContain('type="password"');
     expect(details).toContain('autoComplete="off"');
     expect(details).toContain('await refresh()');
@@ -541,7 +541,10 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(tour).not.toBe('');
     expect(tour).toContain('max-h-[90dvh]');
     expect(tour).toContain('w-[calc(100%-2rem)]');
-    expect(tour).toContain('max-w-lg');
+    expect(tour).toContain('max-w-2xl');
+    expect(tour).toContain('h-[190px]');
+    expect(tour).toContain('sm:h-[220px]');
+    expect(tour).toContain('sm:w-[250px]');
     expect(tour).toContain('overflow-y-auto');
     expect(tour).toContain('focus-visible:outline-2');
     expect(tour).toContain('focus-visible:outline-offset-2');
@@ -553,6 +556,25 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(tour).toContain('text-start');
   });
 
+  it('gives each welcome tour card its own solid-token animated SVG graphic', () => {
+    const tour = file('components/modals/WelcomeTourDialog.tsx');
+    const css = fs.readFileSync(path.join(srcRoot, 'index.css'), 'utf8');
+    expect(tour).toContain('data-tour-graphic={step}');
+    expect(tour).toContain('className="tour-motion h-full w-full"');
+    expect(tour.match(/<svg/g)?.length).toBe(5);
+    expect(tour).toContain('Graphic: WelcomeGraphic');
+    expect(tour).toContain('Graphic: ProviderGraphic');
+    expect(tour).toContain('Graphic: TasksGraphic');
+    expect(tour).toContain('Graphic: ReviewGraphic');
+    expect(tour).toContain('Graphic: AttachmentsGraphic');
+    expect(tour).not.toMatch(/<linearGradient|<radialGradient|<filter|backdrop-blur/);
+    expect(css).toContain('@keyframes tour-spin');
+    expect(css).toContain('@keyframes tour-pulse');
+    expect(css).toContain('@keyframes tour-flow');
+    expect(css).toContain('.tour-motion,');
+    expect(css).toContain('--dur-tour-pulse');
+  });
+
   it('keeps the new helpers and copy control within the solid token contract', () => {
     const markdown = file('components/canvas/MarkdownText.tsx');
     expect(markdown).toContain('aria-label="Copy code"');
@@ -562,7 +584,7 @@ describe('G1 welcome tour and navigation appearance contract', () => {
     expect(markdown).not.toMatch(/backdrop-blur|shadow-|outline-none|\/\d{1,2}\b/);
 
     const details = file('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('Shipped Pull Requests');
+    expect(details).toContain('Pull Requests');
     expect(details).toContain('border border-border bg-card');
     expect(details).toContain('text-emerald-text');
 
@@ -593,7 +615,7 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
   it('keeps the Add Provider form and Vision badge on solid tokens', () => {
     const modal = file('components/modals/ModelProviderModal.tsx');
     expect(modal).toContain('+ Add Provider');
-    expect(modal).toMatch(/>\s*Vision\s*</);
+    expect(modal).toMatch(/>\s*Images\s*</);
     expect(modal).toContain('border-input-border bg-background');
     expect(modal).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
@@ -605,8 +627,8 @@ describe('G2/G3 composer, provider and compact appearance contract', () => {
 
   it('keeps the ContextDrawer Compact action on solid tokens with a focus ring', () => {
     const drawer = file('components/drawers/ContextDrawer.tsx');
-    expect(drawer).toContain('Compact');
-    expect(drawer).toContain('Compacting…');
+    expect(drawer).toContain('Summarize');
+    expect(drawer).toContain('Summarizing…');
     expect(drawer).toContain('border-ink-secondary bg-elevated');
     expect(drawer).toContain('focus-visible:outline-2');
     expect(drawer).not.toMatch(/backdrop-blur|outline-none|\/\d{1,2}\b/);

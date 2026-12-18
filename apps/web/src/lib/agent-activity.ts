@@ -18,8 +18,8 @@ const TOOL_DETAILS: Record<string, string> = {
   list_files: 'Listing files',
   search_code: 'Searching code',
   write_file: 'Writing file',
-  run_command: 'Running shell command',
-  git_diff: 'Inspecting diff',
+  run_command: 'Running command',
+  git_diff: 'Checking changes',
 };
 
 interface PartLike {
@@ -74,13 +74,13 @@ export function deriveAgentActivity(
     return {
       phase: 'thinking',
       label: 'Thinking…',
-      detail: 'Reasoning and planning next step',
+      detail: 'Thinking through the next step',
     };
   }
 
   return {
     phase: 'writing',
     label: 'Writing…',
-    detail: 'Streaming response',
+    detail: 'Writing reply',
   };
 }

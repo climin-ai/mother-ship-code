@@ -23,15 +23,15 @@ describe('G6 visual hierarchy contracts', () => {
 
     const status = source('components/layout/StatusBar.tsx');
     expect(status).toContain('h-7');
-    expect(status).toContain('IDE status bar');
+    expect(status).toContain('aria-label="Status bar"');
     expect(status).toContain("streaming ? 'session streaming' : 'ready'");
     expect(status).toContain('h-1.5 w-1.5 rounded-full');
     expect(status).toContain('bg-amber-text');
     expect(status).toContain('bg-emerald-text');
     expect(status).toContain('bg-crimson-text');
-    expect(status).toContain('Shell disabled');
-    expect(status).toContain('API OK');
-    expect(status).toContain('API DOWN');
+    expect(status).toContain('Commands off');
+    expect(status).toContain('Server OK');
+    expect(status).toContain('Server down');
     expect(status).toContain('Settings / About');
     // G6-R1: left group owns remaining width and clips before the right group;
     // Shell disabled and API health stay hidden below sm so mobile never overlaps.
@@ -58,9 +58,9 @@ describe('G6 visual hierarchy contracts', () => {
     expect(drawer).not.toContain('border-royal-border');
     expect(drawer).toContain('Loading attachments…');
     expect(drawer).toContain('No attachments in this session');
-    expect(drawer).toContain('label-micro text-royal-text">PLAN.md Queue');
-    expect(drawer).toContain('PLAN.md exists, but has no - [ ] **Task** slices for /next.');
-    expect(drawer).toContain('Execute /next Slice');
+    expect(drawer).toContain('label-micro text-royal-text">PLAN.md Tasks');
+    expect(drawer).toContain('PLAN.md exists, but has no - [ ] **Task** items for /next.');
+    expect(drawer).toContain('Run next task');
   });
 
   it('calms the LeftSidebar active hierarchy and plan indicator', () => {

@@ -69,9 +69,9 @@ describe('R32 actual incomplete-rollback response shapes', () => {
     });
     expect(failure.recovery?.commitSha).toBeUndefined();
     expect(canRetryShipRecovery(failure.recovery)).toBe(false);
-    expect(recoveryTitle(failure.recovery!)).toBe('Rollback incomplete');
-    expect(failure.message).toMatch(/checkout could not be fully restored/i);
-    expect(failure.message).toMatch(/inspect the checkout/i);
+    expect(recoveryTitle(failure.recovery!)).toBe('Restore incomplete');
+    expect(failure.message).toMatch(/workspace files could not be fully restored/i);
+    expect(failure.message).toMatch(/check the workspace/i);
   });
 
   it('handles 502 commit with no SHA, retryable true, rollback incomplete', () => {
@@ -127,9 +127,9 @@ describe('R32 actual incomplete-rollback response shapes', () => {
     });
     expect(failure.recovery?.branchName).toBeUndefined();
     expect(failure.recovery?.commitSha).toBeUndefined();
-    expect(recoveryTitle(failure.recovery!)).toBe('Rollback incomplete');
+    expect(recoveryTitle(failure.recovery!)).toBe('Restore incomplete');
     expect(canRetryShipRecovery(failure.recovery)).toBe(false);
-    expect(failure.message).toMatch(/inspect the checkout/i);
+    expect(failure.message).toMatch(/check the workspace/i);
   });
 
   it('preserves full identity terminal conflicts and legitimate retryable pushed recovery', () => {
@@ -238,8 +238,8 @@ describe('R32 actual incomplete-rollback response shapes', () => {
     expect(card).toContain('canRetryShipRecovery(recovery)');
     expect(card).toContain('recovery.branchName ? (');
     expect(card).toContain('recovery.commitSha ? (');
-    expect(card).toContain('Inspect the checkout before continuing');
-    expect(card).toContain('Rollback incomplete');
+    expect(card).toContain('Check the workspace before continuing');
+    expect(card).toContain('Restore incomplete');
     expect(card).toContain('Review current changes');
     expect(card).toContain('const canShip = !recovery');
     expect(card).toContain('const canDiscard = !recovery');
@@ -292,9 +292,9 @@ describe('R33 distinct fresh-review outcomes', () => {
     expect(card).toContain("outcome === 'truncated'");
     expect(card).toContain("outcome === 'clean'");
     expect(card).toContain("outcome === 'incomplete'");
-    expect(card).toContain('Reduce the change set');
-    expect(card).toContain('no current changes are available for a new review');
-    expect(card).toContain('no usable review snapshot');
+    expect(card).toContain('Remove some changes');
+    expect(card).toContain('There are no current changes to review');
+    expect(card).toContain('no usable review version');
     expect(card).toContain('isCurrentReview({');
     expect(card).toContain('workspaceId: startedFor');
     expect(card).not.toContain('if (!fresh.snapshot_id || fresh.files_changed === 0)');

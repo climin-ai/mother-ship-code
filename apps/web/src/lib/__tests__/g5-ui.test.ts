@@ -30,11 +30,11 @@ describe('G5 status bar contract', () => {
   it('renders the 28px IDE bar with live states and quick settings trigger', () => {
     const bar = source('components/layout/StatusBar.tsx');
     expect(bar).toContain('h-7');
-    expect(bar).toContain('IDE status bar');
+    expect(bar).toContain('aria-label="Status bar"');
     expect(bar).toContain("streaming ? 'session streaming' : 'ready'");
     expect(bar).toContain('@${activeWorkspace.default_branch}');
     expect(bar).toContain('changed');
-    expect(bar).toContain('Shell disabled');
+    expect(bar).toContain('shellState(system, effectiveMode, effectivePermission)');
     expect(bar).toContain('Settings / About');
     expect(bar).toContain('openSettings');
     expect(bar).toContain('formatTokensPerSecond');
@@ -60,7 +60,7 @@ describe('G5 repo removal contract', () => {
   it('confirms removal with the purge checkbox in both WorkspaceDetails and Settings', () => {
     const dialog = source('components/modals/RemoveWorkspaceDialog.tsx');
     expect(dialog).toContain('Remove repository?');
-    expect(dialog).toContain('Also delete repository files from /workspaces');
+    expect(dialog).toContain('Also delete the repository files from the server');
     expect(dialog).toContain('Remove Repo');
     expect(dialog).toContain('removeWorkspace(workspace.id, purgeFiles)');
     expect(dialog).toContain('role="alert"');
@@ -86,7 +86,7 @@ describe('G5 VPS Files tree and preview contract', () => {
     expect(drawer).toContain('Copied ✓');
     expect(drawer).toContain('Insert @path in prompt');
     expect(drawer).toContain('setQueuedPrompt(`@${selectedPath} `)');
-    expect(drawer).toContain('Preview truncated at 500 lines / 50 KB.');
+    expect(drawer).toContain('Preview cut off at 500 lines / 50 KB.');
     expect(source('components/canvas/AgentWorkspace.tsx')).toContain("prompt.startsWith('@')");
   });
 });
@@ -141,14 +141,14 @@ describe('G5 full-pane Settings contract', () => {
       expect(settings).toContain(label);
     }
     for (const control of [
-      'Timeline width',
+      'Message width',
       'Wrap code blocks',
-      'Collapse long assistant messages',
-      'Expand diff viewer automatically',
-      'Show bottom IDE status bar',
-      'Show Welcome Tour on startup',
-      'Default composer mode',
-      'Default reasoning effort',
+      'Collapse long replies',
+      'Expand changed files automatically',
+      'Show bottom status bar',
+      'Show welcome tour on startup',
+      'Default message mode',
+      'Default reasoning level',
     ]) {
       expect(settings).toContain(control);
     }
@@ -168,12 +168,12 @@ describe('G5 full-pane Settings contract', () => {
     expect(settings).toContain('Set default');
     expect(settings).toContain('Refresh');
     expect(settings).toContain('api.providers.models(providerId)');
-    expect(settings).toContain('Add / Rotate GitHub PAT');
+    expect(settings).toContain('Add or replace GitHub access token');
     expect(settings).toContain('+ Clone Repo');
     expect(settings).toContain('Remove Project');
-    expect(settings).toContain('Shell disabled');
-    expect(settings).toContain('AES-256-GCM');
-    expect(settings).toContain('HttpOnly; SameSite=Strict');
+    expect(settings).toContain('shellPolicyLabel(system)');
+    expect(settings).toContain('Keys and tokens are encrypted');
+    expect(settings).toContain('Protected session cookie');
     expect(settings).toContain('Sign out');
     expect(settings).toContain('MothershipMark');
     expect(settings).toContain('Version 1.0.0');
@@ -181,7 +181,7 @@ describe('G5 full-pane Settings contract', () => {
       'TypeScript · React 19 · Hono · Tailwind CSS · SQLite WAL · Vercel AI SDK',
     );
     expect(settings).toContain('Built for the Fireworks Ultra-fast Buildathon');
-    expect(settings).toContain('Replay Welcome Tour');
+    expect(settings).toContain('Open Welcome Tour');
   });
 });
 
@@ -219,12 +219,12 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
 
   it('shows model metadata in the provider rail and enriched About attribution cards', () => {
     const modal = source('components/modals/ModelProviderModal.tsx');
-    expect(modal).toContain('Supported Inputs');
+    expect(modal).toContain('Accepts');
     expect(modal).toContain('formatReasoningSummary');
     expect(modal).toContain('formatSupportedInputs');
-    expect(modal).toContain('Router-managed');
-    expect(modal).toContain('M context');
-    expect(modal).toContain('k context');
+    expect(modal).toContain('Provider-managed');
+    expect(modal).toContain('M tokens');
+    expect(modal).toContain('k tokens');
     expect(modal).toContain('supported_inputs');
     expect(modal).toContain('reasoning_levels');
 
@@ -233,10 +233,10 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
     expect(settings).toContain('alt="Zvirox"');
     expect(settings).toContain('Prakashpuri Gauswami (@zvirox)');
     expect(settingsText).toContain(
-      'Cybersecurity Analyst &amp; SOC Practitioner · Agentic AI Builder · Gujarat, India',
+      'Cybersecurity Analyst &amp; SOC Practitioner · AI Builder · Gujarat, India',
     );
     expect(settingsText).toContain(
-      'Orchestrates AI coding agents to architect privacy-first Linux, web, and Android software under the Zvirox open-source project.',
+      'Builds privacy-first Linux, web, and Android tools with AI coding agents under the Zvirox open-source project.',
     );
     expect(settings).toContain('href="https://zvirox.in"');
     expect(settings).toContain('href="https://github.com/zvirox"');
@@ -247,7 +247,7 @@ describe('R3.3 visual UI, model metadata and attribution polish', () => {
     expect(settings).toContain('Climin AI Gateway');
     expect(settings).toContain('climin-ai-gateway');
     expect(settingsText).toContain(
-      'Native AI Gateway for Mothership Code — unified TypeScript inference gateway, billing, and model qualification platform for coders.',
+      'The AI gateway built for Mothership Code. It handles model access, billing, and model checks for developers.',
     );
     expect(settings).toContain('href="https://github.com/climin-ai"');
     expect(settings).toContain('bg-[#FFFFFF]');

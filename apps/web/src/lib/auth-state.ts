@@ -20,13 +20,14 @@ export function classifyAuthFailure(caught: unknown): AuthCheckResult {
   if (caught instanceof ApiClientError && caught.status === 0) {
     return {
       status: 'error',
-      message: 'Could not reach the VPS to verify your session. Check the server and retry.',
+      message:
+        'Could not reach the server to verify your session. Check that it is running and try again.',
     };
   }
 
   return {
     status: 'error',
-    message: 'The server could not verify your session right now. Retry in a moment.',
+    message: 'The server could not verify your session right now. Try again in a moment.',
   };
 }
 

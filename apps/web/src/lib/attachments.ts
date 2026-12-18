@@ -73,7 +73,7 @@ export function uploadAttachment(input: UploadAttachmentInput): UploadHandle {
         try {
           resolve(JSON.parse(xhr.responseText) as AttachmentMetadata);
         } catch {
-          reject(new ApiClientError(xhr.status, null, 'The upload response could not be read'));
+          reject(new ApiClientError(xhr.status, null, 'Could not read the upload response.'));
         }
         return;
       }
@@ -81,8 +81,8 @@ export function uploadAttachment(input: UploadAttachmentInput): UploadHandle {
       reject(parseErrorEnvelope(xhr.responseText, xhr.status));
     };
 
-    xhr.onerror = () => reject(new ApiClientError(0, null, 'Network request failed'));
-    xhr.onabort = () => reject(new ApiClientError(0, null, 'Upload cancelled'));
+    xhr.onerror = () => reject(new ApiClientError(0, null, 'Could not reach the server.'));
+    xhr.onabort = () => reject(new ApiClientError(0, null, 'Upload canceled.'));
 
     input.signal?.addEventListener('abort', () => xhr.abort(), { once: true });
 

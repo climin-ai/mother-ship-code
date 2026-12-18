@@ -195,7 +195,13 @@ export function parseMarkdown(markdown: string): MarkdownBlock[] {
           // triple-backtick block. Treat an interior opening fence with an info
           // string as nested content until its matching bare closing fence, so
           // the outer block stays intact.
-          if (/^\s*`{3,}[^\s`]/.test(current)) {
+          const nestedOpening = parseOpeningFence(current);
+          if (
+            nestedOpening &&
+            nestedOpening.char === '`' &&
+            nestedOpening.length >= 3 &&
+            nestedOpening.language !== null
+          ) {
             nestedDepth += 1;
             codeLines.push(current);
             index += 1;

@@ -175,8 +175,8 @@ export function AttachmentBar({ drafts, onRemove, onRetry, disabled = false }: A
 
       {/* F7: what actually leaves the box when this message is sent. */}
       <p className="text-start text-micro text-ink-secondary">
-        Attachments are sent to your configured AI provider: text as bounded context, and images as
-        normalized previews only when the selected model supports vision.
+        Attachments go to your AI provider. Text is trimmed to fit the context limit, and images are
+        resized and sent only if the selected model can read images.
       </p>
     </div>
   );

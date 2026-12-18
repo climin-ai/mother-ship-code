@@ -93,11 +93,11 @@ describe('G1 WorkspaceDetails Shipped PRs contract', () => {
     expect(details).toContain('safePullRequestUrl(pr.pr_url)');
     expect(details).toContain('formatShippedPrDate(pr.created_at)');
     expect(details).toContain('PR #${pr.pr_number}');
-    expect(details).toContain('PR pending');
-    expect(details).toContain('Loading shipped pull requests…');
-    expect(details).toContain('No pull requests shipped from this workspace yet.');
+    expect(details).toContain('Pull request pending');
+    expect(details).toContain('Loading pull requests…');
+    expect(details).toContain('No pull requests opened from this workspace yet.');
     expect(details).toContain('role="alert"');
-    expect(details).toContain('Shipped Pull Requests');
+    expect(details).toContain('Pull Requests');
     expect(source('lib/shipped-prs.ts')).toContain('isPullRequestUrl');
   });
 });
@@ -150,12 +150,12 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(page).toContain('onOpenTour={openTourFromDetails}');
 
     const settings = source('components/settings/SettingsDialog.tsx');
-    expect(settings).toContain('Product Tour');
+    expect(settings).toContain('Welcome Tour');
     expect(settings).toContain('onOpenTour');
     expect(settings).toContain('closeSettings();');
 
     const details = source('components/canvas/WorkspaceDetails.tsx');
-    expect(details).toContain('Product Tour');
+    expect(details).toContain('Welcome Tour');
     expect(details).toContain('onOpenTour');
 
     const tour = source('components/modals/WelcomeTourDialog.tsx');
@@ -171,23 +171,25 @@ describe('G1 Welcome Tour wiring contract', () => {
     expect(tour).toContain('{step + 1} / {STEPS.length}');
     expect(tour.match(/title: '/g)?.length).toBe(5);
     expect(tour).toContain('Welcome to Mothership Code');
-    expect(tour).toContain('BYO Providers & Nexus Auto');
-    expect(tour).toContain('/next, @file & Sandboxed Tools');
-    expect(tour).toContain('Snapshot Diffs & One-Click PRs');
-    expect(tour).toContain('Attachments, Vision & Themes');
+    expect(tour).toContain('Connect Your AI Provider');
+    expect(tour).toContain('Run Tasks & Mention Files');
+    expect(tour).toContain('Review Changes & Open Pull Requests');
+    expect(tour).toContain('Attachments, Images & Themes');
   });
 
   it('describes optional runner execution and provider data processing accurately', () => {
     const tour = source('components/modals/WelcomeTourDialog.tsx');
-    expect(tour).toContain('Mothership Code is a self-hosted AI coding workspace.');
     expect(tour).toContain(
-      'Your repositories and encrypted provider keys and GitHub PATs are stored on your VPS.',
+      'Mothership Code is a private AI coding workspace that runs on your own server.',
     );
     expect(tour).toContain(
-      'Relevant code and supported attachments are sent to your configured AI provider.',
+      'Your repositories, API keys, and GitHub access tokens stay on that server.',
     );
     expect(tour).toContain(
-      'When enabled, shell commands run in an isolated runner under deployment policy and session permissions.',
+      'Only the code and attachments you send are shared with the AI provider you choose.',
+    );
+    expect(tour).toContain(
+      'When commands are allowed, they run in a separate sandbox with the limits set for this server and session.',
     );
     expect(tour).not.toContain('keep your code and secrets on your own box');
     expect(tour).not.toContain('On production, shell execution is disabled by security policy');

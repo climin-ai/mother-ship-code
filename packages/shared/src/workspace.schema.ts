@@ -27,10 +27,10 @@ export const permissionModeSchema = z.enum(PERMISSION_MODES);
 export type PermissionMode = z.infer<typeof permissionModeSchema>;
 
 export const PERMISSION_MODE_LABELS: Record<PermissionMode, string> = {
-  workspace_jail: 'Workspace Jail',
-  read_only: 'Read-Only SSD',
-  extended_path: 'Extended VPS Path',
-  full_ssd: 'Full VPS SSD',
+  workspace_jail: 'Workspace only',
+  read_only: 'Read only',
+  extended_path: 'Extra server path',
+  full_ssd: 'Full server access',
 };
 
 /** Modes that are provisioned and selectable in the composer. */

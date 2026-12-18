@@ -96,16 +96,16 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
 
       <span
         className="hidden items-center gap-1.5 font-mono text-micro text-ink-secondary xl:flex"
-        title="VPS SSD usage of the workspaces volume"
+        title="Server storage used by projects"
       >
         <HardDrives aria-hidden="true" className="h-3 w-3" />
         {system
           ? `${system.hostname} · ${formatBytes(system.ssd.used_bytes)} / ${formatBytes(system.ssd.total_bytes)}`
-          : 'VPS metrics unavailable'}
+          : 'Server metrics unavailable'}
       </span>
 
       {/* DESIGN.md §5.6: one quiet status dot, shown only when the bottom
-          StatusBar is hidden so "Shell disabled" never appears twice. */}
+          StatusBar is hidden so "Commands off" never appears twice. */}
       {!preferences.showStatusBar && shell && appMode === 'code' ? (
         <span
           className="flex shrink-0 items-center gap-1.5 font-mono text-micro text-ink-secondary"
@@ -122,7 +122,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
       >
         {appMode === 'chat' ? (
           <span className="self-center px-2 font-mono text-micro text-ink-secondary">
-            Chat Mode · no repo
+            Chat Mode · no repository
           </span>
         ) : (
           <>
@@ -183,7 +183,7 @@ export function TopWorkspaceBar({ tokensPerSecond = 0, streaming = false }: TopW
         <span className="max-sm:sr-only">Clone Repo</span>
       </Button>
 
-      {/* Only shown while a run is live: an idle "-- tok/s" reads as broken. */}
+      {/* Only shown while a run is live: an idle "-- tokens/s" reads as broken. */}
       {throughputActive ? (
         <span
           className="hidden shrink-0 font-mono text-code text-emerald-text md:inline"

@@ -24,7 +24,7 @@ describe('readableRunError', () => {
   });
 
   it('falls back when the failure is not an Error', () => {
-    expect(readableRunError('nope')).toBe('Check the provider key and retry.');
+    expect(readableRunError('nope')).toBe('Check the API key and try again.');
   });
 
   it('returns the raw message when the body is malformed JSON', () => {

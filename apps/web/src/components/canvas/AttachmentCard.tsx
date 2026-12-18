@@ -61,7 +61,7 @@ export function AttachmentCard({ id, fallbackName, fallbackKind, metadata }: Att
                 <span className="rounded border border-border bg-elevated px-1 py-0.5">
                   {typeLabel}
                 </span>
-                {card.truncated ? <span>Truncated for the model</span> : null}
+                {card.truncated ? <span>Shortened for the model</span> : null}
               </>
             )}
           </span>

@@ -165,7 +165,7 @@ export function InspectorProvider({
           return { diff: null, error: null, requestId: seq, current: false };
         }
         handleFailure(caught);
-        const message = errorMessage(caught, 'Could not read the diff');
+        const message = errorMessage(caught, 'Could not load the changes');
         setDiff(null);
         setDiffLoaded(false);
         setDiffError(message);
@@ -210,7 +210,7 @@ export function InspectorProvider({
       handleFailure(caught);
       setPlan(null);
       setPlanLoaded(false);
-      setPlanError(errorMessage(caught, 'Could not read PLAN.md'));
+      setPlanError(errorMessage(caught, 'Could not load PLAN.md'));
     } finally {
       if (planSeqRef.current === seq && currentWorkspaceIdRef.current === scopedWorkspaceId) {
         setPlanLoading(false);
@@ -249,7 +249,7 @@ export function InspectorProvider({
       handleFailure(caught);
       setFiles([]);
       setFilesLoaded(false);
-      setFilesError(errorMessage(caught, 'Could not read workspace files'));
+      setFilesError(errorMessage(caught, 'Could not load workspace files'));
     } finally {
       if (filesSeqRef.current === seq && currentWorkspaceIdRef.current === scopedWorkspaceId) {
         setFilesLoading(false);
@@ -288,7 +288,7 @@ export function InspectorProvider({
       handleFailure(caught);
       setTelemetry(null);
       setTelemetryLoaded(false);
-      setTelemetryError(errorMessage(caught, 'Could not read session telemetry'));
+      setTelemetryError(errorMessage(caught, 'Could not load usage data'));
     } finally {
       if (telemetrySeqRef.current === seq && currentSessionIdRef.current === scopedSessionId) {
         setTelemetryLoading(false);

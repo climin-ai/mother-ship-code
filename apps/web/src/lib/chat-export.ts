@@ -158,7 +158,7 @@ export function formatSessionMarkdown({
     `# ${titleFor(session)}`,
     '',
     `Mode: ${mode}`,
-    `Provider / Model / Reasoning Effort: ${providerName ?? 'Unknown provider'} / ${session.model_id} / ${reasoningLabel(session.reasoning_effort)}`,
+    `Provider / Model / Reasoning level: ${providerName ?? 'Unknown provider'} / ${session.model_id} / ${reasoningLabel(session.reasoning_effort)}`,
   ];
 
   if (session.kind === 'code' && workspaceName) {

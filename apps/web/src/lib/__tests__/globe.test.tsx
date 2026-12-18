@@ -1,6 +1,6 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { GLOBE_CONFIG, Globe } from '../../components/ui/globe';
+import { GLOBE_CONFIG, Globe, GlobeFallback } from '../../components/ui/globe';
 
 describe('G8 cobe login globe', () => {
   it('tunes the bright silver-white palette and global infrastructure markers', () => {
@@ -32,6 +32,14 @@ describe('G8 cobe login globe', () => {
     expect(html).toContain('<canvas');
     expect(html).toContain('aria-label="Interactive global infrastructure globe"');
     expect(html).toContain('h-56 w-56');
+  });
+
+  it('renders a static visual fallback when WebGL is unavailable', () => {
+    const html = renderToString(<GlobeFallback />);
+    expect(html).toContain('data-globe-fallback');
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('<svg');
+    expect(html).toContain('stroke="#F2F4F7"');
   });
 
   it('accepts partial cobe overrides without throwing during render', () => {

@@ -58,7 +58,7 @@ describe('R1/R2 review binding and stale guards', () => {
     const binding = createDiscardBinding(valid)!;
 
     expect(discardInvalidationReason(binding, { ...valid, diffLoading: true })).toMatch(
-      /refreshing/i,
+      /still loading/i,
     );
     expect(
       discardInvalidationReason(binding, {
@@ -66,13 +66,13 @@ describe('R1/R2 review binding and stale guards', () => {
         diff: null,
         diffError: 'Network request failed',
       }),
-    ).toMatch(/could not be refreshed/i);
+    ).toMatch(/could not refresh the changes/i);
     expect(
       discardInvalidationReason(binding, {
         ...valid,
         diff: diff({ snapshot_id: 'snap-b' }),
       }),
-    ).toMatch(/working tree changed/i);
+    ).toMatch(/files changed since this review opened/i);
     expect(
       discardInvalidationReason(binding, {
         ...valid,
@@ -122,7 +122,7 @@ describe('R1/R2 review binding and stale guards', () => {
       'else if (!recovery || !canRetryShipRecovery(recovery) || !lastPayload)',
     );
     expect(card).toContain('diffError && !recovery');
-    expect(card).toContain('Your shipping recovery is preserved.');
+    expect(card).toContain('Your shipping recovery is still saved.');
   });
 });
 
@@ -195,7 +195,7 @@ describe('R6 auth restoration', () => {
       classifyAuthFailure(new ApiClientError(0, null, 'Network request failed')),
     ).toMatchObject({
       status: 'error',
-      message: expect.stringMatching(/Could not reach the VPS/),
+      message: expect.stringMatching(/Could not reach the server/),
     });
     expect(classifyAuthFailure(new ApiClientError(500, null, 'Server failed'))).toMatchObject({
       status: 'error',
@@ -230,35 +230,35 @@ describe('R7/R8/R9 shell state, unknown capability and changed counts', () => {
       capability: 'unknown',
       available: false,
       reason: 'unknown',
-      label: 'Shell unavailable',
+      label: 'Commands unavailable',
     });
-    expect(unknown.hint).toBe('shell (unavailable)');
+    expect(unknown.hint).toBe('commands (unavailable)');
 
     const disabled = shellState({ run_command_enabled: false }, 'build', 'workspace_jail');
-    expect(disabled).toMatchObject({ label: 'Shell disabled', reason: 'deployment' });
-    expect(disabled.hint).toBe('shell (disabled)');
+    expect(disabled).toMatchObject({ label: 'Commands off', reason: 'deployment' });
+    expect(disabled.hint).toBe('commands (off)');
   });
 
   it('reflects mode and read-only permission immediately', () => {
     const enabled = { run_command_enabled: true };
     expect(shellState(enabled, 'build', 'workspace_jail')).toMatchObject({
       available: true,
-      label: 'Shell enabled',
+      label: 'Commands on',
     });
     expect(shellState(enabled, 'plan', 'workspace_jail')).toMatchObject({
       available: false,
-      label: 'Shell off in Plan',
-      hint: 'shell (blocked in Plan)',
+      label: 'Commands off in Plan',
+      hint: 'commands (blocked in Plan)',
     });
     expect(shellState(enabled, 'ask', 'workspace_jail')).toMatchObject({
       available: false,
-      label: 'Shell off in Ask',
-      hint: 'shell (blocked in Ask)',
+      label: 'Commands off in Ask',
+      hint: 'commands (blocked in Ask)',
     });
     expect(shellState(enabled, 'build', 'read_only')).toMatchObject({
       available: false,
-      label: 'Shell read-only',
-      hint: 'shell (read-only)',
+      label: 'Commands read-only',
+      hint: 'commands (read-only)',
     });
   });
 
@@ -268,16 +268,16 @@ describe('R7/R8/R9 shell state, unknown capability and changed counts', () => {
     ).toBeNull();
     expect(
       shellSubmissionError('!ls', shellStateFromCapability('disabled', 'build', 'workspace_jail')),
-    ).toMatch(/disabled on this deployment/);
+    ).toMatch(/turned off for this server/);
     expect(
       shellSubmissionError('!ls', shellStateFromCapability('unknown', 'build', 'workspace_jail')),
-    ).toMatch(/could not be confirmed/);
+    ).toMatch(/could not check whether commands are allowed/i);
     expect(
       shellSubmissionError('!ls', shellStateFromCapability('enabled', 'plan', 'workspace_jail')),
     ).toMatch(/blocked in this mode/);
     expect(
       shellSubmissionError('!ls', shellStateFromCapability('enabled', 'build', 'read_only')),
-    ).toMatch(/read-only permission/);
+    ).toMatch(/read-only mode/);
     expect(
       shellSubmissionError('!ls', shellStateFromCapability('enabled', 'build', 'workspace_jail')),
     ).toBeNull();
@@ -293,7 +293,7 @@ describe('R7/R8/R9 shell state, unknown capability and changed counts', () => {
     expect(status).toContain('liveMode ?? activeSession?.mode ?? null');
     expect(status).toContain('livePermissionMode ?? activeSession?.permission_mode ?? null');
     expect(status).toContain('diffReady');
-    expect(status).toContain("'diff loading…'");
+    expect(status).toContain("'loading changes…'");
 
     const top = source('components/layout/TopWorkspaceBar.tsx');
     expect(top).toContain('const shell = effectiveShell.available ? null : effectiveShell;');
@@ -336,7 +336,7 @@ describe('R5/R10 false-empty states and health races', () => {
     expect(drawer).toContain('changedFiles = diffLoaded && diff ? diff.files : []');
 
     const context = source('components/drawers/ContextDrawer.tsx');
-    expect(context).toContain('Telemetry unavailable.');
+    expect(context).toContain('Usage data unavailable.');
     expect(context).toContain('!telemetryLoaded');
   });
 });
@@ -350,7 +350,7 @@ describe('R14/R15/R16 provider refresh, preview actions and realistic filenames'
     expect(settings).toContain('await Promise.allSettled(');
     expect(settings).toContain("providerActionKind === 'default'");
     expect(settings).toContain("providerActionKind === 'remove'");
-    expect(settings).toContain('Showing saved defaults for');
+    expect(settings).toContain('Showing saved models for');
     expect(settings).toContain('modelsRefreshing ||');
   });
 

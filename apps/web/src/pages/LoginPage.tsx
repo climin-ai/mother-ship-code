@@ -17,15 +17,15 @@ interface LoginPageProps {
 type Status = 'idle' | 'submitting' | 'error';
 
 const SHOWCASE_FEATURES = [
-  'Workspace Jail',
-  'Nexus Auto Vision',
-  'Git Diff & PRs',
-  'Isolated Shell',
-  '@file & /compact',
+  'Scoped file access',
+  'Image input',
+  'Diffs & pull requests',
+  'Sandboxed commands',
+  'File mentions & summaries',
 ];
 
 const CODE_WORDMARK_CLASS =
-  'login-code-wordmark pointer-events-none select-none animate-fade-in text-center text-5xl font-semibold text-[#F2F4F7] sm:text-6xl lg:text-7xl';
+  'login-code-wordmark pointer-events-none select-none animate-fade-in text-center text-5xl font-semibold text-[#F2F4F7] max-sm:text-4xl sm:text-6xl lg:text-7xl';
 
 /**
  * Single-admin login screen (DESIGN.md §6.1, G8 Option A).
@@ -76,7 +76,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
       } else if (caught instanceof ApiClientError && caught.status === 429) {
         setError('Too many attempts. Wait a few minutes and try again.');
       } else {
-        setError('Could not reach the VPS. Check the server is running and retry.');
+        setError('Could not reach the server. Check that it is running and try again.');
       }
     }
   }
@@ -103,10 +103,10 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
         </div>
 
         <div className="relative z-10 my-2 flex flex-col items-center justify-center lg:my-auto max-sm:my-1">
-          <div aria-hidden="true" className="-mb-6 sm:-mb-8">
+          <div aria-hidden="true" className="-mb-6 max-sm:-mb-2 sm:-mb-8">
             <span className={CODE_WORDMARK_CLASS}>Code</span>
           </div>
-          <div className="relative mx-auto flex shrink-0 items-center justify-center h-[280px] w-[280px] max-w-full sm:h-[360px] sm:w-[360px] lg:h-[400px] lg:w-[400px]">
+          <div className="relative mx-auto flex shrink-0 items-center justify-center max-sm:h-[128px] max-sm:w-[128px] h-[280px] w-[280px] max-w-full sm:h-[360px] sm:w-[360px] lg:h-[400px] lg:w-[400px]">
             <Globe className="h-full w-full" />
           </div>
         </div>
@@ -115,12 +115,12 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
           <h1 className="text-page-title font-semibold leading-tight text-primary-foreground sm:text-3xl">
             Ship code from any browser
           </h1>
-          <p className="mt-3 max-w-lg text-body text-[#F2F4F7] max-sm:mt-2">
-            Self-hosted AI coding workspace on your VPS with path-jailed tools, Nexus Auto vision,
-            and one-click GitHub PRs.
+          <p className="mt-3 max-w-lg text-body text-[#F2F4F7] max-sm:hidden">
+            A self-hosted AI coding workspace on your server. File tools stay inside the project,
+            and you can open GitHub pull requests in one click.
           </p>
 
-          <p className="mt-5 max-w-xl border-b border-line pb-3 font-mono text-micro text-[#F2F4F7] max-sm:mt-3">
+          <p className="mt-5 max-w-xl border-b border-line pb-3 font-mono text-micro text-[#F2F4F7] max-sm:hidden">
             {SHOWCASE_FEATURES.join(' · ')}
           </p>
           <p className="mt-2 max-w-xl text-micro text-[#A3AAB4]">
@@ -204,7 +204,7 @@ export function LoginPage({ onAuthenticated, domain }: LoginPageProps) {
             </Button>
 
             <p className="mt-5 text-center text-micro text-ink-secondary max-sm:mt-3">
-              Self-hosted VPS · HTTP-only JWT session
+              Self-hosted · Secure sign-in session
             </p>
           </form>
         </div>

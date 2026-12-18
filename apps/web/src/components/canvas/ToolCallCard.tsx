@@ -35,7 +35,7 @@ const TOOL_META: Record<string, { label: string; icon: typeof FileText; tone: 'r
     search_code: { label: 'Search Code', icon: MagnifyingGlass, tone: 'royal' },
     git_diff: { label: 'Git Diff', icon: GitDiff, tone: 'royal' },
     write_file: { label: 'Edit File', icon: NotePencil, tone: 'amber' },
-    run_command: { label: 'Shell', icon: TerminalWindow, tone: 'royal' },
+    run_command: { label: 'Command', icon: TerminalWindow, tone: 'royal' },
     web_fetch: { label: 'Web Fetch', icon: Globe, tone: 'royal' },
   };
 

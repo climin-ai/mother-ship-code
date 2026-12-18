@@ -108,7 +108,7 @@ export function WorkspaceSubHeader() {
       await deleteSession(activeSession.id);
       setConfirmOpen(false);
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : 'Could not delete session.');
+      toast.error(caught instanceof Error ? caught.message : 'Could not delete this session.');
     } finally {
       setDeleting(false);
     }
@@ -141,7 +141,7 @@ export function WorkspaceSubHeader() {
       });
       downloadMarkdownFile(exportFilename(activeSession), markdown);
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : 'Could not export this chat.');
+      toast.error(caught instanceof Error ? caught.message : 'Could not export this conversation.');
     } finally {
       setExporting(false);
     }
@@ -282,7 +282,7 @@ export function WorkspaceSubHeader() {
           <Button
             variant="ghost"
             onClick={() => setDrawer(drawer === 'files' ? null : 'files')}
-            aria-label="Toggle VPS files drawer"
+            aria-label="Toggle server files drawer"
             aria-expanded={drawer === 'files'}
             className={cn(
               'h-8 w-8 p-0',
@@ -315,7 +315,7 @@ export function WorkspaceSubHeader() {
 
           <p className="text-body text-ink-secondary">
             <span className="font-medium text-ink">{activeSession?.title}</span> will be
-            soft-deleted. Its messages, runs and tool calls stay in the database.
+            soft-deleted. Its messages, runs, and tool calls stay in the database.
           </p>
 
           <div className="flex justify-end gap-2">

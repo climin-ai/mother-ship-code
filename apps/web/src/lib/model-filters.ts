@@ -41,10 +41,10 @@ export function countModelsByPricing(models: ProviderModelOption[]): Record<Pric
 
 export function emptyModelsMessage(filter: PricingFilter, query: string): string {
   if (filter === 'free') {
-    return 'No free models match (or provider does not publish pricing). Try All.';
+    return 'No free models match. This provider may not list prices. Try All.';
   }
   if (filter === 'paid') {
-    return 'No paid models match (or provider does not publish pricing). Try All.';
+    return 'No paid models match. This provider may not list prices. Try All.';
   }
   return query.trim().length > 0 ? 'No models match that search.' : 'No models available yet.';
 }

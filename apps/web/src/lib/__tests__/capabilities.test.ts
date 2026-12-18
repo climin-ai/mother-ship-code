@@ -9,8 +9,8 @@ describe('shellIndicator', () => {
   it('reports a disabled shell', () => {
     const indicator = shellIndicator({ run_command_enabled: false });
 
-    expect(indicator?.label).toBe('Shell disabled');
-    expect(indicator?.title).toMatch(/disables agent command execution/i);
+    expect(indicator?.label).toBe('Commands off');
+    expect(indicator?.title).toMatch(/commands are turned off/i);
   });
 
   it('stays quiet when the shell is enabled', () => {
@@ -26,17 +26,17 @@ describe('shellIndicator', () => {
 describe('shellPolicy copy truth table', () => {
   it('describes enabled policy truthfully without promising session availability', () => {
     const enabled = { run_command_enabled: true };
-    expect(shellPolicyLabel(enabled)).toBe('Shell enabled');
+    expect(shellPolicyLabel(enabled)).toBe('Commands on');
     expect(shellPolicyHelper(enabled)).toBe(
-      'Commands run in the isolated runner, subject to session permissions.',
+      'Commands run in a separate sandbox, limited by the current session permissions.',
     );
     expect(shellState(enabled, 'build', 'workspace_jail').available).toBe(true);
   });
 
   it('describes disabled policy truthfully', () => {
     const disabled = { run_command_enabled: false };
-    expect(shellPolicyLabel(disabled)).toBe('Shell disabled');
-    expect(shellPolicyHelper(disabled)).toBe('Command execution is disabled by deployment policy.');
+    expect(shellPolicyLabel(disabled)).toBe('Commands off');
+    expect(shellPolicyHelper(disabled)).toBe('Commands are turned off for this server.');
     expect(shellState(disabled, 'build', 'workspace_jail')).toMatchObject({
       available: false,
       reason: 'deployment',
@@ -48,8 +48,8 @@ describe('shellPolicy copy truth table', () => {
       run_command_enabled: boolean;
     };
     for (const system of [null, undefined, {}, malformed]) {
-      expect(shellPolicyLabel(system)).toBe('Shell unavailable');
-      expect(shellPolicyHelper(system)).toBe('Shell availability could not be confirmed.');
+      expect(shellPolicyLabel(system)).toBe('Commands unavailable');
+      expect(shellPolicyHelper(system)).toBe('Could not check whether commands are allowed.');
       expect(shellState(system, 'build', 'workspace_jail')).toMatchObject({
         capability: 'unknown',
         available: false,
@@ -63,17 +63,17 @@ describe('shellPolicy copy truth table', () => {
     expect(shellState(enabled, 'plan', 'workspace_jail')).toMatchObject({
       available: false,
       reason: 'mode',
-      label: 'Shell off in Plan',
+      label: 'Commands off in Plan',
     });
     expect(shellState(enabled, 'ask', 'workspace_jail')).toMatchObject({
       available: false,
       reason: 'mode',
-      label: 'Shell off in Ask',
+      label: 'Commands off in Ask',
     });
     expect(shellState(enabled, 'build', 'read_only')).toMatchObject({
       available: false,
       reason: 'permission',
-      label: 'Shell read-only',
+      label: 'Commands read-only',
     });
     expect(shellState({ run_command_enabled: false }, 'build', 'workspace_jail')).toMatchObject({
       available: false,

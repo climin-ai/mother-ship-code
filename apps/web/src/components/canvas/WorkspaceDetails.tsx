@@ -86,9 +86,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
         if (!cancelled) {
           setPrs([]);
           setPrsError(
-            caught instanceof ApiClientError
-              ? caught.message
-              : 'Could not load shipped pull requests.',
+            caught instanceof ApiClientError ? caught.message : 'Could not load pull requests.',
           );
         }
       } finally {
@@ -109,7 +107,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
             <CardContent className="flex flex-col items-center gap-2 p-6 text-center">
               <h1 className="text-page-title text-ink">No repositories yet</h1>
               <p className="max-w-sm text-body text-ink-secondary">
-                Clone a GitHub repository onto the VPS SSD to give the agent something to work on.
+                Clone a GitHub repository onto this server to give the agent something to work on.
               </p>
               <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
                 <Button type="button" onClick={(event) => openCloneModal(event.currentTarget)}>
@@ -121,7 +119,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                     variant="outline"
                     onClick={(event) => onOpenTour(event.currentTarget)}
                   >
-                    Product Tour
+                    Welcome Tour
                   </Button>
                 ) : null}
               </div>
@@ -186,7 +184,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                   variant="outline"
                   onClick={(event) => onOpenTour(event.currentTarget)}
                 >
-                  Product Tour
+                  Welcome Tour
                 </Button>
               ) : null}
             </div>
@@ -215,7 +213,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
       setPatError(
         caught instanceof ApiClientError
           ? caught.message
-          : 'Could not save the GitHub PAT. Check the server and retry.',
+          : 'Could not save the GitHub access token. Check the server and retry.',
       );
     } finally {
       setPatSaving(false);
@@ -255,7 +253,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                   size="sm"
                   onClick={(event) => onOpenTour(event.currentTarget)}
                 >
-                  Product Tour
+                  Welcome Tour
                 </Button>
               ) : null}
               <Button
@@ -291,7 +289,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
             </div>
 
             <div className="min-w-0">
-              <p className="label-micro">GitHub PAT</p>
+              <p className="label-micro">GitHub access token</p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <Key aria-hidden="true" className="h-3 w-3 shrink-0 text-ink-secondary" />
                 <Badge variant={activeWorkspace.has_github_pat ? 'secondary' : 'outline'}>
@@ -307,7 +305,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                     setPatError(null);
                   }}
                 >
-                  {activeWorkspace.has_github_pat ? 'Rotate PAT' : 'Add PAT'}
+                  {activeWorkspace.has_github_pat ? 'Replace token' : 'Add token'}
                 </Button>
               </div>
 
@@ -317,7 +315,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                   className="mt-2 flex flex-col gap-1.5"
                 >
                   <label htmlFor={patInputId} className="sr-only">
-                    GitHub PAT
+                    GitHub access token
                   </label>
                   <input
                     id={patInputId}
@@ -326,7 +324,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                     value={patValue}
                     disabled={patSaving}
                     onChange={(event) => setPatValue(event.target.value)}
-                    placeholder="Paste a fine-grained PAT"
+                    placeholder="Paste a GitHub access token"
                     className="min-w-0 rounded-md border border-input-border bg-background px-2 py-1 font-mono text-code text-ink placeholder:text-ink-secondary transition-colors duration-150 hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-sidebar"
                   />
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -338,7 +336,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                       {patSaving ? (
                         <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                       ) : null}
-                      <span>{patSaving ? 'Saving…' : 'Save PAT'}</span>
+                      <span>{patSaving ? 'Saving…' : 'Save token'}</span>
                     </Button>
                     <Button
                       type="button"
@@ -375,7 +373,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
           <CardContent className="p-3">
             <p className="label-micro text-royal-text">PLAN.md detected</p>
             <p className="mt-1 text-ui text-royal-text">
-              <code className="font-mono">/next</code> can execute the next unchecked slice in this
+              <code className="font-mono">/next</code> can run the next unchecked task in this
               repository.
             </p>
           </CardContent>
@@ -384,12 +382,12 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
 
       <Card>
         <CardContent className="p-3">
-          <p className="label-micro">Shipped Pull Requests</p>
+          <p className="label-micro">Pull Requests</p>
 
           {prsLoading ? (
             <p className="mt-1.5 flex items-center gap-1.5 text-ui text-ink-secondary">
               <CircleNotch aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-              Loading shipped pull requests…
+              Loading pull requests…
             </p>
           ) : prsError ? (
             <div
@@ -408,7 +406,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
             </div>
           ) : prs.length === 0 ? (
             <p className="mt-1.5 text-ui text-ink-secondary">
-              No pull requests shipped from this workspace yet.
+              No pull requests opened from this workspace yet.
             </p>
           ) : (
             <ul className="mt-2 flex flex-col gap-1.5">
@@ -421,7 +419,8 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-ui text-ink">
-                        {pr.pr_number !== null ? `PR #${pr.pr_number}` : 'PR pending'} · {pr.title}
+                        {pr.pr_number !== null ? `PR #${pr.pr_number}` : 'Pull request pending'} ·{' '}
+                        {pr.title}
                       </span>
                       <span className="block text-micro text-ink-secondary">
                         {pr.status} · {formatShippedPrDate(pr.created_at)}
@@ -434,7 +433,7 @@ export function WorkspaceDetails({ onOpenTour }: { onOpenTour?: (trigger?: HTMLE
                         rel="noreferrer"
                         className="shrink-0 text-ui font-semibold text-emerald-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
-                        Open PR
+                        Open pull request
                       </a>
                     ) : null}
                   </li>

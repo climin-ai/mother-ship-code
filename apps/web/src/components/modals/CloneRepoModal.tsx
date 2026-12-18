@@ -94,20 +94,20 @@ export function CloneRepoModal() {
 
       if (caught instanceof ApiClientError) {
         if (caught.status === 409) {
-          setError(
-            'That repository is already cloned or its /workspaces folder still exists on this VPS.',
-          );
+          setError('That repository is already cloned, or its folder still exists on this server.');
         } else if (caught.status === 502) {
-          setError('git clone failed. Check the URL, and add a PAT for private repositories.');
+          setError(
+            'Could not clone the repository. Check the URL, and add a GitHub access token for private repositories.',
+          );
         } else if (caught.status === 400) {
-          setError('That does not look like a GitHub HTTPS repository URL.');
+          setError('Enter a GitHub repository URL that starts with https://.');
         } else {
           setError(caught.message);
         }
         return;
       }
 
-      setError('Could not reach the VPS. Check the server and retry.');
+      setError('Could not reach the server. Check that it is running and try again.');
     }
   }
 
@@ -118,7 +118,7 @@ export function CloneRepoModal() {
         showCloseButton={false}
       >
         <DialogHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-4 py-3 shrink-0">
-          <DialogTitle className="text-section-title">Clone GitHub Repo</DialogTitle>
+          <DialogTitle className="text-section-title">Clone GitHub Repository</DialogTitle>
           <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label="Close" />}>
             <X aria-hidden="true" />
           </DialogClose>
@@ -148,7 +148,7 @@ export function CloneRepoModal() {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor={patId} className="text-ui text-ink-secondary">
-                GitHub PAT <span className="text-ink-secondary">(optional)</span>
+                GitHub access token <span className="text-ink-secondary">(optional)</span>
               </label>
               <Input
                 id={patId}
@@ -162,7 +162,7 @@ export function CloneRepoModal() {
                 className="font-mono text-code"
               />
               <p id={patHelpId} className="text-micro text-ink-secondary">
-                Stored AES-256-GCM encrypted on the VPS. Required only for private repositories.
+                Stored encrypted on the server. Only needed for private repositories.
               </p>
             </div>
 
@@ -187,7 +187,7 @@ export function CloneRepoModal() {
               {submitting ? (
                 <CircleNotch className="animate-spin" data-icon="inline-start" />
               ) : null}
-              {submitting ? 'Cloning…' : 'Clone to /workspaces'}
+              {submitting ? 'Cloning…' : 'Clone repository'}
             </Button>
           </div>
         </form>

@@ -132,6 +132,30 @@
   --animate-fade-in: fade-in 150ms ease-out;
 }
 
+/* Theme-independent motion tokens: enter/exit durations, easing, travel. */
+html {
+  --dur-micro: 120ms;
+  --dur-micro-exit: 90ms;
+  --dur-ui: 240ms;
+  --dur-ui-exit: 170ms;
+  --dur-large: 480ms;
+  --dur-large-exit: 340ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --shift-sm: 4px;
+  --shift-md: 12px;
+  --shift-lg: 24px;
+  --scale-from: 0.96;
+  --stagger: 40ms;
+  --stagger-max: 300ms;
+  /* Decorative loop lengths for the welcome tour card graphics. */
+  --dur-tour-pulse: 2400ms;
+  --dur-tour-spin: 12000ms;
+  --dur-tour-flow: 1800ms;
+}
+
 @keyframes pulse-dot {
   0%,
   100% {
@@ -176,6 +200,104 @@
   50% {
     transform: scale(1.15);
   }
+}
+
+/* Welcome Tour card motion graphics: solid tokens, small areas, calm loops. */
+@keyframes tour-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tour-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes tour-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes tour-scan {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(42px);
+  }
+}
+
+@keyframes tour-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes tour-knob {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(28px);
+  }
+}
+
+.tour-orbit {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tour-spin var(--dur-tour-spin) linear infinite;
+}
+
+.tour-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tour-pulse var(--dur-tour-pulse) var(--ease-in-out) infinite;
+}
+
+.tour-pulse-delayed {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tour-pulse var(--dur-tour-pulse) var(--ease-in-out) infinite;
+  animation-delay: 400ms;
+}
+
+.tour-flow {
+  stroke-dasharray: 4 6;
+  animation: tour-flow var(--dur-tour-flow) linear infinite;
+}
+
+.tour-scan {
+  animation: tour-scan var(--dur-tour-pulse) var(--ease-in-out) infinite alternate;
+}
+
+.tour-float {
+  animation: tour-float var(--dur-tour-pulse) var(--ease-in-out) infinite;
+}
+
+.tour-float-delayed {
+  animation: tour-float var(--dur-tour-pulse) var(--ease-in-out) infinite;
+  animation-delay: 400ms;
+}
+
+.tour-knob {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tour-knob var(--dur-tour-pulse) var(--ease-in-out) infinite alternate;
 }
 
 /* G8: Option A login-only showcase backdrop and quiet wordmark. */
@@ -468,10 +590,23 @@
     scroll-behavior: auto !important;
   }
 
+  :root {
+    --shift-sm: 0px;
+    --shift-md: 0px;
+    --shift-lg: 0px;
+    --scale-from: 1;
+    --stagger: 0ms;
+    --ease-spring: var(--ease-out);
+    --dur-large: 200ms;
+    --dur-large-exit: 150ms;
+  }
+
   .agent-activity-orbit,
   .agent-activity-bar,
   .agent-activity-beacon,
-  .login-code-wordmark {
+  .login-code-wordmark,
+  .tour-motion,
+  .tour-motion * {
     animation: none !important;
   }
 }

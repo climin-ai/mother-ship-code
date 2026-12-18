@@ -544,7 +544,7 @@ export function FloatingComposer({
                   <span className="shrink-0 font-mono text-code text-ink">{command.command}</span>
                   <span className="min-w-0 truncate text-micro text-ink-secondary">
                     {command.action === 'compact' && compacting
-                      ? 'Compacting…'
+                      ? 'Summarizing…'
                       : command.description}
                   </span>
                 </button>

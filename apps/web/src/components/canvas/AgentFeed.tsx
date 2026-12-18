@@ -45,25 +45,25 @@ const QUICK_STARTS = [
     label: 'Explain this repo',
     prompt: 'Explain the structure of this repository and what it does.',
   },
-  { label: 'Run the tests', prompt: 'Run the project test suite and report the result.' },
+  { label: 'Run the tests', prompt: 'Run the project tests and report the result.' },
   {
     label: 'Review the diff',
-    prompt: 'Review the current uncommitted changes and summarise the risk.',
+    prompt: 'Review the current changes and summarize the risk.',
   },
 ];
 
 const CHAT_QUICK_STARTS = [
   {
     label: 'Draft a PLAN.md',
-    prompt: 'Draft a concise PLAN.md with scoped - [ ] **Title** slices for a new project.',
+    prompt: 'Draft a short PLAN.md with a checklist of clear tasks for a new project.',
   },
   {
     label: 'Draft an AGENTS.md',
-    prompt: 'Draft a concise AGENTS.md with project rules, boundaries and verification steps.',
+    prompt: 'Draft a short AGENTS.md with project rules, limits, and how to check the work.',
   },
   {
     label: 'Compare reasoning',
-    prompt: 'Compare how you would reason through a tricky engineering trade-off step by step.',
+    prompt: 'Compare how you would think through a tricky engineering trade-off step by step.',
   },
 ];
 
@@ -99,7 +99,7 @@ export function AgentFeed({
           item.label === 'Run the tests'
             ? {
                 label: 'Review the tests',
-                prompt: `Review the project test suite and report what to run locally. Shell execution is unavailable in this session${shellLabel ? ` (${shellLabel})` : ''}.`,
+                prompt: `Review the project tests and report what to run locally. Commands are unavailable in this session${shellLabel ? ` (${shellLabel})` : ''}.`,
               }
             : item,
         );
@@ -109,14 +109,14 @@ export function AgentFeed({
         <Card>
           <CardContent className="flex flex-col gap-2 p-6">
             <h1 className="text-page-title text-ink">
-              {chatMode ? 'Start a repo-free chat' : 'No prompts yet'}
+              {chatMode ? 'Start a chat without a repository' : 'Start a conversation'}
             </h1>
             <p className="mt-2 max-w-md text-body text-ink-secondary">
               {chatMode
-                ? 'Chat with the selected model without cloning a repository. Test speed and reasoning, or draft Markdown documents.'
+                ? 'Chat with the selected model without cloning a repository. Test speed and reasoning, or draft Markdown files.'
                 : shellAvailable
-                  ? 'Ask the agent to read, edit or test this repository. Every tool call is audited.'
-                  : 'Ask the agent to read or review this repository. Every tool call is audited.'}
+                  ? 'Ask the agent to read, edit, or test this repository. Every tool call is logged.'
+                  : 'Ask the agent to read or review this repository. Every tool call is logged.'}
             </p>
 
             {onQuickStart ? (
@@ -248,7 +248,7 @@ export function AgentFeed({
                       className="rounded-lg border border-amber-border bg-amber-bg px-3 py-2"
                     >
                       <p className="text-ui text-amber-text">
-                        A tool call is waiting for your approval in the composer.
+                        The agent is waiting for your approval in the message box.
                       </p>
                     </div>
                   );
