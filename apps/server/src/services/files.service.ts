@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ApiError, IGNORED_PATH_SEGMENTS, TOOL_LIMITS } from '@mothership/shared';
-import { assertInsideWorkspaces, runGitRaw } from './git.service.js';
+import { assertInsideWorkspaces, runGitRaw, workspaceGitContext } from './git.service.js';
 import { assertNotProtected, resolveSandboxPath } from '../agent/tools/sandbox.js';
 
 /**
@@ -26,7 +26,7 @@ const MAX_ENTRIES = 2_000;
 /** `git status --porcelain` collapsed to a path → single-letter code map. */
 async function statusMap(root: string): Promise<Map<string, string>> {
   const { stdout } = await runGitRaw(['status', '--porcelain=v1', '-uall', '--no-renames'], {
-    cwd: root,
+    context: workspaceGitContext(root),
   });
 
   const map = new Map<string, string>();

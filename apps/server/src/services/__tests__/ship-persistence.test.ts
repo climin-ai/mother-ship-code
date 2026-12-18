@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -32,7 +34,11 @@ vi.mock('../../db/queries.js', async (importOriginal) => {
 });
 
 const { insertWorkspace } = await import('../../db/queries.js');
-const { getDiff, resetShipStateForTests, shipPullRequest } = await import('../diff.service.js');
+const {
+  getDiff,
+  resetShipStateForTests,
+  shipPullRequest: shipPullRequestService,
+} = await import('../diff.service.js');
 
 const DEFAULT_BRANCH = 'main';
 const PAT = 'ghp_synthetic_persistence_test';
@@ -44,8 +50,27 @@ let created: number;
 /** The commit a PR already exists for, so a retry can reconcile it. */
 let knownHead: string | null = null;
 
+/** SEC-02: the local bare remote is a test dependency, never workspace config. */
+function shipPullRequest(input: Parameters<typeof shipPullRequestService>[0]) {
+  return shipPullRequestService(input, { remoteUrl: bare });
+}
+
 async function git(args: string[], cwd = root): Promise<string> {
-  const { stdout } = await runGitRaw(args, { cwd });
+  if (cwd !== root || !fsSync.existsSync(path.join(cwd, '.git'))) {
+    // Fixture initialization and bare remote inspection bypass workspace preflight.
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    }).trim();
+  }
+  const translated =
+    args.length > 1 &&
+    (args[0] === 'push' || args[0] === 'ls-remote' || args[0] === 'fetch') &&
+    args.includes('origin')
+      ? args.map((arg) => (arg === 'origin' ? bare : arg))
+      : args;
+  const { stdout } = await runGitRaw(translated, { cwd });
   return stdout.trim();
 }
 
@@ -54,14 +79,19 @@ function scriptCreatedReset(): void {
 }
 
 function stubGithub(): void {
-  vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if ((init?.method ?? 'GET') === 'GET') {
+      const requestUrl = new URL(url);
+      const headParam = requestUrl.searchParams.get('head') ?? '';
+      const branch = headParam.includes(':') ? headParam.slice(headParam.indexOf(':') + 1) : '';
+      const base = requestUrl.searchParams.get('base') ?? '';
       const list = knownHead
         ? [
             {
               number: 21,
               html_url: 'https://github.com/owner/name/pull/21',
-              head: { sha: knownHead },
+              head: { sha: knownHead, ref: branch, repo: { full_name: 'owner/name' } },
+              base: { ref: base, repo: { full_name: 'owner/name' } },
             },
           ]
         : [];
@@ -71,7 +101,7 @@ function stubGithub(): void {
       });
     }
 
-    const body = JSON.parse(String(init?.body ?? '{}')) as { head?: string };
+    const body = JSON.parse(String(init?.body ?? '{}')) as { head?: string; base?: string };
     const headSha = await git(['rev-parse', `refs/heads/${body.head}`], bare).catch(() => null);
 
     created += 1;
@@ -79,7 +109,8 @@ function stubGithub(): void {
       JSON.stringify({
         number: 20 + created,
         html_url: `https://github.com/owner/name/pull/${20 + created}`,
-        head: { sha: headSha },
+        head: { sha: headSha, ref: body.head, repo: { full_name: 'owner/name' } },
+        base: { ref: body.base, repo: { full_name: 'owner/name' } },
       }),
       { status: 201, headers: { 'content-type': 'application/json' } },
     );
@@ -128,8 +159,8 @@ beforeEach(async () => {
   await fs.writeFile(path.join(root, 'README.md'), 'hello\n');
   await git(['add', '-A']);
   await git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
-  await git(['remote', 'add', 'origin', bare]);
-  await git(['push', '-q', 'origin', DEFAULT_BRANCH]);
+  await git(['remote', 'add', 'origin', 'https://github.com/owner/name']);
+  await git(['push', '-q', bare, DEFAULT_BRANCH]);
 
   insertWorkspace({
     id: workspaceId,
@@ -357,6 +388,45 @@ describe('D5-R24 checkout failure after a recorded PR', () => {
       .prepare('SELECT COUNT(*) AS n FROM pull_requests WHERE workspace_id = ?')
       .get(workspaceId) as { n: number };
     expect(after.n).toBe(1);
+    expect(created).toBe(1);
+  });
+});
+
+describe('A-R5 recovered pull request record validation', () => {
+  it('rejects an invalid stored PR URL/number without returning it to the client', async () => {
+    await fs.writeFile(path.join(root, 'README.md'), 'hello\nchanged\n');
+    const snapshotId = (await getDiff(workspaceId, root)).snapshot_id as string;
+
+    await shipPullRequest(shipInput(snapshotId, 'feat-bad-record'));
+    expect(created).toBe(1);
+
+    getDb()
+      .prepare('UPDATE pull_requests SET pr_url = ? WHERE workspace_id = ? AND branch_name = ?')
+      .run('https://evil.example/owner/name/pull/21', workspaceId, 'feat-bad-record');
+    resetShipStateForTests();
+    const badUrl = await shipPullRequest(shipInput(snapshotId, 'feat-bad-record')).catch(
+      (caught: unknown) => caught,
+    );
+    expect(badUrl).toMatchObject({
+      code: 'CONFLICT',
+      details: { stage: 'pull_request', retryable: false },
+    });
+    expect(JSON.stringify(badUrl)).not.toContain('https://evil.example');
+
+    getDb()
+      .prepare(
+        'UPDATE pull_requests SET pr_url = ?, pr_number = ? WHERE workspace_id = ? AND branch_name = ?',
+      )
+      .run('https://github.com/owner/name/pull/21', 99, workspaceId, 'feat-bad-record');
+    resetShipStateForTests();
+    const badNumber = await shipPullRequest(shipInput(snapshotId, 'feat-bad-record')).catch(
+      (caught: unknown) => caught,
+    );
+    expect(badNumber).toMatchObject({
+      code: 'CONFLICT',
+      details: { stage: 'pull_request', retryable: false },
+    });
+    expect(JSON.stringify(badNumber)).not.toContain('pull/21');
     expect(created).toBe(1);
   });
 });

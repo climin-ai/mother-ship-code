@@ -366,6 +366,9 @@ beforeAll(async () => {
   git(['-c', 'user.name=e2e', '-c', 'user.email=e2e@test', 'commit', '-qm', 'init'], originSrc);
   git(['clone', '-q', '--bare', originSrc, originBare], tempRoot);
   git(['clone', '-q', originBare, localPath], tempRoot);
+  // SEC-02: workspace config names the canonical GitHub repository; the local
+  // bare remote above is only the fixture's network transport.
+  git(['remote', 'set-url', 'origin', 'https://github.com/e2e/demo'], localPath);
 
   workspaceId = randomUUID();
   insertWorkspace({

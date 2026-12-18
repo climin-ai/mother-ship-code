@@ -1,6 +1,5 @@
-import { execFile } from 'node:child_process';
 import { TOOL_LIMITS, gitDiffArgsSchema, type ToolResult } from '@mothership/shared';
-import { shellEnv } from '../../shell-env.js';
+import { runGit, workspaceGitContext } from '../../services/git.service.js';
 import type { SandboxContext } from './sandbox.js';
 
 /**
@@ -11,30 +10,17 @@ import type { SandboxContext } from './sandbox.js';
  */
 export async function executeGitDiff(ctx: SandboxContext, rawArgs: unknown): Promise<ToolResult> {
   const args = gitDiffArgsSchema.parse(rawArgs ?? {});
-  const diffArgs = ['diff', '--no-color', '--no-ext-diff'];
+  // H1: runs through the hardened git helper (no hooks, no fsmonitor, config
+  // preflight) and without external diff or textconv programs.
+  const diffArgs = ['diff', '--no-color', '--no-ext-diff', '--no-textconv'];
 
   if (args.staged === true) {
     diffArgs.push('--cached');
   }
 
-  const stdout = await new Promise<string>((resolve, reject) => {
-    execFile(
-      'git',
-      diffArgs,
-      {
-        cwd: ctx.workspaceRoot,
-        timeout: 30_000,
-        maxBuffer: 8 * 1024 * 1024,
-        env: shellEnv(),
-      },
-      (error, out) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(out);
-      },
-    );
+  const { stdout } = await runGit(diffArgs, {
+    context: workspaceGitContext(ctx.workspaceRoot),
+    timeoutMs: 30_000,
   });
 
   if (stdout.trim().length === 0) {

@@ -29,9 +29,12 @@ import {
   updateWorkspacePermissionMode,
 } from '../db/queries.js';
 import {
+  cleanupOwnedClone,
   cloneRepository,
   detectPlanMd,
+  parseCanonicalGitHubRepo,
   purgeWorkspaceFiles,
+  validateGitHubPullRequestUrl,
   workspaceCheckoutExists,
 } from '../services/git.service.js';
 import { getDiff, revertWorkspaceChanges, shipPullRequest } from '../services/diff.service.js';
@@ -47,19 +50,14 @@ import { heavyOperationRateLimit } from '../middleware/rate-limit.js';
  * soft delete and file purge.
  */
 
-function parseGithubRepo(repoUrl: string): { owner: string; name: string } {
-  const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(repoUrl.trim());
-
-  if (!match) {
-    throw new ApiError('VALIDATION_ERROR', 'repo_url must be a GitHub HTTPS repository URL');
+function isWorkspaceUniqueConflict(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '') : '';
+  if (code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
+    return true;
   }
-
-  const [, owner, name] = match;
-  if (!owner || !name) {
-    throw new ApiError('VALIDATION_ERROR', 'repo_url must be a GitHub HTTPS repository URL');
-  }
-
-  return { owner, name };
+  const message = 'message' in error ? String((error as { message?: unknown }).message ?? '') : '';
+  return /UNIQUE constraint failed:\s*workspaces\.(slug|local_path|id)\b/i.test(message);
 }
 
 function toSlug(name: string): string {
@@ -106,7 +104,7 @@ export function createWorkspaceRoutes(): Hono {
     }
 
     const { repo_url, github_pat, default_permission_mode } = parsed.data;
-    const repo = parseGithubRepo(repo_url);
+    const repo = parseCanonicalGitHubRepo(repo_url);
 
     const slug = toSlug(repo.name);
     const slugCheck = workspaceSlugSchema.safeParse(slug);
@@ -128,13 +126,23 @@ export function createWorkspaceRoutes(): Hono {
       });
     }
 
-    const { defaultBranch } = await cloneRepository({
-      repoUrl: repo_url,
-      slug,
-      localPath,
-      githubPat: github_pat ?? null,
-    });
+    let cloned: Awaited<ReturnType<typeof cloneRepository>>;
+    try {
+      cloned = await cloneRepository({
+        repoUrl: repo.repoUrl,
+        slug,
+        localPath,
+        githubPat: github_pat ?? null,
+      });
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError('UPSTREAM_ERROR', 'The repository could not be cloned', {
+        stage: 'clone',
+        retryable: true,
+      });
+    }
 
+    const { defaultBranch, ownership } = cloned;
     const id = randomUUID();
 
     try {
@@ -142,7 +150,7 @@ export function createWorkspaceRoutes(): Hono {
         id,
         name: repo.name,
         slug,
-        repo_url,
+        repo_url: repo.repoUrl,
         default_branch: defaultBranch,
         local_path: localPath,
         github_pat_encrypted: github_pat ? encryptSecret(github_pat) : null,
@@ -150,11 +158,42 @@ export function createWorkspaceRoutes(): Hono {
         has_plan_md: detectPlanMd(localPath),
       });
     } catch (error) {
-      // The checkout succeeded but the row lost a race — do not orphan files.
-      purgeWorkspaceFiles(localPath);
-      throw new ApiError('CONFLICT', 'A workspace with this slug already exists', {
-        cause: error instanceof Error ? error.message : 'unique constraint',
-      });
+      const cleanup = cleanupOwnedClone(ownership);
+      const preserved = cleanup === 'not_owned' || cleanup === 'failed';
+
+      if (isWorkspaceUniqueConflict(error)) {
+        if (preserved) {
+          throw new ApiError(
+            'CONFLICT',
+            'Workspace registration conflicted and the destination was preserved because ownership could not be verified',
+            { slug, cleanup: 'preserved', retryable: true },
+          );
+        }
+        throw new ApiError('CONFLICT', 'A workspace with this slug or path already exists', {
+          slug,
+          local_path: localPath,
+        });
+      }
+
+      if (preserved) {
+        throw new ApiError(
+          'INTERNAL_ERROR',
+          'Workspace registration failed and the destination was preserved because ownership could not be verified',
+          { stage: 'register', cleanup: 'preserved', retryable: true },
+        );
+      }
+
+      throw new ApiError(
+        'INTERNAL_ERROR',
+        cleanup === 'missing'
+          ? 'Workspace registration failed — no workspace was created'
+          : 'Workspace registration failed — the cloned checkout was removed',
+        {
+          stage: 'register',
+          cleanup: cleanup === 'missing' ? 'missing' : 'removed',
+          retryable: true,
+        },
+      );
     }
 
     const created = findWorkspaceById(id);
@@ -342,8 +381,9 @@ export function createWorkspaceRoutes(): Hono {
 
   workspaces.get('/:id/prs', (c) => {
     const id = c.req.param('id');
+    const existing = findWorkspaceById(id);
 
-    if (!findWorkspaceById(id)) {
+    if (!existing) {
       throw new ApiError('NOT_FOUND', 'Workspace not found');
     }
 
@@ -352,20 +392,28 @@ export function createWorkspaceRoutes(): Hono {
       throw new ApiError('VALIDATION_ERROR', 'Invalid list query');
     }
 
+    const canonical = parseCanonicalGitHubRepo(existing.repo_url);
     const { limit, offset } = parsed.data;
     const rows = listPullRequests(id, limit, offset);
     const total = countPullRequests(id);
 
     return c.json({
-      data: rows.map((row) => ({
-        id: row.id,
-        workspace_id: row.workspace_id,
-        pr_number: row.pr_number,
-        title: row.title,
-        pr_url: row.pr_url,
-        status: row.status,
-        created_at: row.created_at,
-      })),
+      data: rows.map((row) => {
+        const validated =
+          row.pr_number !== null && row.pr_url !== null
+            ? validateGitHubPullRequestUrl(row.pr_url, canonical, row.pr_number)
+            : null;
+        return {
+          id: row.id,
+          workspace_id: row.workspace_id,
+          pr_number: validated?.number ?? null,
+          title: row.title,
+          // A-R5: never return an unvalidated upstream PR URL to the client.
+          pr_url: validated?.url ?? null,
+          status: row.status,
+          created_at: row.created_at,
+        };
+      }),
       pagination: { total, limit, offset, has_more: offset + rows.length < total },
     });
   });

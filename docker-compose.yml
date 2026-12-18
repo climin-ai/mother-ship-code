@@ -76,6 +76,13 @@ services:
       - --
     command: ['node', '/app/dist/runner.js']
     user: '10001:10001'
+    # H3: the agent's shell lives here. A fork bomb, a runaway build or a leaked
+    # dev server must not be able to starve the app, Caddy or the host itself.
+    # Defaults suit an 8 GB / 2 vCPU host; override in .env on a different size.
+    pids_limit: ${RUNNER_PIDS_LIMIT:-512}
+    mem_limit: ${RUNNER_MEM_LIMIT:-5g}
+    memswap_limit: ${RUNNER_MEM_LIMIT:-5g}
+    cpus: ${RUNNER_CPUS:-1.5}
     environment:
       WORKSPACES_DIR: /workspaces
       HOME: /tmp

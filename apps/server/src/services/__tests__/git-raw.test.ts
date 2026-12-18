@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { runGitRaw } from '../git.service.js';
+import { runGitRaw, scratchGitContext } from '../git.service.js';
 
 /**
  * Regression for the diff path. `git diff --no-index` exits 1 when it finds
@@ -23,7 +23,7 @@ describe('runGitRaw', () => {
   it('returns unified diff output when the command exits 1', async () => {
     const result = await runGitRaw(
       ['diff', '--no-color', '--no-index', '--', '/dev/null', 'new-file.ts'],
-      { cwd: tempRoot },
+      { context: scratchGitContext(tempRoot) },
     );
 
     expect(result.exitCode).toBe(1);
@@ -32,7 +32,7 @@ describe('runGitRaw', () => {
   });
 
   it('returns exit code 0 for a successful command', async () => {
-    const result = await runGitRaw(['--version']);
+    const result = await runGitRaw(['--version'], { context: scratchGitContext(tempRoot) });
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain('git version');

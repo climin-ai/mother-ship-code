@@ -23,7 +23,7 @@ beforeEach(async () => {
   root = path.join(base, 'proj');
 
   await fs.mkdir(root, { recursive: true });
-  await runGit(['init', '-q', '-b', DEFAULT_BRANCH], { cwd: root });
+  execFileSync('git', ['init', '-q', '-b', DEFAULT_BRANCH], { cwd: root });
   await fs.writeFile(path.join(root, 'README.md'), 'hello\n');
   await runGit(['add', '-A'], { cwd: root });
   await runGit(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], {

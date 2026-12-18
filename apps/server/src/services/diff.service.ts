@@ -10,7 +10,21 @@ import {
   insertPullRequest,
 } from '../db/queries.js';
 import { assertNotProtected, resolveSandboxPath } from '../agent/tools/sandbox.js';
-import { assertInsideWorkspaces, runGit, runGitBuffer, runGitRaw } from './git.service.js';
+import {
+  assertApprovedWorkspaceRemote,
+  assertInsideWorkspaces,
+  parseCanonicalGitHubRepo,
+  parseGitObjectId,
+  resolveGitRemoteUrl,
+  runGit,
+  runGitBuffer,
+  runGitRaw,
+  scratchGitContext,
+  validateGitHubPullRequestUrl,
+  workspaceGitContext,
+  type CanonicalGitHubRepository,
+  type GitTransportDependencies,
+} from './git.service.js';
 
 /**
  * Diff review and Pull Request shipping (docs/API.md §3.3, docs/FEATURES.md
@@ -86,7 +100,7 @@ async function listChangedFiles(root: string): Promise<StatusEntry[]> {
    * longer name the real file.
    */
   const { stdout } = await runGit(['status', '--porcelain=v1', '-uall', '--no-renames', '-z'], {
-    cwd: root,
+    context: workspaceGitContext(root),
   });
 
   const entries: StatusEntry[] = [];
@@ -201,7 +215,9 @@ type Baseline =
  * preview.
  */
 async function headContent(root: string, head: string, relative: string): Promise<Baseline> {
-  const tree = await runGitBuffer(['ls-tree', head, '--', relative], { cwd: root });
+  const tree = await runGitBuffer(['ls-tree', head, '--', relative], {
+    context: workspaceGitContext(root),
+  });
 
   if (tree.failure !== null || tree.killed || tree.exitCode !== 0) return { kind: 'error' };
 
@@ -216,7 +232,9 @@ async function headContent(root: string, head: string, relative: string): Promis
     return { kind: 'error' };
   }
 
-  const blob = await runGitBuffer(['cat-file', 'blob', oid], { cwd: root });
+  const blob = await runGitBuffer(['cat-file', 'blob', oid], {
+    context: workspaceGitContext(root),
+  });
 
   if (blob.failure !== null || blob.killed || blob.exitCode !== 0) return { kind: 'error' };
 
@@ -339,7 +357,7 @@ export async function diffFromCapturedContent(input: {
       input.baseline ? oldRelative : '/dev/null',
       input.content ? newRelative : '/dev/null',
     ],
-    { cwd: input.scratch },
+    { context: scratchGitContext(input.scratch) },
   );
 
   // `--no-index` exits 1 whenever the sides differ, which is the normal case.
@@ -359,10 +377,14 @@ export async function diffFromCapturedContent(input: {
 async function reviewWorkspaceUnsafe(workspaceId: string, root: string): Promise<ReviewResult> {
   assertInsideWorkspaces(root);
 
-  const { stdout: headOut } = await runGit(['rev-parse', 'HEAD'], { cwd: root });
+  const { stdout: headOut } = await runGit(['rev-parse', 'HEAD'], {
+    context: workspaceGitContext(root),
+  });
   const head = headOut.trim();
 
-  const { stdout: branchOut } = await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root });
+  const { stdout: branchOut } = await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], {
+    context: workspaceGitContext(root),
+  });
   const branch = branchOut.trim();
 
   const changed = await listChangedFiles(root);
@@ -532,7 +554,7 @@ async function revertStatusMap(
   root: string,
 ): Promise<Map<string, { index: string; worktree: string }>> {
   const { stdout } = await runGit(['status', '--porcelain=v1', '-z', '-uall', '--no-renames'], {
-    cwd: root,
+    context: workspaceGitContext(root),
   });
   const map = new Map<string, { index: string; worktree: string }>();
 
@@ -549,7 +571,9 @@ async function revertStatusMap(
 }
 
 async function pathExistsInHead(root: string, relative: string): Promise<boolean> {
-  const result = await runGitRaw(['ls-tree', 'HEAD', '--', relative], { cwd: root });
+  const result = await runGitRaw(['ls-tree', 'HEAD', '--', relative], {
+    context: workspaceGitContext(root),
+  });
 
   if (result.failure !== null || result.killed || result.exitCode !== 0) {
     throw new ApiError('UPSTREAM_ERROR', 'The workspace HEAD could not be inspected for revert');
@@ -674,11 +698,11 @@ export async function revertWorkspaceChanges(
     // becomes an untracked file that is safely unlinked instead of failing
     // `git checkout HEAD` because it is absent from HEAD.
     if (entry.index !== ' ' && entry.index !== '?') {
-      await runGit(['reset', 'HEAD', '--', target], { cwd: rootPath });
+      await runGit(['reset', 'HEAD', '--', target], { context: workspaceGitContext(rootPath) });
     }
 
     if (await pathExistsInHead(rootPath, target)) {
-      await runGit(['checkout', 'HEAD', '--', target], { cwd: rootPath });
+      await runGit(['checkout', 'HEAD', '--', target], { context: workspaceGitContext(rootPath) });
     } else {
       await removeReviewedUntrackedFile(rootPath, target);
     }
@@ -711,6 +735,8 @@ export interface ShipPullRequestInput {
   sessionId?: string | null;
 }
 
+export type ShipDependencies = GitTransportDependencies;
+
 export interface ShippedPullRequest {
   record_id: string;
   branch_name: string;
@@ -742,6 +768,7 @@ interface ShipFailureDetails {
  */
 interface PendingShip {
   workspaceId: string;
+  repoKey: string;
   snapshotId: string;
   branchName: string;
   commitSha: string;
@@ -800,10 +827,6 @@ function githubHeaders(pat: string): Record<string, string> {
   };
 }
 
-function basicAuth(pat: string): string {
-  return Buffer.from(`x-access-token:${pat}`, 'utf8').toString('base64');
-}
-
 /**
  * D5-R6: only these fields ever reach the client. Git stderr, upstream bodies,
  * headers, credentials and absolute paths never do.
@@ -833,7 +856,7 @@ function shipFailure(
 /** Paths in the index, NUL-separated so spaces and quotes are safe. */
 async function stagedPaths(root: string): Promise<string[]> {
   const { stdout } = await runGit(['diff', '--cached', '--name-only', '--no-renames', '-z'], {
-    cwd: root,
+    context: workspaceGitContext(root),
   });
   return stdout.split('\0').filter((entry) => entry.length > 0);
 }
@@ -852,7 +875,7 @@ async function changedEntries(
 ): Promise<Map<string, { mode: string; oid: string }>> {
   // `--no-abbrev` is required: the default abbreviates OIDs to 7 characters.
   const { stdout } = await runGit([...args, '--raw', '--no-abbrev', '-z', '--no-renames'], {
-    cwd: root,
+    context: workspaceGitContext(root),
   });
   const parts = stdout.split('\0');
   const map = new Map<string, { mode: string; oid: string }>();
@@ -965,21 +988,21 @@ async function stageReviewedPaths(root: string, reviewedPaths: string[]): Promis
     }
 
     const { exitCode } = await runGitRaw(['ls-files', '--error-unmatch', '--', relative], {
-      cwd: root,
+      context: workspaceGitContext(root),
     });
 
     if (exitCode === 0) stageable.push(relative);
   }
 
   if (stageable.length > 0) {
-    await runGit(['add', '-A', '--', ...stageable], { cwd: root });
+    await runGit(['add', '-A', '--', ...stageable], { context: workspaceGitContext(root) });
   }
 }
 
 /** The index captured as a tree object, so `read-tree` can restore it exactly. */
 async function captureIndexTree(root: string): Promise<string> {
   try {
-    const { stdout } = await runGit(['write-tree'], { cwd: root });
+    const { stdout } = await runGit(['write-tree'], { context: workspaceGitContext(root) });
     return stdout.trim();
   } catch {
     throw new ApiError(
@@ -991,20 +1014,67 @@ async function captureIndexTree(root: string): Promise<string> {
 }
 
 /** The commit SHA the remote branch points at, or null when it does not exist. */
-async function remoteBranchSha(root: string, pat: string, branch: string): Promise<string | null> {
-  const { stdout } = await runGit(
-    [
-      '-c',
-      `http.extraheader=Authorization: Basic ${basicAuth(pat)}`,
-      'ls-remote',
-      'origin',
-      `refs/heads/${branch}`,
-    ],
-    { cwd: root, timeoutMs: 60_000 },
-  );
+function singleRefPushArgs(remoteUrl: string, refspec: string): string[] {
+  return ['push', '--no-follow-tags', '--recurse-submodules=no', remoteUrl, refspec];
+}
 
-  const line = stdout.trim().split('\n')[0];
-  return line ? (line.split('\t')[0] ?? null) : null;
+function gitCredential(
+  githubPat: string,
+  remoteUrl: string,
+  allowLocalTransport: boolean,
+): { githubPat: string; remoteUrl: string; allowLocalTransport?: true } {
+  return {
+    githubPat,
+    remoteUrl,
+    ...(allowLocalTransport ? { allowLocalTransport: true as const } : {}),
+  };
+}
+
+function invalidRemoteReference(): ApiError {
+  return new ApiError('UPSTREAM_ERROR', 'The remote reference response could not be verified', {
+    stage: 'push',
+    retryable: true,
+  });
+}
+
+/**
+ * A-R9/A-R12: explicit `git ls-remote` response grammar. Genuinely empty stdout
+ * is absence. Otherwise exactly one `<object-id>\trefs/heads/<branch>` record is
+ * accepted, optionally terminated by one LF or CRLF. Blank records, extra line
+ * endings, duplicates, extra fields and malformed records are rejected.
+ */
+function parseRemoteReferenceOutput(stdout: string, expectedRef: string): string | null {
+  if (stdout === '') return null;
+
+  let record = stdout;
+  if (record.endsWith('\r\n')) record = record.slice(0, -2);
+  else if (record.endsWith('\n')) record = record.slice(0, -1);
+
+  if (record.includes('\n') || record.includes('\r')) throw invalidRemoteReference();
+
+  const fields = record.split('\t');
+  if (fields.length !== 2) throw invalidRemoteReference();
+
+  const [rawOid, ref] = fields;
+  const oid = parseGitObjectId(rawOid);
+  if (!oid || ref !== expectedRef) throw invalidRemoteReference();
+  return oid;
+}
+
+async function remoteBranchSha(
+  root: string,
+  pat: string,
+  branch: string,
+  remoteUrl: string,
+  allowLocalTransport: boolean,
+): Promise<string | null> {
+  const { stdout } = await runGit(['ls-remote', remoteUrl, `refs/heads/${branch}`], {
+    context: workspaceGitContext(root),
+    timeoutMs: 60_000,
+    credential: gitCredential(pat, remoteUrl, allowLocalTransport),
+  });
+
+  return parseRemoteReferenceOutput(stdout, `refs/heads/${branch}`);
 }
 
 /**
@@ -1018,11 +1088,15 @@ export async function resolveRemoteOutcome(
   pat: string,
   branch: string,
   commitSha: string,
+  remoteUrl: string,
+  allowLocalTransport = false,
 ): Promise<RemoteOutcome> {
   try {
-    const sha = await remoteBranchSha(root, pat, branch);
+    const sha = await remoteBranchSha(root, pat, branch, remoteUrl, allowLocalTransport);
     if (!sha) return 'absent';
-    return sha === commitSha ? 'matches' : 'different';
+    const expected = parseGitObjectId(commitSha);
+    if (!expected) return 'unknown';
+    return sha === expected ? 'matches' : 'different';
   } catch {
     return 'unknown';
   }
@@ -1038,23 +1112,23 @@ async function repushVerifiedCommit(input: {
   pat: string;
   branch: string;
   commitSha: string;
+  remoteUrl: string;
+  allowLocalTransport: boolean;
 }): Promise<'pushed' | 'missing' | 'failed'> {
   const local = await runGit(['rev-parse', `refs/heads/${input.branch}`], {
-    cwd: input.root,
+    context: workspaceGitContext(input.root),
   }).catch(() => null);
 
   if (!local || local.stdout.trim() !== input.commitSha) return 'missing';
 
   try {
     await runGit(
-      [
-        '-c',
-        `http.extraheader=Authorization: Basic ${basicAuth(input.pat)}`,
-        'push',
-        'origin',
-        `${input.commitSha}:refs/heads/${input.branch}`,
-      ],
-      { cwd: input.root, timeoutMs: pushTimeoutMs },
+      singleRefPushArgs(input.remoteUrl, `${input.commitSha}:refs/heads/${input.branch}`),
+      {
+        context: workspaceGitContext(input.root),
+        timeoutMs: pushTimeoutMs,
+        credential: gitCredential(input.pat, input.remoteUrl, input.allowLocalTransport),
+      },
     );
 
     return 'pushed';
@@ -1069,6 +1143,85 @@ interface ExistingPullRequest {
   headSha: string | null;
 }
 
+interface ValidatedPullRequestIdentity {
+  number: number;
+  url: string;
+  headSha: string;
+  headBranch: string;
+  headRepo: string;
+  baseBranch: string;
+  baseRepo: string;
+}
+
+function invalidPullRequestLookup(): ApiError {
+  return new ApiError('UPSTREAM_ERROR', 'GitHub returned an invalid pull request lookup response', {
+    stage: 'pull_request',
+    retryable: true,
+  });
+}
+
+function invalidPullRequestCreation(): ApiError {
+  return new ApiError('UPSTREAM_ERROR', 'GitHub returned an unverifiable pull request response', {
+    stage: 'pull_request',
+    retryable: true,
+  });
+}
+
+function canonicalRepoFullNameMatches(
+  value: unknown,
+  canonical: CanonicalGitHubRepository,
+): boolean {
+  return typeof value === 'string' && value.toLowerCase() === canonical.key;
+}
+
+function objectRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+/**
+ * A-R10/A-R12: shared runtime identity validation for PR lookup and creation
+ * responses. Returns only trusted, canonical fields; malformed, missing,
+ * conflicting, all-zero or ambiguous upstream values return null.
+ */
+function validatePullRequestIdentity(
+  raw: unknown,
+  canonical: CanonicalGitHubRepository,
+  expected: { branch: string; base: string },
+): ValidatedPullRequestIdentity | null {
+  const entry = objectRecord(raw);
+  if (!entry) return null;
+
+  const number = entry.number;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0) return null;
+
+  const validatedUrl = validateGitHubPullRequestUrl(entry.html_url, canonical, number);
+  if (!validatedUrl) return null;
+
+  const head = objectRecord(entry.head);
+  const base = objectRecord(entry.base);
+  if (!head || !base) return null;
+
+  const headSha = parseGitObjectId(head.sha);
+  if (!headSha || head.ref !== expected.branch) return null;
+  const headRepo = objectRecord(head.repo);
+  if (!headRepo || !canonicalRepoFullNameMatches(headRepo.full_name, canonical)) return null;
+
+  if (base.ref !== expected.base) return null;
+  const baseRepo = objectRecord(base.repo);
+  if (!baseRepo || !canonicalRepoFullNameMatches(baseRepo.full_name, canonical)) return null;
+
+  return {
+    number: validatedUrl.number,
+    url: validatedUrl.url,
+    headSha,
+    headBranch: expected.branch,
+    headRepo: canonical.key,
+    baseBranch: expected.base,
+    baseRepo: canonical.key,
+  };
+}
+
 /**
  * D5: never create a second pull request for the same reviewed commit.
  *
@@ -1076,18 +1229,21 @@ interface ExistingPullRequest {
  * moved, so the review no longer describes what would ship.
  */
 async function findOpenPullRequest(input: {
-  owner: string;
-  name: string;
+  canonical: CanonicalGitHubRepository;
   branch: string;
   base: string;
   pat: string;
   commitSha: string;
 }): Promise<ExistingPullRequest | null> {
-  const query = `state=open&head=${encodeURIComponent(`${input.owner}:${input.branch}`)}&base=${encodeURIComponent(input.base)}`;
+  const { canonical } = input;
+  const expectedCommit = parseGitObjectId(input.commitSha);
+  if (!expectedCommit) throw invalidPullRequestLookup();
+
+  const query = `state=open&head=${encodeURIComponent(`${canonical.owner}:${input.branch}`)}&base=${encodeURIComponent(input.base)}`;
 
   const response = await fetch(
-    `https://api.github.com/repos/${input.owner}/${input.name}/pulls?${query}`,
-    { headers: githubHeaders(input.pat) },
+    `https://api.github.com/repos/${canonical.owner}/${canonical.name}/pulls?${query}`,
+    { headers: githubHeaders(input.pat), redirect: 'error' },
   );
 
   if (!response.ok) {
@@ -1096,40 +1252,36 @@ async function findOpenPullRequest(input: {
     });
   }
 
-  const list = (await response.json()) as Array<{
-    number?: number;
-    html_url?: string;
-    head?: { sha?: string };
-  }>;
-
-  const match = list.find((entry) => entry.head?.sha === input.commitSha);
-
-  const expectedPrefix = `https://github.com/${input.owner}/${input.name}/pull/`;
-
-  if (
-    match &&
-    typeof match.number === 'number' &&
-    typeof match.html_url === 'string' &&
-    match.html_url.startsWith(expectedPrefix)
-  ) {
-    return { number: match.number, url: match.html_url, headSha: input.commitSha };
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw invalidPullRequestLookup();
   }
 
-  const other = list.find((entry) => typeof entry.html_url === 'string');
-  if (other) {
-    throw new ApiError(
-      'CONFLICT',
-      'A pull request already exists for this branch with a different commit — review again',
-      { pr_url: other.html_url, stage: 'pull_request' },
-    );
+  if (!Array.isArray(payload)) throw invalidPullRequestLookup();
+  if (payload.length === 0) return null;
+  if (payload.length > 1) throw invalidPullRequestLookup();
+
+  const identity = validatePullRequestIdentity(payload[0], canonical, {
+    branch: input.branch,
+    base: input.base,
+  });
+  if (!identity) throw invalidPullRequestLookup();
+
+  if (identity.headSha === expectedCommit) {
+    return { number: identity.number, url: identity.url, headSha: identity.headSha };
   }
 
-  return null;
+  throw new ApiError(
+    'CONFLICT',
+    'A pull request already exists for this branch with a different commit — review again',
+    { pr_url: identity.url, stage: 'pull_request' },
+  );
 }
 
 async function createPullRequest(input: {
-  owner: string;
-  name: string;
+  canonical: CanonicalGitHubRepository;
   branch: string;
   base: string;
   pat: string;
@@ -1137,17 +1289,22 @@ async function createPullRequest(input: {
   title: string;
   body: string;
 }): Promise<ExistingPullRequest> {
-  const response = await fetch(`https://api.github.com/repos/${input.owner}/${input.name}/pulls`, {
-    method: 'POST',
-    headers: githubHeaders(input.pat),
-    body: JSON.stringify({
-      title: input.title,
-      head: input.branch,
-      // The workspace's default branch, never the checkout (A2).
-      base: input.base,
-      body: input.body,
-    }),
-  });
+  const { canonical } = input;
+  const response = await fetch(
+    `https://api.github.com/repos/${canonical.owner}/${canonical.name}/pulls`,
+    {
+      method: 'POST',
+      headers: githubHeaders(input.pat),
+      body: JSON.stringify({
+        title: input.title,
+        head: input.branch,
+        // The workspace's default branch, never the checkout (A2).
+        base: input.base,
+        body: input.body,
+      }),
+      redirect: 'error',
+    },
+  );
 
   if (!response.ok) {
     throw new ApiError('UPSTREAM_ERROR', 'GitHub rejected the pull request', {
@@ -1155,40 +1312,29 @@ async function createPullRequest(input: {
     });
   }
 
-  const payload = (await response.json()) as {
-    number?: number;
-    html_url?: string;
-    head?: { sha?: string };
-  };
-
-  if (typeof payload.number !== 'number' || typeof payload.html_url !== 'string') {
-    throw new ApiError('UPSTREAM_ERROR', 'GitHub returned an unexpected pull request payload');
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw invalidPullRequestCreation();
   }
 
-  // D5-R14: the URL must belong to the repository we shipped to.
-  const expectedPrefix = `https://github.com/${input.owner}/${input.name}/pull/`;
-  if (!payload.html_url.startsWith(expectedPrefix)) {
-    throw new ApiError(
-      'UPSTREAM_ERROR',
-      'GitHub returned a pull request for a different repository',
-    );
+  const identity = validatePullRequestIdentity(payload, canonical, {
+    branch: input.branch,
+    base: input.base,
+  });
+  if (!identity) throw invalidPullRequestCreation();
+
+  const expectedCommit = parseGitObjectId(input.commitSha);
+  if (!expectedCommit || identity.headSha !== expectedCommit) {
+    throw invalidPullRequestCreation();
   }
 
-  /**
-   * D5-R14: a missing head SHA is unverified, not acceptable. The PR exists, so
-   * recovery is preserved and a retry reconciles it.
-   */
-  const headSha = payload.head?.sha ?? null;
-  if (headSha !== input.commitSha) {
-    throw new ApiError('UPSTREAM_ERROR', 'The created pull request could not be verified');
-  }
-
-  return { number: payload.number, url: payload.html_url, headSha };
+  return { number: identity.number, url: identity.url, headSha: identity.headSha };
 }
 
 async function openOrReconcilePullRequest(input: {
-  owner: string;
-  name: string;
+  canonical: CanonicalGitHubRepository;
   branch: string;
   base: string;
   pat: string;
@@ -1210,7 +1356,10 @@ async function openOrReconcilePullRequest(input: {
  * failure after it keeps the pushed branch and returns enough to finish the PR
  * without committing or pushing again.
  */
-export async function shipPullRequest(input: ShipPullRequestInput): Promise<ShippedPullRequest> {
+export async function shipPullRequest(
+  input: ShipPullRequestInput,
+  dependencies: ShipDependencies = {},
+): Promise<ShippedPullRequest> {
   if (inFlight.has(input.workspaceId)) {
     throw new ApiError('CONFLICT', 'A shipping operation is already running for this workspace', {
       stage: 'validate',
@@ -1221,14 +1370,31 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
   inFlight.add(input.workspaceId);
 
   try {
-    const repo = /^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(input.repoUrl);
-    if (!repo?.[1] || !repo[2]) {
-      throw new ApiError('VALIDATION_ERROR', 'Workspace repo_url is not a GitHub HTTPS URL');
-    }
+    const canonical = parseCanonicalGitHubRepo(input.repoUrl);
+    const remoteUrl = resolveGitRemoteUrl(canonical, dependencies);
+    const allowLocalTransport = dependencies.remoteUrl !== undefined;
+    const { owner, name } = canonical;
 
-    const [, owner, name] = repo;
+    // SEC-02: verify the workspace's own remote config matches the approved
+    // repository before any pending/recovery path or mutation can run.
+    await assertApprovedWorkspaceRemote(input.root, canonical);
+
     const key = pendingKey(input.workspaceId, input.branchName);
     const pending = pendingShips.get(key);
+
+    if (pending && pending.repoKey !== canonical.key) {
+      throw new ApiError(
+        'CONFLICT',
+        'The pending shipping operation belongs to a different repository — refresh and review again',
+        safeDetails({
+          stage: 'validate',
+          branch_name: input.branchName,
+          commit_sha: null,
+          snapshot_id: input.snapshotId,
+          retryable: false,
+        }),
+      );
+    }
 
     /**
      * D5-R27: a conflicted operation stays non-retryable for this request,
@@ -1257,6 +1423,8 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
         input.githubPat,
         input.branchName,
         pending.commitSha,
+        remoteUrl,
+        allowLocalTransport,
       );
 
       if (outcome !== 'matches') {
@@ -1298,6 +1466,8 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
             pat: input.githubPat,
             branch: input.branchName,
             commitSha: pending.commitSha,
+            remoteUrl,
+            allowLocalTransport,
           });
 
           if (restored === 'pushed') {
@@ -1355,8 +1525,7 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
         workspaceId: input.workspaceId,
         sessionId: input.sessionId ?? null,
         root: input.root,
-        owner,
-        name,
+        canonical,
         branch: input.branchName,
         base: pending.baseBranch,
         commitSha: pending.commitSha,
@@ -1386,6 +1555,8 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
         input.githubPat,
         input.branchName,
         stored.commit_sha,
+        remoteUrl,
+        allowLocalTransport,
       );
 
       // D5-R25: a durable row only exists for a push the remote confirmed, so an
@@ -1395,6 +1566,7 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
       if (recoverable) {
         pendingShips.set(key, {
           workspaceId: input.workspaceId,
+          repoKey: canonical.key,
           snapshotId: input.snapshotId,
           branchName: input.branchName,
           commitSha: stored.commit_sha,
@@ -1408,8 +1580,7 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
           workspaceId: input.workspaceId,
           sessionId: input.sessionId ?? null,
           root: input.root,
-          owner,
-          name,
+          canonical,
           branch: input.branchName,
           base: input.baseBranch,
           commitSha: stored.commit_sha,
@@ -1478,7 +1649,9 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
     let pushAttempted = false;
 
     try {
-      await runGit(['checkout', '-b', input.branchName], { cwd: input.root });
+      await runGit(['checkout', '-b', input.branchName], {
+        context: workspaceGitContext(input.root),
+      });
       created = true;
 
       await stageReviewedPaths(input.root, reviewedPaths);
@@ -1500,11 +1673,13 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
           '-m',
           input.commitMessage,
         ],
-        { cwd: input.root },
+        { context: workspaceGitContext(input.root) },
       );
       committed = true;
 
-      const { stdout: shaOut } = await runGit(['rev-parse', 'HEAD'], { cwd: input.root });
+      const { stdout: shaOut } = await runGit(['rev-parse', 'HEAD'], {
+        context: workspaceGitContext(input.root),
+      });
       commitSha = shaOut.trim();
 
       verifyAgainstReview(
@@ -1515,7 +1690,7 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
 
       // D5-R1: the commit must sit directly on the reviewed HEAD.
       const { stdout: parentOut } = await runGit(['rev-parse', `${commitSha}^`], {
-        cwd: input.root,
+        context: workspaceGitContext(input.root),
       });
       if (parentOut.trim() !== originalHead) {
         throw new ApiError(
@@ -1529,16 +1704,11 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
 
       // Push the verified SHA, never the mutable HEAD.
       pushAttempted = true;
-      await runGit(
-        [
-          '-c',
-          `http.extraheader=Authorization: Basic ${basicAuth(input.githubPat)}`,
-          'push',
-          'origin',
-          `${commitSha}:refs/heads/${input.branchName}`,
-        ],
-        { cwd: input.root, timeoutMs: pushTimeoutMs },
-      );
+      await runGit(singleRefPushArgs(remoteUrl, `${commitSha}:refs/heads/${input.branchName}`), {
+        context: workspaceGitContext(input.root),
+        timeoutMs: pushTimeoutMs,
+        credential: gitCredential(input.githubPat, remoteUrl, allowLocalTransport),
+      });
     } catch (error) {
       /**
        * D5-R11: restore the checkout and the index, then verify the restoration.
@@ -1548,33 +1718,47 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
         const problems: string[] = [];
 
         if (committed) {
-          await runGit(['reset', '--mixed', originalHead], { cwd: input.root }).catch(() => {
+          await runGit(['reset', '--mixed', originalHead], {
+            context: workspaceGitContext(input.root),
+          }).catch(() => {
             problems.push('reset');
           });
         }
 
-        await runGit(['read-tree', indexTree], { cwd: input.root }).catch(() => {
-          problems.push('index');
-        });
+        await runGit(['read-tree', indexTree], { context: workspaceGitContext(input.root) }).catch(
+          () => {
+            problems.push('index');
+          },
+        );
 
         if (created) {
-          await runGit(['checkout', originalBranch], { cwd: input.root }).catch(() => {
+          await runGit(['checkout', originalBranch], {
+            context: workspaceGitContext(input.root),
+          }).catch(() => {
             problems.push('checkout');
           });
-          await runGit(['branch', '-D', input.branchName], { cwd: input.root }).catch(() => {
+          await runGit(['branch', '-D', input.branchName], {
+            context: workspaceGitContext(input.root),
+          }).catch(() => {
             problems.push('branch');
           });
         }
 
         const headNow = (
-          await runGit(['rev-parse', 'HEAD'], { cwd: input.root }).catch(() => null)
+          await runGit(['rev-parse', 'HEAD'], { context: workspaceGitContext(input.root) }).catch(
+            () => null,
+          )
         )?.stdout.trim();
         const branchNow = (
-          await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: input.root }).catch(() => null)
+          await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], {
+            context: workspaceGitContext(input.root),
+          }).catch(() => null)
         )?.stdout.trim();
         // D5-R14: the index content matters as much as the branch.
         const treeNow = (
-          await runGit(['write-tree'], { cwd: input.root }).catch(() => null)
+          await runGit(['write-tree'], { context: workspaceGitContext(input.root) }).catch(
+            () => null,
+          )
         )?.stdout.trim();
 
         if (headNow !== originalHead) problems.push('head');
@@ -1619,7 +1803,14 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
        * the commit and the recovery identity.
        */
       const outcome = commitSha
-        ? await resolveRemoteOutcome(input.root, input.githubPat, input.branchName, commitSha)
+        ? await resolveRemoteOutcome(
+            input.root,
+            input.githubPat,
+            input.branchName,
+            commitSha,
+            remoteUrl,
+            allowLocalTransport,
+          )
         : 'absent';
 
       if (outcome === 'matches') {
@@ -1627,6 +1818,7 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
       } else if (outcome === 'unknown' || outcome === 'different') {
         pendingShips.set(key, {
           workspaceId: input.workspaceId,
+          repoKey: canonical.key,
           snapshotId: input.snapshotId,
           branchName: input.branchName,
           commitSha,
@@ -1682,6 +1874,7 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
     // Push confirmed (or reconciled): record it so a PR retry never re-commits.
     pendingShips.set(key, {
       workspaceId: input.workspaceId,
+      repoKey: canonical.key,
       snapshotId: input.snapshotId,
       branchName: input.branchName,
       commitSha,
@@ -1720,14 +1913,15 @@ export async function shipPullRequest(input: ShipPullRequestInput): Promise<Ship
     }
 
     // Leave the checkout on the default branch so the next diff is clean.
-    await runGit(['checkout', input.baseBranch], { cwd: input.root }).catch(() => undefined);
+    await runGit(['checkout', input.baseBranch], {
+      context: workspaceGitContext(input.root),
+    }).catch(() => undefined);
 
     return await finishShip({
       workspaceId: input.workspaceId,
       sessionId: input.sessionId ?? null,
       root: input.root,
-      owner,
-      name,
+      canonical,
       branch: input.branchName,
       base: input.baseBranch,
       commitSha,
@@ -1751,8 +1945,7 @@ async function finishShip(input: {
   workspaceId: string;
   sessionId: string | null;
   root: string;
-  owner: string;
-  name: string;
+  canonical: CanonicalGitHubRepository;
   branch: string;
   base: string;
   commitSha: string;
@@ -1779,12 +1972,29 @@ async function finishShip(input: {
 
   let recordId = existing?.id ?? input.recordId;
   let reconciled = false;
-  let pr: ExistingPullRequest | null =
-    existing && existing.pr_number !== null && existing.pr_url
-      ? { number: existing.pr_number, url: existing.pr_url, headSha: input.commitSha }
-      : null;
+  let pr: ExistingPullRequest | null = null;
 
-  if (pr) reconciled = true;
+  if (existing && (existing.pr_number !== null || existing.pr_url !== null)) {
+    const validated =
+      existing.pr_number !== null && existing.pr_url !== null
+        ? validateGitHubPullRequestUrl(existing.pr_url, input.canonical, existing.pr_number)
+        : null;
+    if (!validated) {
+      throw new ApiError(
+        'CONFLICT',
+        'The stored pull request record is invalid — refresh and review again',
+        safeDetails({
+          stage: 'pull_request',
+          branch_name: input.branch,
+          commit_sha: input.commitSha,
+          snapshot_id: input.snapshotId,
+          retryable: false,
+        }),
+      );
+    }
+    pr = { number: validated.number, url: validated.url, headSha: input.commitSha };
+    reconciled = true;
+  }
 
   if (!recordId) {
     recordId = randomUUID();
@@ -1818,8 +2028,7 @@ async function finishShip(input: {
   if (!pr) {
     try {
       const opened = await openOrReconcilePullRequest({
-        owner: input.owner,
-        name: input.name,
+        canonical: input.canonical,
         branch: input.branch,
         base: input.base,
         pat: input.pat,
@@ -1832,6 +2041,10 @@ async function finishShip(input: {
       reconciled = opened.reconciled;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'CONFLICT') {
+        const validatedConflictUrl = validateGitHubPullRequestUrl(
+          error.details?.pr_url,
+          input.canonical,
+        );
         throw new ApiError('CONFLICT', error.message, {
           ...safeDetails({
             stage: 'pull_request',
@@ -1840,7 +2053,7 @@ async function finishShip(input: {
             snapshot_id: input.snapshotId,
             retryable: false,
           }),
-          ...(typeof error.details?.pr_url === 'string' ? { pr_url: error.details.pr_url } : {}),
+          ...(validatedConflictUrl ? { pr_url: validatedConflictUrl.url } : {}),
         });
       }
 
@@ -1880,14 +2093,20 @@ async function finishShip(input: {
    * result — a later PR must never inherit this branch's changes.
    */
   const currentBranch = (
-    await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: input.root }).catch(() => null)
+    await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], {
+      context: workspaceGitContext(input.root),
+    }).catch(() => null)
   )?.stdout.trim();
 
   if (currentBranch !== input.base) {
-    await runGit(['checkout', input.base], { cwd: input.root }).catch(() => undefined);
+    await runGit(['checkout', input.base], { context: workspaceGitContext(input.root) }).catch(
+      () => undefined,
+    );
 
     const restored = (
-      await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: input.root }).catch(() => null)
+      await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], {
+        context: workspaceGitContext(input.root),
+      }).catch(() => null)
     )?.stdout.trim();
 
     if (restored !== input.base) {
