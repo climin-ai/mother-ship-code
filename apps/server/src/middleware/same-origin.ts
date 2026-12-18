@@ -36,9 +36,9 @@ export const sameOriginGuard: MiddlewareHandler = async (c, next) => {
   const host = c.req.header('host');
 
   if (!host || originHost !== host) {
+    // Never echo untrusted Origin/Host header values back in the response.
     throw new ApiError('SANDBOX_VIOLATION', 'Cross-origin request rejected', {
-      origin,
-      host: host ?? null,
+      reason: 'origin_host_mismatch',
     });
   }
 

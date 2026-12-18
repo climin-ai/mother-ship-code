@@ -35,6 +35,11 @@
 	}
 
 	reverse_proxy app:3000 {
+		# Security B3: overwrite client-supplied forwarding headers with the actual
+		# connecting peer IP so rate limiting cannot be bypassed by spoofing XFF.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Real-IP {remote_host}
+
 		# Streaming agent turns can run for minutes; do not buffer them.
 		flush_interval -1
 		transport http {

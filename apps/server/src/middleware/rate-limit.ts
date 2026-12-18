@@ -1,11 +1,13 @@
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { ApiError } from '@mothership/shared';
 
 /**
  * In-memory fixed-window rate limiting per client IP (docs/API.md §1.4).
  *
  * A single-admin VPS never needs a shared store, so a Map is enough. Expired
- * buckets are swept opportunistically to keep memory flat.
+ * buckets are swept opportunistically and the map has a hard ceiling with
+ * expired-first, then oldest-entry eviction so a spoofed or distributed flood
+ * cannot grow memory without bound.
  */
 interface Bucket {
   count: number;
@@ -15,10 +17,64 @@ interface Bucket {
 export interface RateLimitOptions {
   windowMs: number;
   max: number;
+  /** Hard ceiling on distinct path+IP buckets kept in memory. */
+  maxBuckets?: number;
 }
 
-export function createRateLimiter({ windowMs, max }: RateLimitOptions): MiddlewareHandler {
+/** Default per-limiter bucket ceiling; bounded well below a memory-exhaustion risk. */
+export const DEFAULT_MAX_RATE_LIMIT_BUCKETS = 10_000;
+
+const MAX_KEY_PART_LENGTH = 256;
+
+interface RequestEnvironment {
+  incoming?: {
+    socket?: {
+      remoteAddress?: unknown;
+    };
+  };
+}
+
+/**
+ * Resolve the client address without trusting a client-controlled leftmost XFF
+ * chain. Caddy overwrites X-Forwarded-For with the connecting peer, and any
+ * upstream proxy appends its observed peer on the right, so the rightmost
+ * non-empty hop is the only entry the server may use. A single-header test or
+ * direct request resolves to that sole value.
+ */
+function rightmostNonEmpty(header: string | undefined): string | undefined {
+  if (!header) return undefined;
+  const hops = header
+    .split(',')
+    .map((hop) => hop.trim())
+    .filter((hop) => hop.length > 0);
+  return hops.at(-1);
+}
+
+export function extractClientIp(c: Context): string {
+  const forwarded = rightmostNonEmpty(c.req.header('x-forwarded-for'));
+  if (forwarded) return forwarded.slice(0, MAX_KEY_PART_LENGTH);
+
+  const realIp = rightmostNonEmpty(c.req.header('x-real-ip'));
+  if (realIp) return realIp.slice(0, MAX_KEY_PART_LENGTH);
+
+  const env = c.env as RequestEnvironment | undefined;
+  const remoteAddress = env?.incoming?.socket?.remoteAddress;
+  if (typeof remoteAddress === 'string' && remoteAddress.trim().length > 0) {
+    return remoteAddress.trim().slice(0, MAX_KEY_PART_LENGTH);
+  }
+
+  return 'local';
+}
+
+export function createRateLimiter({
+  windowMs,
+  max,
+  maxBuckets = DEFAULT_MAX_RATE_LIMIT_BUCKETS,
+}: RateLimitOptions): MiddlewareHandler {
   const buckets = new Map<string, Bucket>();
+  const bucketLimit = Number.isFinite(maxBuckets)
+    ? Math.max(1, Math.floor(maxBuckets))
+    : DEFAULT_MAX_RATE_LIMIT_BUCKETS;
   let lastSweep = Date.now();
 
   const sweep = (now: number): void => {
@@ -29,18 +85,37 @@ export function createRateLimiter({ windowMs, max }: RateLimitOptions): Middlewa
     }
   };
 
+  /** At capacity: drop every expired bucket first, then the oldest entry. */
+  const evictForCapacity = (now: number): void => {
+    for (const [key, bucket] of buckets) {
+      if (bucket.resetAt <= now) buckets.delete(key);
+    }
+
+    while (buckets.size >= bucketLimit) {
+      const oldestKey = buckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      buckets.delete(oldestKey);
+    }
+  };
+
+  const setBucket = (key: string, bucket: Bucket, now: number): void => {
+    if (!buckets.has(key) && buckets.size >= bucketLimit) {
+      evictForCapacity(now);
+    }
+    buckets.set(key, bucket);
+  };
+
   return async (c, next) => {
     const now = Date.now();
     sweep(now);
 
-    const forwarded = c.req.header('x-forwarded-for');
-    const ip = forwarded?.split(',')[0]?.trim() || c.req.header('x-real-ip') || 'local';
-    const key = `${c.req.path}:${ip}`;
+    const ip = extractClientIp(c);
+    const key = `${c.req.path.slice(0, MAX_KEY_PART_LENGTH)}:${ip}`;
 
     const bucket = buckets.get(key);
 
     if (!bucket || bucket.resetAt <= now) {
-      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      setBucket(key, { count: 1, resetAt: now + windowMs }, now);
       await next();
       return;
     }

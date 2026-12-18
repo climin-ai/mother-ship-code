@@ -9,6 +9,7 @@ import {
   type UIMessageStreamWriter,
 } from 'ai';
 import {
+  ApiError,
   attachmentReferenceSchema,
   getContextLimit,
   gitDiffArgsSchema,
@@ -257,11 +258,13 @@ function buildToolSet(params: {
         result = await runTool(name, ctx, rawArgs);
         return recordOutcome(result);
       } catch (error) {
-        recordOutcome({
-          ok: false,
-          output: error instanceof Error ? error.message : 'Tool failed unexpectedly',
-        });
-        throw error;
+        const safeOutput = error instanceof ApiError ? error.message : 'Tool failed unexpectedly';
+        if (!(error instanceof ApiError)) {
+          console.error('[agent] tool execution failed', redactForLog(error));
+        }
+        result = { ok: false, output: safeOutput };
+        recordOutcome(result);
+        throw error instanceof ApiError ? error : new Error(safeOutput);
       } finally {
         const durationMs = Date.now() - startedAt;
         timing.ms += durationMs;

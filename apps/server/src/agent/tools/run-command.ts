@@ -4,6 +4,7 @@ import { TOOL_LIMITS, runCommandArgsSchema, type ToolResult } from '@mothership/
 import { config } from '../../config.js';
 import { shellEnv } from '../../shell-env.js';
 import { checkCommand, resolveSandboxPath, type SandboxContext } from './sandbox.js';
+import { redactForLog } from '../../lib/redact.js';
 
 /**
  * Tool 5 — `run_command`.
@@ -98,10 +99,8 @@ export async function executeRunCommand(
     } catch (error) {
       if (ctx.abortSignal?.aborted) return { ok: false, output: 'Aborted by operator' };
       if (controller.signal.aborted) return { ok: false, output: 'Runner request timed out' };
-      return {
-        ok: false,
-        output: `Runner request failed: ${error instanceof Error ? error.message : 'network error'}`,
-      };
+      console.error('[runner] request failed', redactForLog(error));
+      return { ok: false, output: 'Runner request failed' };
     } finally {
       clearTimeout(safetyTimer);
       ctx.abortSignal?.removeEventListener('abort', abortFromContext);
@@ -166,7 +165,8 @@ export async function executeRunCommand(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve({ ok: false, output: `Failed to start command: ${error.message}` });
+      console.error('[runner] command spawn failed', redactForLog(error));
+      resolve({ ok: false, output: 'Failed to start command' });
     });
 
     const onAbort = (): void => {

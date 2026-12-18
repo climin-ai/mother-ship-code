@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { ApiError } from '@mothership/shared';
 import { config } from '../config.js';
 import { requireAdmin } from '../auth/middleware.js';
+import { redactForLog } from '../lib/redact.js';
 
 /**
  * System resource (docs/API.md §3.7).
@@ -55,8 +56,9 @@ export function createSystemRoutes(): Hono {
         },
       });
     } catch (error) {
+      console.error('[system] VPS metrics unavailable', redactForLog(error));
       throw new ApiError('INTERNAL_ERROR', 'VPS metrics are unavailable', {
-        cause: error instanceof Error ? error.message : 'statfs failed',
+        cause: 'statfs_failed',
       });
     }
   });

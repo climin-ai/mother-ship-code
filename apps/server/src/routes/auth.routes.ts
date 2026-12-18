@@ -37,7 +37,7 @@ export function createAuthRoutes(): Hono {
     }
 
     const token = await issueSessionToken();
-    setSessionCookie(c, token);
+    await setSessionCookie(c, token);
 
     return c.json({ authenticated: true, role: 'admin' as const });
   });

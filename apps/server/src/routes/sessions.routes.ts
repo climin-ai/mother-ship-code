@@ -38,6 +38,16 @@ export interface SessionRouteOptions {
   compactSummarizer?: CompactSummarizer;
 }
 
+/**
+ * Restrict the export filename id to a header-safe allowlist. Session ids are
+ * normally UUIDs; hostile ids cannot inject quotes, CR/LF, separators or
+ * parameters into Content-Disposition.
+ */
+export function sanitizeExportSessionId(id: string): string {
+  const safe = id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 128);
+  return safe.length > 0 ? safe : 'session';
+}
+
 export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
   const sessions = new Hono();
 
@@ -315,7 +325,10 @@ export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
       tool_calls: listToolCallsBySession(id),
     };
 
-    c.header('Content-Disposition', `attachment; filename="session-${id}.json"`);
+    c.header(
+      'Content-Disposition',
+      `attachment; filename="session-${sanitizeExportSessionId(id)}.json"`,
+    );
     c.header('Content-Type', 'application/json; charset=utf-8');
 
     return c.body(JSON.stringify(payload, null, 2));

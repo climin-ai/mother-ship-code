@@ -31,6 +31,7 @@ import {
 import { getAttachmentInSession } from '../services/attachments.service.js';
 import { chatRateLimit } from '../middleware/rate-limit.js';
 import { resolveModelId } from '../services/session-model.js';
+import { redactForLog } from '../lib/redact.js';
 
 /**
  * The text of the final turn, and only when that turn is the user's.
@@ -420,7 +421,10 @@ export function createChatRoutes(): Hono {
       },
       onError: (error) => {
         activeRequestSignals.delete(requestSignal);
-        return error instanceof Error ? `Upstream error: ${error.message}` : 'Upstream error';
+        // Keep full redacted diagnostics on the server; never stream raw
+        // upstream messages, tokens, URLs or host paths to the browser.
+        console.error('[chat] upstream stream error', redactForLog(error));
+        return 'Upstream error';
       },
     });
 

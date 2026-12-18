@@ -1,6 +1,6 @@
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { Context, MiddlewareHandler } from 'hono';
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 import { ApiError } from '@mothership/shared';
 import { config, SESSION_COOKIE_NAME } from '../config.js';
 
@@ -20,6 +20,9 @@ if (signingKey.length !== 32) {
 const TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const ALGORITHM = 'HS256';
 
+/** Sliding rotation: refresh a valid admin token when less than 6h remain. */
+export const SESSION_ROTATION_THRESHOLD_SECONDS = 6 * 60 * 60;
+
 export async function issueSessionToken(): Promise<string> {
   return new SignJWT({ role: 'admin' })
     .setProtectedHeader({ alg: ALGORITHM })
@@ -29,13 +32,19 @@ export async function issueSessionToken(): Promise<string> {
     .sign(signingKey);
 }
 
-export async function isSessionTokenValid(token: string): Promise<boolean> {
+async function verifySessionToken(token: string): Promise<JWTPayload | null> {
   try {
     const { payload } = await jwtVerify(token, signingKey, { algorithms: [ALGORITHM] });
-    return payload.sub === 'admin' && payload.role === 'admin';
+    if (payload.sub !== 'admin' || payload.role !== 'admin') return null;
+    if (typeof payload.exp !== 'number') return null;
+    return payload;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function isSessionTokenValid(token: string): Promise<boolean> {
+  return (await verifySessionToken(token)) !== null;
 }
 
 export async function setSessionCookie(c: Context, token: string): Promise<void> {
@@ -56,16 +65,33 @@ export function clearSessionCookie(c: Context): void {
   });
 }
 
+function isLogoutRequest(c: Context): boolean {
+  return c.req.method === 'POST' && c.req.path.endsWith('/auth/logout');
+}
+
 /**
  * Gate for every route except `POST /auth/login` and `GET /health`.
- * Missing, malformed or expired cookies all collapse to `401 UNAUTHORIZED` so
- * the SPA can redirect to /login without leaking why the token failed.
+ * Missing, malformed, expired, wrong-role or otherwise invalid cookies all
+ * collapse to `401 UNAUTHORIZED` so the SPA can redirect to /login without
+ * leaking why the token failed. Valid admin tokens with less than 6h remaining
+ * receive a fresh 24h cookie (docs/AUTH_SECURITY.md §2 sliding rotation).
  */
 export const requireAdmin: MiddlewareHandler = async (c, next) => {
   const token = getCookie(c, SESSION_COOKIE_NAME);
+  const payload = token ? await verifySessionToken(token) : null;
 
-  if (!token || !(await isSessionTokenValid(token))) {
+  if (!token || !payload) {
     throw new ApiError('UNAUTHORIZED', 'Authentication required');
+  }
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (
+    !isLogoutRequest(c) &&
+    typeof payload.exp === 'number' &&
+    payload.exp - nowSeconds < SESSION_ROTATION_THRESHOLD_SECONDS
+  ) {
+    const rotated = await issueSessionToken();
+    await setSessionCookie(c, rotated);
   }
 
   await next();
