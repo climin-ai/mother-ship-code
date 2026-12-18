@@ -15,14 +15,17 @@ import type { SandboxContext } from '../sandbox.js';
  */
 let tempRoot: string;
 let workspaceRoot: string;
+let originalWorkspacesDir: string;
 
 function ctx(overrides: Partial<SandboxContext> = {}): SandboxContext {
-  return { workspaceRoot, mode: 'workspace_jail', ...overrides };
+  return { workspaceRoot, workspaceSlug: 'alpha', mode: 'workspace_jail', ...overrides };
 }
 
 beforeAll(async () => {
   tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'mothership-tools-'));
-  workspaceRoot = path.join(tempRoot, 'workspaces', 'alpha');
+  originalWorkspacesDir = config.workspacesDir;
+  config.workspacesDir = path.join(tempRoot, 'workspaces');
+  workspaceRoot = path.join(config.workspacesDir, 'alpha');
 
   await fs.mkdir(path.join(workspaceRoot, 'src'), { recursive: true });
   await fs.mkdir(path.join(workspaceRoot, '.git'), { recursive: true });
@@ -48,6 +51,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  config.workspacesDir = originalWorkspacesDir;
   await fs.rm(tempRoot, { recursive: true, force: true });
 });
 

@@ -15,7 +15,7 @@ import { ApiError, isProtectedPathSegment, type PermissionMode } from '@mothersh
 export interface SandboxContext {
   /** Canonical `${WORKSPACES_DIR}/<slug>` for the active workspace. */
   workspaceRoot: string;
-  /** G? / C2: the workspace slug for the isolated runner path-jail. */
+  /** G? / C2: the workspace slug for the isolated runner path-jail and write-root validation. */
   workspaceSlug?: string;
   mode: PermissionMode;
   /**
@@ -88,7 +88,7 @@ export function assertInsideRoot(target: string, workspacesDir: string): string 
  * Roots a request may touch, in precedence order. The narrowest matching root is
  * used for the protected-path check so `.git` is judged relative to the repo.
  */
-function allowedRoots(ctx: SandboxContext): string[] {
+export function allowedRoots(ctx: SandboxContext): string[] {
   const roots = [path.resolve(ctx.workspaceRoot)];
 
   if (ctx.mode === 'extended_path') {

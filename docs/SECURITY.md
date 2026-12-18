@@ -40,6 +40,7 @@ repository you did not write.
 | :--- | :--- | :--- |
 | **Canonical path-jail** | `agent/tools/sandbox.ts`, `git.service.ts` | `..` traversal, absolute paths outside the workspace, null bytes, and symlinks that resolve outside the jail (`realpath` is checked for the target and its parent); every tool and the files drawer resolve through these |
 | **Protected paths** | `packages/shared/tools.schema.ts` | reads, writes **and search hits** for `.git` and `.env` — `search_code` filters its own output with the same rule, so a search cannot return what `read_file` refuses; `.env.example` / `.env.sample` stay usable |
+| **Write-file containment (Security B1, B1-R1–B1-R3)** | `agent/tools/write-file.ts` | `write_file` uses a dedicated containment path. The normal workspace root is established from trusted server configuration and the authorized workspace identity: `ctx.workspaceRoot` must equal `${config.workspacesDir}/${workspaceSlug}` (validated slug), the configured workspaces root is opened with `O_DIRECTORY \| O_NOFOLLOW`, and the slug directory is opened through that descriptor with `O_DIRECTORY \| O_NOFOLLOW`; `lstat`/`fstat` device+inode identity is compared for the workspaces root, direct/anchored workspace entries and acquired workspace handle. Missing, inaccessible, non-directory, symlinked, path-contradictory and identity-mismatched workspace roots fail closed before mutation. Explicitly provisioned elevated roots are acquired through their own operator-configured root identity check (the unavailable modes remain unavailable by default). Lexical/canonical containment is checked; `.git`/`.env` segments are rejected before filesystem lookup and again after root validation. Directory components are walked with `O_DIRECTORY \| O_NOFOLLOW`, anchored through `/proc/self/fd/<parent-fd>/<name>` to the validated parent descriptor; symlinks (including dangling ones), non-regular entries and multi-link files (`nlink > 1`) are refused. Only a verified `ENOENT` under an open existing parent is classified as a new file; new files use atomic `O_CREAT \| O_EXCL \| O_NOFOLLOW` (mode `0666` subject to umask), while existing regular files are opened without `O_TRUNC`, validated on the handle (`fstat` type, link count and device/inode identity) and only then truncated/written. Permissions and UTF-8 byte counts are preserved and filesystem failures return sanitized messages without raw paths/errno details. Failed newly created files are **preserved** (possibly empty or partial) because Node.js exposes no ownership-safe unlink-by-handle primitive; a pathname `lstat`-then-`unlink` could delete an unrelated replacement entry. The sanitized failure message states that a newly created file may remain, and descriptors are closed on every exit path. This is Linux/procfs-dependent and is write-path hardening, not complete filesystem isolation — see §3.9. |
 | **Data-volume guard** | `checkCommand` | `rm -rf /app/data`, `rm -rf /workspaces/*`, `rm -rf --no-preserve-root /`, and writes (not only deletes) into a sibling workspace or the data directory through `rm`, `mv`, `cp`, `tee`, `dd`, `ln`, `chmod`, `chown`, `touch`, `mkdir`, `truncate` |
 | **Non-root, read-only rootfs** | `Dockerfile`, `docker-compose.yml` | privilege escalation, writes to the image, `cap_drop: [ALL]`, `no-new-privileges` |
 | **Secrets not inherited** | `shell-env.ts`, `config.ts`, `runner/server.ts` | the encryption key, JWT secret, admin password and runner shared secret are deleted from `process.env` after boot; children get an allowlist plus package caches only. The runner container has no `MOTHERSHIP_*` env at all. This stops inheritance; the C2 runner removes same-container access — see §3.7 |
@@ -75,6 +76,7 @@ the control regresses; "live" means a command run against the running container.
 | 10 | Residual isolation | §3 below, including the `/proc` finding in §3.7 |
 | 11 | C2 isolated runner smoke | `docker compose -p mothership-c2-smoke` hardened runner: `/app/data` absent (`No such file or directory`), child `env` zero `MOTHERSHIP_*`/`RUNNER_*`, `/proc/1/environ` zero `MOTHERSHIP_ENCRYPTION_KEY`/`MOTHERSHIP_JWT_SECRET`/`MOTHERSHIP_ADMIN_PASSWORD`, `node -v && pnpm --version` exit 0, timeout/abort leave zero child processes; `VERIFICATION.md` §51 |
 | 12 | Git hardening, canonical identity, PR reconciliation, clone ownership and credential safety (SEC-01/02/07 and A-R1–A-R13) | `git-hardening.test.ts` (41 cases: explicit contexts, missing metadata, parent-discovery prevention, planted hooks/config, changed/unreadable config, bounded metadata layouts/traversal fail-closed, incremental directory budget/handle closure, Git boolean semantics, include non-following, canonical idempotence, shared object-ID validation, PR URL validation, remote consistency, local-fixture-only transport, askpass prompt binding/destination refusal, fail-closed credential root/permissions/cleanup on success/failure/timeout/abort, clone reservation/concurrency), `ship.service.test.ts` (76 cases including mismatched/inconsistent/multiple remote refusal, incompatible publishing config refusal, single-ref push assertions, API redirect policy, exact remote-ref response grammar, fail-closed PR lookup/creation identity validation and call counts, credential-free ship args), `ship-persistence.test.ts` (8 cases), `diff.service.test.ts` (16 cases), `files.service.test.ts` (14 cases), `workspaces.routes.test.ts` (7 route-level clone ownership/registration/cleanup cases); `VERIFICATION.md` §71 follow-ups |
+| 13 | Write-file containment (Security B1 and corrections B1-R1–B1-R3) | `write-containment.test.ts` (33 cases: UTF-8 content/byte counts/empty/short overwrite/mode preservation/Unicode/env templates; protected `.git`/`.env` and nested paths; dangling/existing/final/parent symlinks; multi-link and directory/FIFO entries; missing/invalid/unavailable roots and sanitized permission errors; trusted workspace-root validation for contradictory paths/slugs, missing/non-directory/inaccessible/symbolic-link roots and deterministic identity swaps for updates and creates; deterministic concurrent destination symlink/regular-file planting, destination inode swap and parent-directory pathname swap; failed-create creation/validation/partial-write/close-failure and ownership-change preservation with descriptor-close assertions); corrected mutation checks in `VERIFICATION.md` §72 |
 
 ---
 
@@ -270,6 +272,62 @@ An uploaded file is data, never an instruction and never code that runs.
 * **Serving.** Raw content is never returned as executable active content on the
   app origin: `nosniff`, `default-src 'none'; sandbox` and a safe
   `Content-Disposition`; SVG/HTML are not accepted upload types.
+
+### 3.9 Write-file containment is not complete filesystem isolation (B1 and B1-R1–B1-R3)
+
+`write_file` performs dedicated write containment as described in §2, but that
+is a per-tool control, not a filesystem-wide atomic boundary:
+
+- **Workspace-root trust model.** For the normal workspace root, `write_file`
+  requires the server-authorized `workspaceSlug` and verifies that
+  `ctx.workspaceRoot` resolves lexically to `${config.workspacesDir}/${slug}`.
+  It opens the configured workspaces directory with `O_DIRECTORY | O_NOFOLLOW`,
+  then opens the slug child through that descriptor with
+  `O_DIRECTORY | O_NOFOLLOW`, and compares `lstat`/`fstat` device+inode identity
+  for the trusted root, the direct/anchored workspace entries and the acquired
+  workspace handle. Missing, inaccessible, non-directory, symbolic-link,
+  contradictory-path and identity-mismatched roots are refused before any file
+  mutation. Explicitly provisioned elevated roots are validated through their
+  own operator-configured root identity check and are not enabled by default.
+  The trust boundary starts at `WORKSPACES_DIR`; ancestors above that configured
+  path are assumed operator-controlled, and the configured path's final
+  component must be a real directory rather than a symlink.
+- **Directory-handle guarantees and namespace limits.** Once acquired, the
+  validated root descriptor and subsequent `O_DIRECTORY | O_NOFOLLOW` child
+  descriptors anchor traversal through `/proc/self/fd/<parent-fd>/<name>`.
+  This protects against pathname redirection of a parent after its descriptor
+  is opened. It does not freeze the directory tree: another process that shares
+  write access to the workspace volume can still move, rename, remove or
+  replace the workspace directory or its entries before or after acquisition
+  and around a write. Because no historical inode identity is persisted in
+  SQLite, a process that can write the shared volume could replace the directory
+  at the authorized path with another real directory before validation; the
+  validation detects symlinks, path contradictions and identity changes between
+  its own `lstat`/`fstat` checks, but is not a kernel namespace boundary and
+  does not prevent a directory from being moved after the handle is opened.
+- **Failed-create policy.** When exclusive creation succeeds but a later handle
+  validation, content write or descriptor-close operation fails, `write_file`
+  preserves the newly created entry instead of deleting it by pathname. Node.js
+  22 exposes no ownership-safe unlink-by-handle primitive; an `lstat` identity
+  check followed by pathname `unlink` is not atomic and could delete an
+  unrelated replacement entry. The failure result is sanitized and explicitly
+  states that a newly created file may remain; the artifact may be empty or
+  partially written. Existing-file failures can likewise leave a truncated or
+  partially written existing file if the failure occurs after validation and
+  truncation. Descriptors are closed on every exit path (close errors are
+  swallowed so they cannot mask the operation result). Operators can inspect
+  and remove a reported failed artifact.
+- **Platform and scope.** The anchor relies on Linux `/proc/self/fd` and
+  `O_NOFOLLOW`/`O_DIRECTORY` support; procfs must be mounted and readable in the
+  app/runner environment. Read tools (`read_file`, `list_files`, `search_code`,
+  `git_diff`), the VPS Files preview and shell execution keep their existing
+  path-jail behavior and residual races. B1 does not harden read paths or the
+  command runner.
+- Legitimate files with multiple hard links (`nlink > 1`) are refused by
+  `write_file`; this is intentional aliasing protection, not a general file
+  management restriction.
+- B1 does not replace C2 runner isolation or the unimplemented app-owned Git
+  metadata volume described in §3.1.
 
 ## 4. Operator checklist
 

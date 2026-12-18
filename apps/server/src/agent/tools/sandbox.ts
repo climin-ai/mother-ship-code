@@ -13,6 +13,7 @@ import {
 export type { SandboxContext, ToolName } from './sandbox-core.js';
 export type { CommandCheck } from './sandbox-core.js';
 export {
+  allowedRoots,
   assertInsideRoot,
   assertNotProtected,
   assertToolAllowed,
