@@ -9,7 +9,7 @@
   Clone a GitHub repo, let the agent read, edit and test it, review the diff, open the pull request.
 </p>
 
-![The agent workspace: workspace and session sidebar, restored thread, and the composer with mode, permission and provider controls.](docs/images/agent-workspace.png)
+![Mothership Code sign-in screen in dark mode](docs/images/login-dark.png)
 
 Mothership Code runs on one Linux box behind Caddy with automatic HTTPS. It is a
 single-admin appliance: no signups, no multi-tenant control plane, no external
@@ -26,6 +26,13 @@ that only lives in your `.env`.
 | **Audited, not inferred** | every run, tool call, message and pull request is a row in SQLite — with its exit code, duration and output preview |
 | **Review before you ship** | the diff is bound to a snapshot (paths + hashes); a stale or incomplete review cannot be pushed |
 | **Any OpenAI-compatible provider** | Fireworks Nexus, Climin AI Gateway, or your own endpoint — same adapter, switch in the composer |
+
+## Screenshot library
+
+| | |
+| :---: | :---: |
+| ![Mothership Code sign-in screen in light mode](docs/images/login-light.png)<br>**Sign-in · Light** | ![Welcome Tour with animated card graphic](docs/images/welcome-tour.png)<br>**Welcome Tour** |
+| ![Mothership Code workspace with Server Files drawer](docs/images/agent-workspace.png)<br>**Workspace · Server Files** | ![Mothership Code Settings and About screen](docs/images/settings.png)<br>**Settings · About** |
 
 ## Quickstart on a VPS
 
