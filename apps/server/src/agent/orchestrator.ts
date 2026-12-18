@@ -5,6 +5,9 @@ import {
   stepCountIs,
   streamText,
   tool,
+  type FilePart,
+  type ImagePart,
+  type ModelMessage,
   type UIMessage,
   type UIMessageStreamWriter,
 } from 'ai';
@@ -317,6 +320,137 @@ function buildToolSet(params: {
   };
 }
 
+/** Decoded inline base64 data URL bytes and its media type. */
+export interface DecodedInlineDataUrl {
+  bytes: Uint8Array;
+  mediaType: string;
+}
+
+const DATA_URL_PATTERN = /^data:([^,]*),([\s\S]*)$/i;
+
+/**
+ * Decode an inline `data:<mediaType>;base64,<payload>` URL natively.
+ *
+ * Returns `null` for non-`data:` strings/URLs so callers can leave external
+ * media URLs alone (and fail them closed at the download guard). Only inline
+ * base64 data URLs are accepted; anything else throws before any network I/O.
+ */
+export function decodeDataUrlToBytes(value: string | URL): DecodedInlineDataUrl | null {
+  const raw = value instanceof URL ? value.href : value;
+  if (!/^data:/i.test(raw)) return null;
+
+  const match = DATA_URL_PATTERN.exec(raw);
+  if (!match) throw new Error('Invalid data URL');
+
+  const metadata = match[1] ?? '';
+  const payload = match[2] ?? '';
+  const metadataParts = metadata.split(';');
+  const mediaType = (metadataParts[0] || 'application/octet-stream').trim().toLowerCase();
+  const isBase64 = metadataParts.slice(1).some((part) => part.trim().toLowerCase() === 'base64');
+
+  if (!isBase64) {
+    throw new Error('Only base64 data URLs are supported');
+  }
+
+  return {
+    bytes: new Uint8Array(Buffer.from(payload, 'base64')),
+    mediaType: mediaType || 'application/octet-stream',
+  };
+}
+
+function inlineDataUrlFilePart(part: FilePart): FilePart {
+  if (typeof part.data !== 'string' && !(part.data instanceof URL)) return part;
+  const decoded = decodeDataUrlToBytes(part.data);
+  if (!decoded) return part;
+  return {
+    ...part,
+    data: decoded.bytes,
+    mediaType: part.mediaType || decoded.mediaType,
+  };
+}
+
+function inlineDataUrlImagePart(part: ImagePart): ImagePart {
+  if (typeof part.image !== 'string' && !(part.image instanceof URL)) return part;
+  const decoded = decodeDataUrlToBytes(part.image);
+  if (!decoded) return part;
+  return {
+    ...part,
+    image: decoded.bytes,
+    mediaType: part.mediaType ?? decoded.mediaType,
+  };
+}
+
+/**
+ * Normalize inline data URLs in converted model messages to `Uint8Array`.
+ *
+ * The AI SDK's `downloadAssets` only invokes its URL downloader when a part's
+ * data/image is a URL or string. Decoding inline `data:` URLs here keeps vision
+ * attachments fully in-process and prevents `@ai-sdk/provider-utils` from
+ * dynamically resolving `undici` (which is not resolvable from the bundled
+ * production server). External media URLs are left untouched and rejected by
+ * the `experimental_download` guard below.
+ */
+export function inlineDataUrlModelParts(messages: ModelMessage[]): ModelMessage[] {
+  return messages.map((message) => {
+    if (message.role === 'user' && Array.isArray(message.content)) {
+      let changed = false;
+      const content = message.content.map((part) => {
+        if (part.type === 'file') {
+          const next = inlineDataUrlFilePart(part);
+          if (next !== part) changed = true;
+          return next;
+        }
+        if (part.type === 'image') {
+          const next = inlineDataUrlImagePart(part);
+          if (next !== part) changed = true;
+          return next;
+        }
+        return part;
+      });
+      return changed ? { ...message, content } : message;
+    }
+
+    if (message.role === 'assistant' && Array.isArray(message.content)) {
+      let changed = false;
+      const content = message.content.map((part) => {
+        if (part.type !== 'file') return part;
+        const next = inlineDataUrlFilePart(part);
+        if (next !== part) changed = true;
+        return next;
+      });
+      return changed ? { ...message, content } : message;
+    }
+
+    return message;
+  });
+}
+
+/**
+ * Defense-in-depth `experimental_download` for `streamText`.
+ *
+ * Inline base64 data URLs are decoded with Buffer in-process; any external
+ * URL reaching this handler fails closed instead of attempting a network fetch
+ * or importing `undici`.
+ */
+export async function safeInlineMediaDownload(
+  options: Array<{ url: URL; isUrlSupportedByModel: boolean }>,
+): Promise<Array<{ data: Uint8Array; mediaType: string | undefined } | null>> {
+  return Promise.all(
+    options.map((option) => {
+      if (option.url.protocol !== 'data:') {
+        throw new Error('External media URL downloads are disabled');
+      }
+
+      const decoded = decodeDataUrlToBytes(option.url);
+      if (!decoded) {
+        throw new Error('External media URL downloads are disabled');
+      }
+
+      return { data: decoded.bytes, mediaType: decoded.mediaType };
+    }),
+  );
+}
+
 /**
  * F4: turn `data-attachment` references into model-visible parts.
  *
@@ -528,7 +662,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
 
   // G7.1: prune only the model copy; persisted messages.parts_json stays intact.
   const { messages: prunedUiMessages } = pruneModelMessages(modelUiMessages);
-  const modelMessages = await convertToModelMessages(prunedUiMessages);
+  const modelMessages = inlineDataUrlModelParts(await convertToModelMessages(prunedUiMessages));
 
   // G7.4: bounded root AGENTS.md; invalid/missing files safely return null.
   // Chat Mode has no repository, so it skips repository instructions entirely.
@@ -614,6 +748,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     model: compatible(input.modelId),
     system: systemPrompt,
     messages: modelMessages,
+    experimental_download: safeInlineMediaDownload,
     ...(isChatMode || !tools ? {} : { tools, stopWhen: stepCountIs(25) }),
     abortSignal: input.abortSignal,
     // A4: without this the selector in ModelProviderModal was cosmetic.

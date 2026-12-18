@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UIMessage } from 'ai';
+import type { ModelMessage, UIMessage } from 'ai';
 
 const mocks = vi.hoisted(() => ({
   completeRun: vi.fn(),
@@ -37,7 +37,8 @@ vi.mock('@ai-sdk/openai-compatible', () => ({
   createOpenAICompatible: mocks.createOpenAICompatible,
 }));
 
-const { runAgentTurn } = await import('../orchestrator.js');
+const { runAgentTurn, decodeDataUrlToBytes, inlineDataUrlModelParts, safeInlineMediaDownload } =
+  await import('../orchestrator.js');
 
 const session = {
   id: 'sess-provider-destination',
@@ -115,5 +116,131 @@ describe('AUD-04 orchestrator provider destination enforcement', () => {
     expect(options.baseURL).toBe('http://127.0.0.1:11434/v1');
     expect(typeof options.fetch).toBe('function');
     expect(mocks.streamText).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes the inline media download guard to streamText', async () => {
+    await turn('http://127.0.0.1:11434/v1');
+
+    const options = mocks.streamText.mock.calls[0]?.[0] as {
+      experimental_download?: unknown;
+    };
+    expect(options.experimental_download).toBe(safeInlineMediaDownload);
+  });
+});
+
+describe('F4 inline data URL media normalization', () => {
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const dataUrl = `data:image/png;base64,${png.toString('base64')}`;
+
+  it('decodes inline base64 data URLs from strings and URL objects without I/O', () => {
+    const fromString = decodeDataUrlToBytes(dataUrl);
+    const fromUrl = decodeDataUrlToBytes(new URL(dataUrl));
+
+    expect(fromString).not.toBeNull();
+    expect(fromUrl).not.toBeNull();
+    expect(fromString?.mediaType).toBe('image/png');
+    expect(fromUrl?.mediaType).toBe('image/png');
+    expect(Buffer.from(fromString!.bytes).equals(png)).toBe(true);
+    expect(Buffer.from(fromUrl!.bytes).equals(png)).toBe(true);
+    expect(fromString!.bytes).toBeInstanceOf(Uint8Array);
+
+    expect(decodeDataUrlToBytes('https://example.test/image.png')).toBeNull();
+    expect(decodeDataUrlToBytes(new URL('https://example.test/image.png'))).toBeNull();
+    expect(() => decodeDataUrlToBytes('data:image/png,raw-bytes')).toThrow(/base64/i);
+    expect(() => decodeDataUrlToBytes('data:image/png;base64')).toThrow(/Invalid data URL/i);
+  });
+
+  it('normalizes inline file and image parts to Uint8Array while preserving mediaType', () => {
+    const messages: ModelMessage[] = [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'look' },
+          { type: 'image', image: dataUrl, mediaType: 'image/png' },
+          { type: 'image', image: new URL(dataUrl) },
+          { type: 'file', data: dataUrl, mediaType: 'image/png', filename: 'shot.png' },
+          { type: 'image', image: 'https://example.test/external.png', mediaType: 'image/png' },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'file',
+            data: new URL(dataUrl),
+            mediaType: 'image/png',
+            filename: 'assistant.png',
+          },
+        ],
+      },
+      { role: 'system', content: 'system prompt' },
+    ];
+
+    const normalized = inlineDataUrlModelParts(messages);
+    const user = normalized[0];
+    const assistant = normalized[1];
+
+    expect(user.role).toBe('user');
+    if (user.role !== 'user' || !Array.isArray(user.content))
+      throw new Error('unexpected user shape');
+    const userParts = user.content;
+    expect(userParts[0]).toEqual({ type: 'text', text: 'look' });
+    expect(userParts[1]).toMatchObject({ type: 'image', mediaType: 'image/png' });
+    expect(Buffer.from((userParts[1] as { image: Uint8Array }).image).equals(png)).toBe(true);
+    expect(userParts[2]).toMatchObject({ type: 'image', mediaType: 'image/png' });
+    expect(Buffer.from((userParts[2] as { image: Uint8Array }).image).equals(png)).toBe(true);
+    expect(userParts[3]).toMatchObject({
+      type: 'file',
+      mediaType: 'image/png',
+      filename: 'shot.png',
+    });
+    expect(Buffer.from((userParts[3] as { data: Uint8Array }).data).equals(png)).toBe(true);
+    expect(userParts[4]).toEqual({
+      type: 'image',
+      image: 'https://example.test/external.png',
+      mediaType: 'image/png',
+    });
+
+    expect(assistant.role).toBe('assistant');
+    if (assistant.role !== 'assistant' || !Array.isArray(assistant.content)) {
+      throw new Error('unexpected assistant shape');
+    }
+    const assistantPart = assistant.content[0] as { data: Uint8Array; mediaType: string };
+    expect(assistantPart.mediaType).toBe('image/png');
+    expect(Buffer.from(assistantPart.data).equals(png)).toBe(true);
+
+    // The original converted messages are not mutated.
+    const originalPart = (messages[0] as { content: Array<{ data?: unknown }> }).content[3];
+    expect(typeof originalPart?.data).toBe('string');
+  });
+
+  it('experimental_download decodes data URLs in-process and refuses external URLs', async () => {
+    const decoded = await safeInlineMediaDownload([
+      { url: new URL(dataUrl), isUrlSupportedByModel: false },
+      {
+        url: new URL('data:image/png;base64,' + png.toString('base64')),
+        isUrlSupportedByModel: true,
+      },
+    ]);
+
+    expect(decoded).toHaveLength(2);
+    expect(decoded[0]?.mediaType).toBe('image/png');
+    expect(decoded[1]?.mediaType).toBe('image/png');
+    expect(Buffer.from(decoded[0]!.data).equals(png)).toBe(true);
+    expect(Buffer.from(decoded[1]!.data).equals(png)).toBe(true);
+
+    for (const url of [
+      'http://127.0.0.1/image.png',
+      'https://example.test/image.png',
+      'file:///etc/passwd',
+    ]) {
+      await expect(
+        safeInlineMediaDownload([{ url: new URL(url), isUrlSupportedByModel: false }]),
+        url,
+      ).rejects.toThrow('External media URL downloads are disabled');
+    }
   });
 });
