@@ -4,7 +4,13 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { z } from 'zod';
-import { ApiError, TOOL_LIMITS, workspaceSlugSchema, type ToolResult } from '@mothership/shared';
+import {
+  ApiError,
+  formatZodIssuePath,
+  TOOL_LIMITS,
+  workspaceSlugSchema,
+  type ToolResult,
+} from '@mothership/shared';
 import {
   assertInsideRoot,
   assertNotProtected,
@@ -375,7 +381,7 @@ export function createRunnerHandler(
           sendJson(response, 400, {
             error: 'Invalid runner request',
             issues: parsed.error.issues.map((issue) => ({
-              path: issue.path.join('.'),
+              path: formatZodIssuePath(issue.path),
               message: issue.message,
             })),
           });

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { createUIMessageStream, createUIMessageStreamResponse, type UIMessage } from 'ai';
 import {
   ApiError,
+  formatZodIssuePath,
   approvalRequestSchema,
   chatRequestSchema,
   reasoningEffortSchema,
@@ -172,7 +173,7 @@ export function createChatRoutes(): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'Invalid chat payload', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });
@@ -451,7 +452,7 @@ export function createApprovalRoutes(): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'Invalid approval payload', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });

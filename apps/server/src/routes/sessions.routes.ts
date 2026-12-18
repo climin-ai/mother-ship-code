@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import {
   ApiError,
+  formatZodIssuePath,
   listQuerySchema,
   sessionCreateSchema,
   sessionKindSchema,
@@ -89,7 +90,7 @@ export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'Invalid session payload', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });
@@ -216,7 +217,7 @@ export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'Invalid session update', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { branchNameSchema, pullRequestCreateSchema } from '@mothership/shared';
+import { branchNameSchema, formatZodIssuePath, pullRequestCreateSchema } from '@mothership/shared';
 
 describe('AUD-05 git branch option safety', () => {
   it.each(['-evil', '--orphan', '-b', '-'])(
@@ -25,5 +25,14 @@ describe('AUD-05 git branch option safety', () => {
         pr_title: 't',
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('Zod v4 issue path formatting compatibility', () => {
+  it('formats string, number and symbol path segments identically', () => {
+    expect(formatZodIssuePath(['base_url'])).toBe('base_url');
+    expect(formatZodIssuePath(['parts', 0, 'type'])).toBe('parts.0.type');
+    expect(formatZodIssuePath(['field', Symbol('detail')])).toBe('field.detail');
+    expect(formatZodIssuePath([])).toBe('');
   });
 });

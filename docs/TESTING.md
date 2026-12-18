@@ -1,7 +1,7 @@
 # TESTING.md — Mothership Code
 
 * **Product:** Mothership Code (`https://github.com/climin-ai/mother-ship-code`)
-* **Runner:** Vitest 2 (`apps/server`), no browser environment required
+* **Runner:** Vitest 4 (`apps/server` and `apps/web`), no browser environment required
 * **Command:** `pnpm test` (runs `pnpm -r test`, which is `vitest run` per package)
 * **End-to-end command:** `pnpm --filter @mothership/server test:e2e` — offline, no provider key
 * **Source of Truth:** `PLAN.md` §2.2, `docs/FEATURES.md` Feature 4, `docs/AUTH_SECURITY.md` §3

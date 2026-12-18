@@ -4,6 +4,7 @@ import {
   ApiError,
   isModelAllowedForProvider,
   listQuerySchema,
+  formatZodIssuePath,
   providerCreateSchema,
   providerUpdateSchema,
 } from '@mothership/shared';
@@ -35,11 +36,11 @@ import {
  */
 
 function validationDetails(error: {
-  issues: { path: (string | number)[]; message: string }[];
+  issues: { path: readonly PropertyKey[]; message: string }[];
 }): Record<string, unknown> {
   return {
     issues: error.issues.map((issue) => ({
-      path: issue.path.join('.'),
+      path: formatZodIssuePath(issue.path),
       message: issue.message,
     })),
   };

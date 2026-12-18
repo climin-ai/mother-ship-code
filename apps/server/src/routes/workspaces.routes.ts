@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Hono } from 'hono';
 import {
   ApiError,
+  formatZodIssuePath,
   listQuerySchema,
   pullRequestCreateSchema,
   workspaceCreateSchema,
@@ -105,7 +106,7 @@ export function createWorkspaceRoutes(): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'Invalid workspace payload', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });
@@ -226,7 +227,7 @@ export function createWorkspaceRoutes(): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'Invalid workspace update', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });
@@ -306,7 +307,7 @@ export function createWorkspaceRoutes(): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'Invalid revert payload', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });
@@ -337,7 +338,7 @@ export function createWorkspaceRoutes(): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'Invalid pull request payload', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });

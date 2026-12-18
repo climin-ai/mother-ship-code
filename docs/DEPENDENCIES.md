@@ -166,6 +166,57 @@ sandbox: see `docs/SECURITY.md` §3.7 and §4.2.
 
 ---
 
+## Security B4 dependency maintenance (18 Dec 2026)
+
+This pass upgraded direct runtime and dev/test dependencies to clear the audited advisories
+without changing the locked stack or introducing a new direct dependency. `ai@5.0.299`,
+`@ai-sdk/react@2.0.302` and `@ai-sdk/openai-compatible@1.0.65` remain on their v5/v2/v1
+lines; no v6 major was pulled in.
+
+| Package | Before | After | Reason / compatibility notes |
+| :--- | :--- | :--- | :--- |
+| `zod` (`packages/shared`, `apps/server`) | `^3.25.76` (3.25.76) | `^4.6.7` (4.6.7) | Clears High GHSA-mrhx-c7xc-m3w5 (oversized constrained collections). Zod v4 required `z.record(z.string(), z.unknown())` in `packages/shared/src/errors.schema.ts` and `formatZodIssuePath` for Zod v4's `PropertyKey[]` issue paths (string/number formatting is identical; symbol segments are described safely). `.strict()`, `.url()`, `.coerce`, `z.ZodIssueCode.custom`, transforms and `superRefine` were audited and verified by the full suite. `apps/web/public/csp-eval-guard.js` remains in place for Zod v4's strict-CSP `allowsEval` probe; the production bundle still copies it, `theme.js`, and self-hosted Geist fonts with no `unsafe-eval` change. |
+| `@hono/node-server` (`apps/server`) | `^1.14.0` (1.19.19) | `^2.1.13` (2.1.13) | Clears Moderate GHSA-rmxm-3fg6-px4f (`serveStatic` double path decoding / middleware bypass). Peer `hono: ^4 \|\| ^5.0.0-0` is satisfied by installed Hono 4.13.26. `serve`, `serveStatic`, `mountSpa` asset/shell/API behavior, and `c.env.incoming.socket.remoteAddress` were verified, including a new static/Node-listener regression test. |
+| `vitest` (`apps/server`, `apps/web`) | `^2.1.8` (2.1.9) | `^4.1.12` (4.1.12) | Clears dev-only Vitest, `@vitest/mocker` and `tinypool` advisories (including critical path-traversal/RCE and prototype-pollution findings). Vitest configs remain unchanged and both `vitest run` and `vitest.e2e.config.ts` pass. The Node 26 close-failure test fixture in `write-containment.test.ts` now closes the real FileHandle before throwing the simulated close failure so Node 26 does not report a GC-closed handle; assertions were not weakened. |
+| `vite` (`apps/web`; deduped for server via Vitest) | `^6.0.7` (6.4.6) | `^6.4.6` (6.4.6) | Clears dev-only Vite advisories (critical RCE patched in >=6.4.6, plus earlier traversal/launch-editor findings <=6.4.3). Workspace resolution dedupes Vitest's Vite dependency to the same 6.4.6 for both apps. `@vitejs/plugin-react@4.7.0`, `@tailwindcss/vite@4.3.5` and `vite-plugin-mkcert@2.1.0` remain compatible; the production build emits fonts, `theme.js` and `csp-eval-guard.js`. |
+| `esbuild` (`apps/server`) | `^0.24.2` (0.24.2) | `^0.25.0` (0.25.12) | Clears dev-only esbuild <=0.24.2 advisory and matches Vite 6.4.6's `esbuild: ^0.25.0`. `tsx@4.23.16` retains its own `esbuild@0.28.2` (also patched >=0.25.0). Server `dist/index.js` and `dist/runner.js` bundling verified. |
+
+### `pnpm-workspace.yaml` / build scripts
+
+`pnpm-workspace.yaml` is unchanged. No new `allowBuilds` entries were added and no lifecycle
+script permissions were widened: the existing `better-sqlite3`, `esbuild`, `@ui-sdk/core`
+and `skills` entries remain as-is. `esbuild` was already approved, so its 0.25.12 binary built
+during install and the server bundling step passed.
+
+### Retained transitive advisories
+
+`pnpm audit --json` before this pass reported **36 advisories** (low 4, moderate 20, high 8,
+critical 4); after the upgrades it reports **18 advisories** (low 3, moderate 9, high 6,
+critical 0). All direct runtime (`zod`, `@hono/node-server`) and dev/test (`esbuild`, `vite`,
+`vitest`, `@vitest/mocker`, `tinypool`) findings were cleared. The remaining 18 are all
+transitive through `@ai-sdk/provider-utils@3.0.48`:
+
+- `undici@5.29.0` — 16 advisories (5 high, 8 moderate, 3 low). `@ai-sdk/provider-utils@3.0.48`
+  declares `undici: ^5.29.0` and calls `nodeRequire("undici")` for `Agent` and `fetch` in its
+  outbound validated-download fetch helper. Every patched version for these advisories is in
+  undici 6.x (>=6.23.0 through >=6.29.1); no patched 5.x exists. A `pnpm` override to undici 6
+  would violate the declared `^5.29.0` range and risks `ai@5` compatibility, so it was not
+  forced. The npm undici package is **outbound-only** (AI SDK provider/download helper), not
+  part of inbound Hono request parsing, SQLite, filesystem tools, authentication or static
+  serving; the server's provider fetch wrappers also pass a custom fetch for chat/model/compact
+  paths.
+- `@fastify/busboy` — 2 advisories (1 high, 1 moderate). It is pulled in by undici 5's
+  `lib/fetch/body.js` for multipart/form-data parsing. The application does not use npm
+  undici's multipart parser: attachment uploads are parsed by Hono/Node's built-in
+  `Request.formData`, so this parser is not reachable in normal application flows.
+
+The audit reports these paths with `dev=false` because `ai`, `@ai-sdk/openai-compatible` and
+`@ai-sdk/react` are runtime dependencies in the web/server packages; their actual reachability
+is the outbound helper described above. Other installed undici lines (`7.30.5` via `shadcn`,
+`8.14.1` via `vite-plugin-mkcert`) are not flagged by the audit.
+
+---
+
 ## Pending Approval (F0 Evaluation — Not Installed)
 
 Two packages were proposed for Phase F and both were **approved by the

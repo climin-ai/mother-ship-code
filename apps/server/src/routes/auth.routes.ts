@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { ApiError, loginSchema } from '@mothership/shared';
+import { ApiError, formatZodIssuePath, loginSchema } from '@mothership/shared';
 import { verifyAdminPassword } from '../auth/crypto.js';
 import {
   clearSessionCookie,
@@ -26,7 +26,7 @@ export function createAuthRoutes(): Hono {
     if (!parsed.success) {
       throw new ApiError('VALIDATION_ERROR', 'A password is required', {
         issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join('.'),
+          path: formatZodIssuePath(issue.path),
           message: issue.message,
         })),
       });

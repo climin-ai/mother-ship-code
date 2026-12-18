@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { TOOL_LIMITS } from '@mothership/shared';
+import { TOOL_LIMITS, formatZodIssuePath } from '@mothership/shared';
 import { z } from 'zod';
 
 /**
@@ -114,7 +114,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
 
   if (!parsed.success) {
     const issues = parsed.error.issues
-      .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
+      .map((issue) => `  - ${formatZodIssuePath(issue.path) || '(root)'}: ${issue.message}`)
       .join('\n');
     throw new Error(`Invalid environment.\n${issues}`);
   }

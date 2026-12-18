@@ -38,13 +38,22 @@ export const apiErrorBodySchema = z
       .object({
         code: errorCodeSchema,
         message: z.string(),
-        details: z.record(z.unknown()).optional(),
+        details: z.record(z.string(), z.unknown()).optional(),
       })
       .strict(),
   })
   .strict();
 
 export type ApiErrorBody = z.infer<typeof apiErrorBodySchema>;
+
+/** Format a Zod issue path consistently across Zod v3/v4 (PropertyKey includes symbols). */
+export function formatZodIssuePath(path: readonly PropertyKey[]): string {
+  return path
+    .map((segment) =>
+      typeof segment === 'symbol' ? (segment.description ?? 'symbol') : String(segment),
+    )
+    .join('.');
+}
 
 /** Thrown anywhere in the server and converted to the envelope by `onError`. */
 export class ApiError extends Error {

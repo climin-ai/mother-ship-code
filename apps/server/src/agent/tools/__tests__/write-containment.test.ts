@@ -843,9 +843,11 @@ describe('B1-R2 failed-create ownership and cleanup', () => {
       if (isTarget) triggered = true;
       const handle = await originalOpen(file, flags, mode);
       if (isTarget) {
+        const originalClose = handle.close.bind(handle);
         Object.defineProperty(handle, 'close', {
           value: async () => {
             closeAttempted = true;
+            await originalClose();
             throw new Error('simulated close failure');
           },
         });
