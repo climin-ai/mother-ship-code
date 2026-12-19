@@ -2,6 +2,7 @@
 
 > Live product: <https://mothership.zvirox.in>
 > Source: <https://github.com/climin-ai/mother-ship-code>
+> Submission status: Submitted on the HackerSquad Startup Track on Sat, 19 Dec 2026 at 05:42:11 GMT. Submission ID: `8d69ec12-41dd-4d15-a562-7666ba080c34`. Entry is locked.
 > Current production application release: commit `51ca00b` (Option B active-only workspace uniqueness/re-cloning: partial unique indexes `idx_workspaces_active_slug`/`idx_workspaces_active_path` `WHERE deleted_at IS NULL`, FK-checked migration `014_workspaces_partial_unique_active`, historical soft-deleted rows preserved, live UI purge + re-clone verified on 18 Dec 2026; built on `df31feb` Blocker 1 vision-bundle fix: inline data-URL decoding and fail-closed `experimental_download` guard, itself built on `b89eab5` with Phase G G1–G9 + C2, self-hosted Geist typography, R1–R42 UI polish, R3.3 Settings/Tour disclosure and keyboard-focus corrections, Slice G9 Code/Chat dual mode + docked Document Canvas + Markdown export, and Security A–B4 hardening plus dependency maintenance, 18 Dec 2026; previous production release `df31feb`, docs commit `b7a27b7`)
 
 ---
@@ -246,6 +247,8 @@ The live runner shell check and live screenshot-vision `/next` are verified on `
 3. Upload the video and submit the HackerSquad Startup Track entry with the live URL and GitHub repository.
 4. Confirm successful submission before marking R3 complete.
 
+**Submission confirmed (19 Dec 2026):** The HackerSquad Startup Track entry for `mother-ship-code` was submitted on Sat, 19 Dec 2026 at 05:42:11 GMT and is locked. Submission ID: `8d69ec12-41dd-4d15-a562-7666ba080c34`. The read-only entry shows the demo video (`Watch demo`), live URL (<https://mothership.zvirox.in>), public GitHub repository (<https://github.com/climin-ai/mother-ship-code>), and the judge demo password field. The password is intentionally omitted from repository documentation. **R3 is marked complete in `PLAN.md` and the submission evidence is recorded in `VERIFICATION.md` §86.**
+
 **Demo repo:** one clean, disposable public repository containing a `PLAN.md`
 with at least one unchecked `- [ ] **Title**` task (no private code or secrets).
 **Pre-record state:** fresh session with Welcome Tour available or reset via
@@ -375,11 +378,11 @@ actual recording, screen-capture hygiene, and the 90-second dry-run.
 
 - [ ] Revoke the temporary demo PAT and remove/close the disposable demo PR or
   branch if appropriate; rotate any temporary provider key.
-- [ ] Confirm the recorded video is uploaded and the HackerSquad Startup Track
+- [x] Confirm the recorded video is uploaded and the HackerSquad Startup Track
   submission is submitted with the live URL
   (<https://mothership.zvirox.in>) and GitHub repo
   (<https://github.com/climin-ai/mother-ship-code>).
-- [ ] Confirm video, live URL, and submission are all complete **before
+- [x] Confirm video, live URL, and submission are all complete **before
   Mon, Dec 21, 2026 at 07:59 UTC (1:29 PM IST)**.
-- [ ] Only after that confirmation, mark **R3** complete in `PLAN.md` and record
+- [x] Only after that confirmation, mark **R3** complete in `PLAN.md` and record
   the submission/video evidence in `VERIFICATION.md` (without secrets).

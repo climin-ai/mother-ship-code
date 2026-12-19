@@ -397,12 +397,13 @@
   * D2.1 acceptance: the deployed instance reports command execution disabled, a `run_command` request is refused without starting a process, application data stays out of reach through the disabled tool, the file tools and `/next` still work, elevated modes stay unavailable, and the operator has read the residual limitations.
   * Standing restrictions: trusted demonstration repositories only; disposable data; no production credentials; repository-scoped short-lived GitHub credentials; provider spending limits and rotation; no elevated filesystem access; prefer read-only walkthroughs.
 
-- [ ] **R3 Record the demo and submit on HackerSquad (was 6.2)**
+- [x] **R3 Record the demo and submit on HackerSquad (was 6.2)**
   * Priority: Critical
   * Build: Record the 90-second demo on the live VPS at commit `b89eab5` (Phase G G1–G9 + C2, self-hosted Geist typography, the R1–R42 UI correction cycle, the final R3.3 Settings/Tour disclosure and keyboard-focus corrections, Slice G9 Code/Chat dual mode with docked Document Canvas and Markdown export, and Security A–B4 hardening plus dependency maintenance) — Welcome Tour, G8 workspace shell improvements (responsive tab strip, resizable sidebar, container-aware composer/diff layout, docked/overlay Files drawer, smart sticky auto-scroll, Option A responsive split login with an interactive silver-white globe with cherry markers, crisp `Code` wordmark, and theme-aware `MothershipMark` logo, with Dark and Light appearance support), G9 Code/Chat mode switcher, repo-free Chat Mode, per-session Document Canvas (Preview/Edit, presets, Copy, `Export .md`) and transcript Markdown export, clone, attach notes + screenshot with live-verified Nexus Auto vision, `/next` with grouped read-only tool batches and isolated C2 runner shell execution, `/compact`, snapshot-bound diff review with **Discard changes** and **Commit & Open PR** + Shipped PR history, `+ Add Provider` / live `/models` with `All / Free / Paid` filters, full-pane Settings & About, and Dark/Light themes — then submit on the HackerSquad Startup Track. The demo must be truthful about the hardened three-service stack: shell commands run only inside the isolated C2 runner sidecar (no `/app/data` or `MOTHERSHIP_*` secrets; sibling-workspace read scope documented in `docs/SECURITY.md`; verified runner mounts/tmpfs and `bwrap` namespace block under `RUNNER_SANDBOX=off`), never claim host-level access, and never show `.env`, API keys, cookies, PATs or `RUNNER_SHARED_SECRET`.
   * Files: `docs/MARKETING.md`
   * **Verify:** `pnpm test`
   * Manual acceptance: video, live URL and submission confirmed before Mon, Dec 21, 2026 at 07:59 UTC (1:29 PM IST).
+  * Completed: Submitted on the HackerSquad Startup Track on Sat, 19 Dec 2026 at 05:42:11 GMT. Submission ID: `8d69ec12-41dd-4d15-a562-7666ba080c34`. Entry is locked; demo video and live URL confirmed.
 
 ---
 
