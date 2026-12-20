@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { cn, formatCost, formatCount, latestCompletedRun } from '@/lib/utils';
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
+import { ContextMeter } from '@/components/agents/context-meter';
 import { SlideOverDrawer } from '@/components/drawers/SlideOverDrawer';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
@@ -104,6 +105,32 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
         </div>
       ) : (
         <>
+          {contextTokens !== null && contextLimit !== null && contextLimit > 0 ? (
+            <div className="mb-3 flex flex-col gap-2 rounded-md border border-line bg-surface px-3 py-2">
+              <span className="label-micro">Context window</span>
+              <ContextMeter
+                segments={[
+                  {
+                    key: 'context',
+                    label: 'Active context',
+                    tokens: contextTokens,
+                  },
+                ]}
+                limit={contextLimit}
+                side="bottom"
+                align="start"
+                flow
+                onCompact={activeSession ? () => void handleCompact() : undefined}
+                compacting={compacting}
+                labels={{
+                  compact: 'Summarize & compact',
+                  compacting: 'Summarizing…',
+                }}
+                className="w-full"
+              />
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-2 gap-2">
             {metrics.map((metric) => (
               <div key={metric.label} className="rounded-md border border-line bg-surface p-2">
@@ -172,7 +199,7 @@ export function ContextDrawer({ open, onClose }: { open: boolean; onClose: () =>
                       {message.role}
                     </td>
                     <td className="px-2 py-1 font-mono text-code text-ink">
-                      <span className="line-clamp-2 break-all">
+                      <span className="line-clamp-2 break-words">
                         {message.content || '(no text)'}
                       </span>
                     </td>

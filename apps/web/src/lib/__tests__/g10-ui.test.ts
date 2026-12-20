@@ -110,7 +110,7 @@ describe('G10 web_fetch UI support', () => {
     );
     expect(clean).toContain('Web Fetch');
     expect(clean).toContain('https://example.com/docs');
-    expect(clean).not.toContain('<details');
+    expect(clean).not.toContain('aria-expanded=');
 
     const blocked = renderToStaticMarkup(
       createElement(ToolCallCard, {
@@ -120,7 +120,8 @@ describe('G10 web_fetch UI support', () => {
         output: { ok: false, output: 'Blocked', blocked: 'sandbox_violation' },
       }),
     );
-    expect(blocked).toContain('<details');
+    expect(blocked).toContain('aria-expanded="false"');
+    expect(blocked).toContain('role="region"');
     expect(blocked).toContain('BLOCKED');
     expect(blocked).toContain('http://169.254.169.254/latest/meta-data');
   });

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { CaretRight } from '@phosphor-icons/react';
 import type { UIMessage } from 'ai';
 import type { AttachmentMetadata } from '@mothership/shared';
+import { AgentActivity, type AgentActivityItem } from '@/components/agents/agent-activity';
+import { MessageBubble, MessageBubbleContent } from '@/components/agents/message-bubble';
 import { AttachmentCard } from '@/components/canvas/AttachmentCard';
 import { indexAttachments, readAttachmentReference } from '@/lib/attachment-cards';
 import { ToolCallCard, type ToolState } from '@/components/canvas/ToolCallCard';
@@ -154,13 +155,11 @@ export function AgentFeed({
         const isUser = message.role === 'user';
 
         return (
-          <article
+          <MessageBubble
             key={message.id}
-            className={
-              isUser
-                ? 'min-w-0 self-end max-w-[85%] rounded-xl border border-line bg-elevated px-3.5 py-2.5'
-                : 'w-full min-w-0'
-            }
+            align={isUser ? 'end' : 'start'}
+            variant={isUser ? 'soft' : 'ghost'}
+            className="min-w-0"
           >
             {!isUser ? (
               <p className="label-micro mb-1.5">Mothership</p>
@@ -168,96 +167,104 @@ export function AgentFeed({
               <p className="label-micro mb-1 text-ink-secondary">You</p>
             )}
 
-            <div className="flex flex-col gap-2">
-              {groupMessageParts(message.parts).map((entry) => {
-                if (entry.kind === 'tool-group') {
-                  return (
-                    <ReadOnlyToolGroup
-                      key={`${message.id}-tool-group-${entry.startIndex}`}
-                      parts={entry.parts}
-                    />
-                  );
-                }
-
-                const part = entry.part;
-                const index = entry.index;
-
-                if (isTextPart(part)) {
-                  if (part.text.trim().length === 0) return null;
-
-                  if (!isUser) {
+            <MessageBubbleContent
+              className={
+                isUser
+                  ? 'max-w-[85%] rounded-xl border border-line bg-elevated px-3.5 py-2.5 text-ink'
+                  : 'w-full min-w-0 max-w-none'
+              }
+            >
+              <div className="flex flex-col gap-2">
+                {groupMessageParts(message.parts).map((entry) => {
+                  if (entry.kind === 'tool-group') {
                     return (
-                      <AssistantMessageText
-                        key={`${message.id}-text-${index}`}
-                        text={part.text}
-                        onSendToDocument={onSendToDocument}
+                      <ReadOnlyToolGroup
+                        key={`${message.id}-tool-group-${entry.startIndex}`}
+                        parts={entry.parts}
                       />
                     );
                   }
 
-                  return (
-                    <p
-                      key={`${message.id}-text-${index}`}
-                      className="whitespace-pre-wrap break-words text-body text-ink"
-                    >
-                      {part.text}
-                    </p>
-                  );
-                }
+                  const part = entry.part;
+                  const index = entry.index;
 
-                if (isToolPart(part)) {
-                  const toolPart = part as unknown as {
-                    type: string;
-                    state: ToolState;
-                    input?: unknown;
-                    output?: unknown;
-                  };
+                  if (isTextPart(part)) {
+                    if (part.text.trim().length === 0) return null;
 
-                  return (
-                    <ToolCallCard
-                      key={`${message.id}-tool-${index}`}
-                      name={toolPart.type.replace(/^tool-/, '')}
-                      state={toolPart.state}
-                      input={toolPart.input}
-                      output={toolPart.output}
-                    />
-                  );
-                }
+                    if (!isUser) {
+                      return (
+                        <AssistantMessageText
+                          key={`${message.id}-text-${index}`}
+                          text={part.text}
+                          onSendToDocument={onSendToDocument}
+                        />
+                      );
+                    }
 
-                if (part.type === 'data-attachment') {
-                  const reference = readAttachmentReference(
-                    part as { type?: string; data?: unknown },
-                  );
-                  if (!reference) return null;
-
-                  return (
-                    <AttachmentCard
-                      key={`${message.id}-attachment-${index}`}
-                      id={reference.id}
-                      fallbackName={reference.name}
-                      fallbackKind={reference.kind}
-                      metadata={attachmentIndex.get(reference.id)}
-                    />
-                  );
-                }
-
-                if (part.type === 'data-approval-request') {
-                  return (
-                    <div
-                      key={`${message.id}-approval-${index}`}
-                      className="rounded-lg border border-amber-border bg-amber-bg px-3 py-2"
-                    >
-                      <p className="text-ui text-amber-text">
-                        The agent is waiting for your approval in the message box.
+                    return (
+                      <p
+                        key={`${message.id}-text-${index}`}
+                        className="whitespace-pre-wrap break-words text-body text-ink"
+                      >
+                        {part.text}
                       </p>
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                return null;
-              })}
-            </div>
-          </article>
+                  if (isToolPart(part)) {
+                    const toolPart = part as unknown as {
+                      type: string;
+                      state: ToolState;
+                      input?: unknown;
+                      output?: unknown;
+                    };
+
+                    return (
+                      <ToolCallCard
+                        key={`${message.id}-tool-${index}`}
+                        name={toolPart.type.replace(/^tool-/, '')}
+                        state={toolPart.state}
+                        input={toolPart.input}
+                        output={toolPart.output}
+                      />
+                    );
+                  }
+
+                  if (part.type === 'data-attachment') {
+                    const reference = readAttachmentReference(
+                      part as { type?: string; data?: unknown },
+                    );
+                    if (!reference) return null;
+
+                    return (
+                      <AttachmentCard
+                        key={`${message.id}-attachment-${index}`}
+                        id={reference.id}
+                        fallbackName={reference.name}
+                        fallbackKind={reference.kind}
+                        metadata={attachmentIndex.get(reference.id)}
+                      />
+                    );
+                  }
+
+                  if (part.type === 'data-approval-request') {
+                    return (
+                      <div
+                        key={`${message.id}-approval-${index}`}
+                        className="rounded-lg border border-amber-border bg-amber-bg px-3 py-2"
+                      >
+                        <p className="text-ui text-amber-text">
+                          The agent is waiting for your approval in the message box.
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  return null;
+                })}
+              </div>
+            </MessageBubbleContent>
+          </MessageBubble>
         );
       })}
 
@@ -271,9 +278,39 @@ function describeToolGroupTarget(part: UIMessage['parts'][number]): string {
   const input = (part as { input?: unknown }).input;
   if (typeof input !== 'object' || input === null) return '';
   const record = input as Record<string, unknown>;
+  if (typeof record.url === 'string') return record.url;
   if (typeof record.path === 'string') return record.path;
   if (typeof record.query === 'string') return `"${record.query}"`;
   return '';
+}
+
+function toActivityItems(parts: UIMessage['parts']): AgentActivityItem[] {
+  return parts.map((part, index) => {
+    const toolName = part.type.replace(/^tool-/, '');
+    const target = describeToolGroupTarget(part);
+    if (toolName === 'search_code') {
+      return {
+        id: `${part.type}-${index}`,
+        type: 'search',
+        query: target || 'Search code',
+      };
+    }
+    if (toolName === 'web_fetch') {
+      return {
+        id: `${part.type}-${index}`,
+        type: 'trace',
+        kind: 'read',
+        label: 'Web Fetch',
+        detail: target || undefined,
+      };
+    }
+    return {
+      id: `${part.type}-${index}`,
+      type: 'tool',
+      action: 'read',
+      target: target || toolName.replace(/_/g, ' '),
+    };
+  });
 }
 
 function ReadOnlyToolGroup({ parts }: { parts: UIMessage['parts'] }) {
@@ -284,46 +321,30 @@ function ReadOnlyToolGroup({ parts }: { parts: UIMessage['parts'] }) {
       : targets.join(' · ');
 
   return (
-    <details
+    <div
       data-tool-group
-      className="group overflow-hidden rounded-lg border border-line bg-surface"
+      className="overflow-hidden rounded-lg border border-line bg-surface px-3 py-1.5"
     >
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-start transition-colors duration-150 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-        <CaretRight
-          aria-hidden="true"
-          className="h-3 w-3 shrink-0 text-ink-muted transition-transform duration-150 group-open:rotate-90"
-        />
-        <span className="shrink-0 text-ui text-ink-secondary">{summarizeToolGroup(parts)}</span>
-        {preview.length > 0 ? (
-          <span className="min-w-0 flex-1 truncate text-end font-mono text-code text-ink-secondary">
-            {preview}
+      <AgentActivity
+        items={toActivityItems(parts)}
+        status="complete"
+        defaultOpen={false}
+        collapseOnComplete
+        summary={summarizeToolGroup(parts)}
+        renderCompletedStatus={({ summary }) => (
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-ui text-ink-secondary">
+            <span className="shrink-0">{summary}</span>
+            {preview.length > 0 ? (
+              <span className="min-w-0 flex-1 truncate text-end font-mono text-code text-ink-secondary">
+                {preview}
+              </span>
+            ) : null}
           </span>
-        ) : (
-          <span className="flex-1" />
         )}
-      </summary>
-      <div>
-        {parts.map((part, index) => {
-          const toolPart = part as unknown as {
-            type: string;
-            state: ToolState;
-            input?: unknown;
-            output?: unknown;
-          };
-
-          return (
-            <div key={`${toolPart.type}-${index}`} className="border-t border-line px-3 py-1.5">
-              <ToolCallCard
-                name={toolPart.type.replace(/^tool-/, '')}
-                state={toolPart.state}
-                input={toolPart.input}
-                output={toolPart.output}
-              />
-            </div>
-          );
-        })}
-      </div>
-    </details>
+        contentClassName="border-t border-line pt-2"
+        className="w-full"
+      />
+    </div>
   );
 }
 

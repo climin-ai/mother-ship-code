@@ -498,12 +498,17 @@ describe('R2 provider, plan, markdown, PAT and ship contracts', () => {
 
   it('renders safe markdown without raw HTML and scrolls wide blocks internally', () => {
     const markdown = file('components/canvas/MarkdownText.tsx');
+    const codeBlock = file('components/agents/code-block.tsx');
     expect(markdown).not.toContain('dangerouslySetInnerHTML');
+    expect(markdown).toContain('BeuiCodeBlock');
     expect(markdown).toContain('overflow-x-auto');
-    expect(markdown).toContain('bg-canvas');
     expect(markdown).toContain('border-line');
     expect(markdown).toContain('font-mono');
     expect(markdown).toContain('text-start');
+    expect(codeBlock).toContain('overflow-x-auto');
+    expect(codeBlock).toContain('bg-canvas');
+    expect(codeBlock).toContain('border-line');
+    expect(codeBlock).toContain('font-mono');
     expect(file('components/canvas/AgentFeed.tsx')).toContain('MarkdownText');
     expect(file('components/canvas/AgentFeed.tsx')).toContain('visibleFeedMessages');
   });
@@ -577,11 +582,18 @@ describe('G1 welcome tour and navigation appearance contract', () => {
 
   it('keeps the new helpers and copy control within the solid token contract', () => {
     const markdown = file('components/canvas/MarkdownText.tsx');
-    expect(markdown).toContain('aria-label="Copy code"');
+    const codeBlock = file('components/agents/code-block.tsx');
+    expect(markdown).toContain("copy: copyFailed ? 'Copy failed' : 'Copy code'");
     expect(markdown).toContain('Copied ✓');
     expect(markdown).toContain('bg-surface');
     expect(markdown).toContain('text-ink-secondary');
     expect(markdown).not.toMatch(/backdrop-blur|shadow-|outline-none|\/\d{1,2}\b/);
+    expect(codeBlock).toContain("aria-label={copied ? t('copied') : t('copy')}");
+    expect(codeBlock).toContain('bg-surface');
+    expect(codeBlock).toContain('bg-canvas');
+    expect(codeBlock).toContain('border-line');
+    expect(codeBlock).toContain('text-ink-secondary');
+    expect(codeBlock).not.toMatch(/backdrop-blur|outline-none/);
 
     const details = file('components/canvas/WorkspaceDetails.tsx');
     expect(details).toContain('Pull Requests');

@@ -80,7 +80,7 @@ describe('G6 visual hierarchy contracts', () => {
   it('uses quiet inline rows for compact read-only tool calls', () => {
     const tool = source('components/canvas/ToolCallCard.tsx');
     const compactStart = tool.indexOf('if (isPill && !failed && !blocked)');
-    const expandedStart = tool.indexOf('return (\n    <details', compactStart);
+    const expandedStart = tool.indexOf('const toolStatus: ToolResultStatus =', compactStart);
     expect(compactStart).toBeGreaterThan(-1);
     expect(expandedStart).toBeGreaterThan(compactStart);
 
@@ -91,6 +91,8 @@ describe('G6 visual hierarchy contracts', () => {
     expect(compact).toContain('font-mono text-code text-ink-secondary');
     expect(compact).toContain('font-mono text-code text-ink');
     expect(compact).toContain('truncate');
+    expect(tool).toContain('ToolResult');
+    expect(tool).toContain('ToolResultOutput');
     expect(tool).toContain('overflow-auto');
     expect(tool).toContain('Edit File');
     expect(tool).toContain('RUNNING');
@@ -99,17 +101,17 @@ describe('G6 visual hierarchy contracts', () => {
     expect(tool).toContain('TRUNCATED');
   });
 
-  it('renders grouped read-only batches as collapsible hairline details in AgentFeed', () => {
+  it('renders grouped read-only batches as collapsible beUI AgentActivity in AgentFeed', () => {
     const feed = source('components/canvas/AgentFeed.tsx');
+    const disclosure = source('components/agents/agent-activity/index.tsx');
     expect(feed).toContain('groupMessageParts');
     expect(feed).toContain('summarizeToolGroup');
     expect(feed).toContain('data-tool-group');
+    expect(feed).toContain('<AgentActivity');
     expect(feed).toContain('rounded-lg');
     expect(feed).toContain('border border-line bg-surface');
     expect(feed).toContain('border-t border-line');
-    expect(feed).toContain('group-open:rotate-90');
-    expect(feed).toContain('focus-visible:outline-2');
-    expect(feed).toContain('focus-visible:outline-offset-2');
-    expect(feed).toContain('focus-visible:outline-ring');
+    expect(disclosure).toContain('aria-expanded={expanded}');
+    expect(disclosure).toContain('AgentDisclosure');
   });
 });

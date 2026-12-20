@@ -130,6 +130,7 @@
 
   --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
   --animate-fade-in: fade-in 150ms ease-out;
+  --animate-shimmer: shimmer 2.5s linear infinite;
 }
 
 /* Theme-independent motion tokens: enter/exit durations, easing, travel. */
@@ -138,6 +139,7 @@ html {
   --dur-micro-exit: 90ms;
   --dur-ui: 240ms;
   --dur-ui-exit: 170ms;
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --dur-large: 480ms;
   --dur-large-exit: 340ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -577,6 +579,28 @@ html {
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
     border-width: 0;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@utility scrollbar-hide {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility press {
+  &:active:not(:disabled) {
+    transform: scale(0.97);
   }
 }
 

@@ -243,7 +243,7 @@ export function WorkspaceSubHeader() {
           percent={contextPercent(telemetry)}
           onClick={() => setDrawer(drawer === 'context' ? null : 'context')}
           expanded={drawer === 'context'}
-          labelClassName="hidden @xl/canvas:inline"
+          labelClassName="hidden @md/canvas:inline"
         />
 
         {activeSession ? (
@@ -253,10 +253,10 @@ export function WorkspaceSubHeader() {
             disabled={exporting}
             aria-label="Export chat as Markdown"
             title="Export chat as Markdown"
-            className="h-8 shrink-0 px-2 @2xl/canvas:px-3"
+            className="h-8 shrink-0 px-2 @lg/canvas:px-3"
           >
             <DownloadSimple aria-hidden="true" className="shrink-0" />
-            <span className="hidden @xl/canvas:inline">
+            <span className="hidden @lg/canvas:inline">
               {exporting ? 'Exporting…' : 'Export .md'}
             </span>
           </Button>
@@ -300,10 +300,10 @@ export function WorkspaceSubHeader() {
           onClick={(event) => openProviderModal(event.currentTarget)}
           title="Setup provider"
           aria-label="Setup provider"
-          className="h-8 shrink-0 px-2 @2xl/canvas:px-3"
+          className="h-8 shrink-0 px-2 @xl/canvas:px-3"
         >
           <Cpu aria-hidden="true" className="shrink-0" />
-          <span className="hidden @2xl/canvas:inline">Setup Provider</span>
+          <span className="hidden @xl/canvas:inline">Setup Provider</span>
         </Button>
       </div>
 

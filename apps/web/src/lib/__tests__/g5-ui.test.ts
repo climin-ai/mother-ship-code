@@ -94,11 +94,13 @@ describe('G5 VPS Files tree and preview contract', () => {
 describe('G5 IDE code block and preferences wiring', () => {
   it('renders line-numbered syntax-tinted code blocks with wrap preference', () => {
     const markdown = source('components/canvas/MarkdownText.tsx');
-    expect(markdown).toContain('tokenizeCode');
-    expect(markdown).toContain('tokenClass');
-    expect(markdown).toContain('line.number');
-    expect(markdown).toContain('preferences.wrapCodeBlocks');
-    expect(markdown).toContain('whitespace-pre-wrap break-words');
+    const codeBlock = source('components/agents/code-block.tsx');
+    expect(markdown).toContain('BeuiCodeBlock');
+    expect(markdown).toContain('resolveCodeLanguage');
+    expect(markdown).toContain('showLineNumbers');
+    expect(markdown).toContain('wrap={preferences.wrapCodeBlocks}');
+    expect(codeBlock).toContain('useAgentCodeTokens');
+    expect(codeBlock).toContain('whitespace-pre-wrap break-words');
     expect(markdown).not.toContain('dangerouslySetInnerHTML');
   });
 

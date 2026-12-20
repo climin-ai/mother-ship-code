@@ -266,7 +266,8 @@ describe('G8 layout polish contracts', () => {
     expect(indicator).toContain('aria-live="polite"');
     expect(indicator).toContain('data-agent-activity={activity.phase}');
     expect(indicator).toContain('rounded-lg border border-line bg-surface px-3.5 py-2.5');
-    expect(indicator).toContain('agent-activity-orbit');
+    expect(indicator).toContain('<AgentProgress');
+    expect(indicator).toContain('<ThinkingShimmer');
     expect(indicator).toContain('agent-activity-bar');
     expect(indicator).toContain('text-royal-text');
     expect(indicator).toContain('bg-royal-text');

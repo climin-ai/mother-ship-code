@@ -117,7 +117,12 @@ mother-ship-code/
     │           ├── provider-models.service.ts # G4: live /models fetch, parse and safe fallback
     │           └── plan.service.ts   # PLAN.md checkbox parser for /next execution
     │
-    └── web/                          # React + Vite + Tailwind + shadcn/ui SPA
+    └── web/                          # React + Vite + Tailwind + shadcn/ui + beUI agent components SPA
+        └── src/components/
+            ├── agents/               # beUI AI agent library (22 components; solid-token sanitized, pure-JS Shiki)
+            ├── motion/               # beUI motion primitives (tooltip, disclosure, shimmer, loaders)
+            ├── canvas/               # Active canvas wrappers (AgentFeed, ToolCallCard, MarkdownText, AgentActivityIndicator, ContextRing)
+            └── drawers/              # ContextDrawer (mounts beUI ContextMeter), VpsFilesDrawer, DocumentDrawer
         ├── package.json
         ├── tsconfig.json
         ├── vite.config.ts            # Vite build + HTTPS /api/v1 dev proxy to Hono

@@ -205,7 +205,6 @@ describe('MarkdownText rendering', () => {
     const html = render('```ts\nconst x = 1;\n```');
 
     expect(html).toContain('aria-label="Copy code"');
-    expect(html).toContain('>Copy<');
     expect(html).toContain('type="button"');
     expect(html).toContain(
       'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
