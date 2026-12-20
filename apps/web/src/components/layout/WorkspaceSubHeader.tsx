@@ -18,7 +18,7 @@ import {
   formatSessionMarkdown,
   type ExportMessage,
 } from '@/lib/chat-export';
-import { cn, latestCompletedRun } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/toast';
@@ -31,7 +31,6 @@ import {
 import { useInspectorStore } from '@/store/inspector-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
-import { ContextRing } from '@/components/canvas/ContextRing';
 
 /**
  * Zone 3 sub-header (DESIGN.md §6.2): breadcrumb plus the `...` session actions
@@ -239,13 +238,6 @@ export function WorkspaceSubHeader() {
       </div>
 
       <div className="flex min-w-0 shrink items-center gap-1.5">
-        <ContextRing
-          percent={contextPercent(telemetry)}
-          onClick={() => setDrawer(drawer === 'context' ? null : 'context')}
-          expanded={drawer === 'context'}
-          labelClassName="hidden @md/canvas:inline"
-        />
-
         {activeSession ? (
           <Button
             variant="ghost"
@@ -341,14 +333,4 @@ export function WorkspaceSubHeader() {
       </Dialog>
     </div>
   );
-}
-
-/** Latest completed run's context usage, or null when capacity is unpublished. */
-function contextPercent(telemetry: { runs: Array<Record<string, unknown>> } | null): number | null {
-  const latest = latestCompletedRun(telemetry?.runs);
-
-  if (!latest || latest.context_tokens == null || latest.context_limit == null) return null;
-  if (latest.context_limit <= 0) return null;
-
-  return (latest.context_tokens / latest.context_limit) * 100;
 }

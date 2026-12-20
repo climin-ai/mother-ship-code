@@ -70,7 +70,13 @@ describe('G9 dual-mode state and shell contracts', () => {
     expect(subheader).toContain('formatSessionMarkdown');
     expect(subheader).toContain('aria-label="Toggle document canvas"');
     expect(subheader).toContain('aria-label="Toggle server files drawer"');
-    expect(subheader).toContain('<ContextRing');
+    expect(subheader).not.toContain('<ContextRing');
+
+    const composer = source('components/composer/FloatingComposer.tsx');
+    expect(composer).toContain('<ContextMeter');
+    expect(composer).toContain('<ContextRing');
+    expect(composer).toContain('side="top"');
+    expect(composer).toContain('align="end"');
   });
 });
 

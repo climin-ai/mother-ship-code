@@ -43,6 +43,8 @@ import {
 } from '@/lib/composer-menus';
 import { shellStateFromCapability } from '@/lib/capabilities';
 import { useEscapeKey } from '@/hooks/use-escape-key';
+import { ContextMeter } from '@/components/agents/context-meter';
+import { ContextRing } from '@/components/canvas/ContextRing';
 import { PermissionSelector } from '@/components/composer/PermissionSelector';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -91,6 +93,12 @@ interface FloatingComposerProps {
   onNewSession?: () => void;
   onCompact?: () => void;
   compacting?: boolean;
+  /** Latest completed run's context window metrics, shown near the Send button. */
+  contextTokens?: number | null;
+  contextLimit?: number | null;
+  contextPercent?: number | null;
+  contextExpanded?: boolean;
+  onToggleContext?: () => void;
   /** Validation message, announced inline (no toast accompanies it). */
   error: string | null;
   /** A run failed: border turns crimson, the toast carries the message. */
@@ -127,6 +135,11 @@ export function FloatingComposer({
   onNewSession,
   onCompact,
   compacting = false,
+  contextTokens = null,
+  contextLimit = null,
+  contextPercent = null,
+  contextExpanded = false,
+  onToggleContext,
   error,
   failed,
   drafts = [],
@@ -742,7 +755,35 @@ export function FloatingComposer({
 
           <span className="hidden min-w-2 flex-1 @lg/composer:block" />
 
-          <div className="ms-auto flex shrink-0 items-center">
+          <div className="ms-auto flex shrink-0 items-center gap-1.5">
+            {contextTokens !== null && contextLimit !== null && contextLimit > 0 ? (
+              <ContextMeter
+                segments={[
+                  {
+                    key: 'context',
+                    label: 'Active context',
+                    tokens: contextTokens,
+                  },
+                ]}
+                limit={contextLimit}
+                side="top"
+                align="end"
+                onCompact={onCompact}
+                compacting={compacting}
+                labels={{
+                  compact: 'Summarize & compact',
+                  compacting: 'Summarizing…',
+                }}
+              />
+            ) : onToggleContext ? (
+              <ContextRing
+                percent={contextPercent}
+                onClick={onToggleContext}
+                expanded={contextExpanded}
+                labelClassName="hidden @lg/composer:inline"
+              />
+            ) : null}
+
             {streaming ? (
               <Button
                 type="button"

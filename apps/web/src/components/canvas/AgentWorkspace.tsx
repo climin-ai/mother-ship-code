@@ -9,7 +9,7 @@ import type {
   SessionMode,
 } from '@mothership/shared';
 import { api } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import { cn, latestCompletedRun } from '@/lib/utils';
 import { hasScrollableOverflow, isNearBottom } from '@/lib/auto-scroll';
 import { readableRunError } from '@/lib/run-error';
 import { initialPermissionMode, persistPermission } from '@/lib/session-defaults';
@@ -175,7 +175,7 @@ function AgentCanvas({
   onAttachmentsChange: (next: React.SetStateAction<AttachmentMetadata[]>) => void;
   onSendToDocument?: (markdown: string) => void;
 }) {
-  const { activeWorkspace, system, setDrawer } = useWorkspaceStore();
+  const { activeWorkspace, system, drawer, setDrawer } = useWorkspaceStore();
   const {
     activeSession,
     selectedProvider,
@@ -195,7 +195,14 @@ function AgentCanvas({
     setLiveMode,
     setLivePermissionMode,
   } = useSessionStore();
-  const { refreshDiff, refreshTelemetry } = useInspectorStore();
+  const { telemetry, refreshDiff, refreshTelemetry } = useInspectorStore();
+  const latestRun = latestCompletedRun(telemetry?.runs);
+  const contextTokens = latestRun?.context_tokens ?? null;
+  const contextLimit = latestRun?.context_limit ?? null;
+  const contextPercent =
+    contextTokens !== null && contextLimit !== null && contextLimit > 0
+      ? (contextTokens / contextLimit) * 100
+      : null;
   const preferences = usePreferences();
   const timelineMaxWidth = timelineWidthClass(preferences.timelineWidth);
 
@@ -920,6 +927,11 @@ function AgentCanvas({
         }}
         onCompact={() => void handleCompact()}
         compacting={compacting}
+        contextTokens={contextTokens}
+        contextLimit={contextLimit}
+        contextPercent={contextPercent}
+        contextExpanded={drawer === 'context'}
+        onToggleContext={() => setDrawer(drawer === 'context' ? null : 'context')}
         error={error}
         failed={runFailed}
         drafts={drafts}
