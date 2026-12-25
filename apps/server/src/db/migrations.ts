@@ -242,6 +242,9 @@ const MIGRATIONS: readonly { id: string; sql: string }[] = [
   {
     // G10: add web_fetch to the tool_calls CHECK. Implemented below with a
     // guarded rebuild because SQLite cannot widen a CHECK constraint in place.
+    // Historical `014_` prefix is preserved intentionally to match PRD.md,
+    // ARCHITECTURE.md, docs/API.md and docs/DATABASE.md (distinct from
+    // `014_workspaces_partial_unique_active`).
     id: '014_add_web_fetch_tool',
     sql: '',
   },

@@ -1,7 +1,7 @@
 'use client';
 // beui.dev/components/agents/chat-app
 
-import { ChevronDown } from 'lucide-react';
+import { CaretDown } from '@phosphor-icons/react';
 import {
   animate,
   type HTMLMotionProps,
@@ -386,7 +386,7 @@ export function MessageBubbleCollapsible({
           animate={{ rotate: currentOpen ? 180 : 0 }}
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
         >
-          <ChevronDown className="size-3.5" />
+          <CaretDown className="size-3.5" />
         </motion.span>
       </button>
     </div>

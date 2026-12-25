@@ -615,6 +615,7 @@ async function buildModelMessages(input: {
 export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   // AUD-04: validate the destination (and DNS result) before any provider request.
   await assertProviderDestinationAllowed(input.provider.base_url);
+  if (input.abortSignal.aborted) return;
 
   const startedAt = Date.now();
   const runId = randomUUID();
@@ -628,122 +629,11 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     context_limit: contextLimit,
   });
 
-  // Persist the newest user turn before streaming so a crash cannot lose it.
-  const lastUserMessage = [...input.uiMessages]
-    .reverse()
-    .find((message) => message.role === 'user');
-
-  if (lastUserMessage) {
-    insertMessage({
-      id: randomUUID(),
-      session_id: input.session.id,
-      role: 'user',
-      content: messageText(lastUserMessage),
-      parts_json: JSON.stringify(lastUserMessage.parts),
-    });
-  }
-
-  const apiKey = input.provider.api_key_encrypted
-    ? decryptSecret(input.provider.api_key_encrypted)
-    : undefined;
-
-  const compatible = createOpenAICompatible({
-    name: 'mothership',
-    baseURL: input.provider.base_url,
-    ...(apiKey ? { apiKey } : {}),
-    includeUsage: true,
-    fetch: createSafeProviderFetch(),
-  });
-
-  /**
-   * A6: `ask` and `plan` are read-only regardless of the permission selector.
-   * The selector is a preference; the mode is a contract.
-   */
-  const workspace = input.workspace;
-  const isChatMode = input.session.kind === 'chat' || workspace === null;
-  const readOnlyMode = input.mode === 'ask' || input.mode === 'plan';
-
-  const ctx: SandboxContext | null = workspace
-    ? {
-        workspaceRoot: workspace.local_path,
-        workspaceSlug: workspace.slug,
-        mode: readOnlyMode ? 'read_only' : input.permissionMode,
-        // A5: Stop must reach the tools, not just the stream.
-        abortSignal: input.abortSignal,
-      }
-    : null;
-
   /**
    * A3: shell and tool time is not model time. Accumulating it here keeps a long
    * `run_command` from diluting the tok/s the pitch is built on.
    */
   const toolTiming = { ms: 0 };
-
-  /**
-   * D3: the description the model sees follows the same decision the prompt does
-   * — deployment policy, then mode, then permission.
-   */
-  /**
-   * D6: the configured command timeout, stated as the operator set it.
-   *
-   * `run_command` enforces `config.runCommandTimeoutMs`, so the instruction and
-   * the tool description must quote the same number instead of a fixed 60 s.
-   */
-  const commandTimeoutSeconds = Math.max(1, Math.round(config.runCommandTimeoutMs / 1000));
-
-  const shell = shellAvailability({
-    runCommandEnabled: config.runCommandEnabled,
-    mode: input.mode,
-    permissionMode: input.permissionMode,
-  });
-
-  const tools =
-    !isChatMode && ctx
-      ? buildToolSet({
-          ctx,
-          runId,
-          sessionId: input.session.id,
-          writer: input.writer,
-          timing: toolTiming,
-          runCommandDescription: runCommandToolDescription(shell, commandTimeoutSeconds),
-        })
-      : undefined;
-  const chatTools = isChatMode
-    ? buildChatToolSet({
-        runId,
-        sessionId: input.session.id,
-        writer: input.writer,
-        timing: toolTiming,
-        abortSignal: input.abortSignal,
-      })
-    : undefined;
-  const reasoningOption = toProviderReasoningEffort(input.reasoningEffort);
-  /**
-   * F4: build the model-facing copy of the conversation.
-   *
-   * The stored `messages.parts_json` keeps the original `data-attachment`
-   * references (so cards survive a reload); the model sees text and, only when
-   * the model is vision-capable, an image file part. Nothing here contains a
-   * filesystem path or a `storage_key`.
-   */
-  const visionEnabled = isVisionSupported(input.provider.slug, input.modelId);
-  const modelUiMessages = await buildModelMessages({
-    uiMessages: input.uiMessages,
-    sessionId: input.session.id,
-    resolved: input.resolvedAttachments ?? new Map(),
-    visionEnabled,
-  });
-
-  // G7.1: prune only the model copy; persisted messages.parts_json stays intact.
-  const { messages: prunedUiMessages } = pruneModelMessages(modelUiMessages);
-  const modelMessages = inlineDataUrlModelParts(await convertToModelMessages(prunedUiMessages));
-
-  // G7.4: bounded root AGENTS.md; invalid/missing files safely return null.
-  // Chat Mode has no repository, so it skips repository instructions entirely.
-  const repoInstructions =
-    !isChatMode && workspace
-      ? await readRepoInstructions(workspace.local_path, workspace.slug)
-      : null;
 
   /**
    * D6: completed-step usage. `streamText` only reports `totalUsage` once the
@@ -753,11 +643,17 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   const usageMeter = createUsageMeter();
 
   /**
-   * Exactly one finaliser runs per turn. `streamText`'s `onFinish` never fires
-   * when the stream is aborted, so an abort listener finalises the run instead —
-   * otherwise the row would stay `running` forever.
+   * Exactly one finaliser runs per turn. Created immediately after `insertRun`
+   * so setup errors (decryption, attachment reads, message conversion) and
+   * early aborts can never leave a run row stuck in `running`.
    */
   let finalised = false;
+
+  const onAbort = (): void => {
+    // D6: the steps that finished before Stop still spent tokens, so they are
+    // recorded instead of being discarded.
+    finalise({ status: 'aborted', usage: usageMeter.totals(), text: '' });
+  };
 
   const finalise = (params: {
     status: 'completed' | 'aborted' | 'failed';
@@ -766,6 +662,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
   }): void => {
     if (finalised) return;
     finalised = true;
+    input.abortSignal.removeEventListener('abort', onAbort);
 
     const durationMs = Date.now() - startedAt;
 
@@ -795,98 +692,214 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<void> {
     discardRunApprovals(runId);
   };
 
-  input.abortSignal.addEventListener(
-    'abort',
-    () => {
-      // D6: the steps that finished before Stop still spent tokens, so they are
-      // recorded instead of being discarded.
-      finalise({ status: 'aborted', usage: usageMeter.totals(), text: '' });
-    },
-    { once: true },
-  );
+  if (input.abortSignal.aborted) {
+    onAbort();
+    return;
+  }
+  input.abortSignal.addEventListener('abort', onAbort, { once: true });
 
-  const systemPrompt = isChatMode
-    ? buildChatSystemPrompt()
-    : buildSystemPrompt({
-        workspaceName: workspace?.name ?? 'workspace',
-        defaultBranch: workspace?.default_branch ?? 'main',
-        permissionMode: readOnlyMode ? 'read_only' : input.permissionMode,
-        planSlice: input.planSlice ?? null,
-        mode: input.mode,
-        repoInstructions,
-        runCommandEnabled: config.runCommandEnabled,
-        commandTimeoutSeconds,
+  try {
+    // Persist the newest user turn before streaming so a crash cannot lose it.
+    const lastUserMessage = [...input.uiMessages]
+      .reverse()
+      .find((message) => message.role === 'user');
+
+    if (lastUserMessage) {
+      insertMessage({
+        id: randomUUID(),
+        session_id: input.session.id,
+        role: 'user',
+        content: messageText(lastUserMessage),
+        parts_json: JSON.stringify(lastUserMessage.parts),
       });
+    }
 
-  const result = streamText({
-    model: compatible(input.modelId),
-    system: systemPrompt,
-    messages: modelMessages,
-    experimental_download: safeInlineMediaDownload,
-    ...(isChatMode && chatTools
-      ? { tools: chatTools, stopWhen: stepCountIs(5) }
-      : !isChatMode && tools
-        ? { tools, stopWhen: stepCountIs(25) }
+    const apiKey = input.provider.api_key_encrypted
+      ? decryptSecret(input.provider.api_key_encrypted)
+      : undefined;
+
+    const compatible = createOpenAICompatible({
+      name: 'mothership',
+      baseURL: input.provider.base_url,
+      ...(apiKey ? { apiKey } : {}),
+      includeUsage: true,
+      fetch: createSafeProviderFetch(),
+    });
+
+    /**
+     * A6: `ask` and `plan` are read-only regardless of the permission selector.
+     * The selector is a preference; the mode is a contract.
+     */
+    const workspace = input.workspace;
+    const isChatMode = input.session.kind === 'chat' || workspace === null;
+    const readOnlyMode = input.mode === 'ask' || input.mode === 'plan';
+
+    const ctx: SandboxContext | null = workspace
+      ? {
+          workspaceRoot: workspace.local_path,
+          workspaceSlug: workspace.slug,
+          mode: readOnlyMode ? 'read_only' : input.permissionMode,
+          // A5: Stop must reach the tools, not just the stream.
+          abortSignal: input.abortSignal,
+        }
+      : null;
+
+    /**
+     * D3: the description the model sees follows the same decision the prompt does
+     * — deployment policy, then mode, then permission.
+     */
+    /**
+     * D6: the configured command timeout, stated as the operator set it.
+     *
+     * `run_command` enforces `config.runCommandTimeoutMs`, so the instruction and
+     * the tool description must quote the same number instead of a fixed 60 s.
+     */
+    const commandTimeoutSeconds = Math.max(1, Math.round(config.runCommandTimeoutMs / 1000));
+
+    const shell = shellAvailability({
+      runCommandEnabled: config.runCommandEnabled,
+      mode: input.mode,
+      permissionMode: input.permissionMode,
+    });
+
+    const tools =
+      !isChatMode && ctx
+        ? buildToolSet({
+            ctx,
+            runId,
+            sessionId: input.session.id,
+            writer: input.writer,
+            timing: toolTiming,
+            runCommandDescription: runCommandToolDescription(shell, commandTimeoutSeconds),
+          })
+        : undefined;
+    const chatTools = isChatMode
+      ? buildChatToolSet({
+          runId,
+          sessionId: input.session.id,
+          writer: input.writer,
+          timing: toolTiming,
+          abortSignal: input.abortSignal,
+        })
+      : undefined;
+    const reasoningOption = toProviderReasoningEffort(input.reasoningEffort);
+    /**
+     * F4: build the model-facing copy of the conversation.
+     *
+     * The stored `messages.parts_json` keeps the original `data-attachment`
+     * references (so cards survive a reload); the model sees text and, only when
+     * the model is vision-capable, an image file part. Nothing here contains a
+     * filesystem path or a `storage_key`.
+     */
+    const visionEnabled = isVisionSupported(input.provider.slug, input.modelId);
+    const modelUiMessages = await buildModelMessages({
+      uiMessages: input.uiMessages,
+      sessionId: input.session.id,
+      resolved: input.resolvedAttachments ?? new Map(),
+      visionEnabled,
+    });
+
+    // G7.1: prune only the model copy; persisted messages.parts_json stays intact.
+    const { messages: prunedUiMessages } = pruneModelMessages(modelUiMessages);
+    const modelMessages = inlineDataUrlModelParts(await convertToModelMessages(prunedUiMessages));
+
+    // G7.4: bounded root AGENTS.md; invalid/missing files safely return null.
+    // Chat Mode has no repository, so it skips repository instructions entirely.
+    const repoInstructions =
+      !isChatMode && workspace
+        ? await readRepoInstructions(workspace.local_path, workspace.slug)
+        : null;
+
+    const systemPrompt = isChatMode
+      ? buildChatSystemPrompt()
+      : buildSystemPrompt({
+          workspaceName: workspace?.name ?? 'workspace',
+          defaultBranch: workspace?.default_branch ?? 'main',
+          permissionMode: readOnlyMode ? 'read_only' : input.permissionMode,
+          planSlice: input.planSlice ?? null,
+          mode: input.mode,
+          repoInstructions,
+          runCommandEnabled: config.runCommandEnabled,
+          commandTimeoutSeconds,
+        });
+
+    const result = streamText({
+      model: compatible(input.modelId),
+      system: systemPrompt,
+      messages: modelMessages,
+      experimental_download: safeInlineMediaDownload,
+      ...(isChatMode && chatTools
+        ? { tools: chatTools, stopWhen: stepCountIs(5) }
+        : !isChatMode && tools
+          ? { tools, stopWhen: stepCountIs(25) }
+          : {}),
+      abortSignal: input.abortSignal,
+      // A4: without this the selector in ModelProviderModal was cosmetic.
+      ...(reasoningOption
+        ? { providerOptions: { mothership: { reasoningEffort: reasoningOption } } }
         : {}),
-    abortSignal: input.abortSignal,
-    // A4: without this the selector in ModelProviderModal was cosmetic.
-    ...(reasoningOption
-      ? { providerOptions: { mothership: { reasoningEffort: reasoningOption } } }
-      : {}),
-    onError: ({ error }) => {
-      // An upstream failure never reaches `onFinish`, so the run would stay
-      // `running` forever without this. D6: the steps that already finished are
-      // kept, because the operator paid for them.
-      // F7: the provider error may echo the request body; redact it first.
-      console.error('[agent] upstream error', redactForLog(error));
-      finalise({ status: 'failed', usage: usageMeter.totals(), text: '' });
-    },
-    onStepFinish: ({ usage }) => {
-      // D6: one finished step, counted once. This is the only place tokens are
-      // accumulated, so `onFinish` cannot add the same usage a second time.
-      usageMeter.record(usage);
-    },
-    onFinish: ({ text, usage, totalUsage, finishReason }) => {
-      /**
-       * D6-R2b: the aggregate is handed to `totals()` as a fallback, not recorded
-       * as a step. `totals()` uses it only when no step reported anything, so a
-       * provider that omits per-step usage still contributes its consumption
-       * without inventing a context occupancy — and finished steps are never
-       * counted twice.
-       */
-      finalise({
-        status: input.abortSignal.aborted
-          ? 'aborted'
-          : finishReason === 'error'
-            ? 'failed'
-            : 'completed',
-        usage: usageMeter.totals(totalUsage ?? usage),
-        text,
-      });
-    },
-  });
-
-  /**
-   * A7: persist the assistant turn with every part, not just its final text.
-   * Without the tool-call parts a replayed thread loses the cards that make the
-   * execution legible, and the next turn cannot see what the agent already did.
-   */
-  input.writer.merge(
-    result.toUIMessageStream({
-      sendReasoning: true,
-      originalMessages: input.uiMessages,
-      onFinish: ({ messages }) => {
-        const assistant = [...messages].reverse().find((message) => message.role === 'assistant');
-        if (!assistant) return;
-
-        insertMessage({
-          id: randomUUID(),
-          session_id: input.session.id,
-          role: 'assistant',
-          content: messageText(assistant),
-          parts_json: JSON.stringify(assistant.parts),
+      onError: ({ error }) => {
+        // An upstream failure never reaches `onFinish`, so the run would stay
+        // `running` forever without this. D6: the steps that already finished are
+        // kept, because the operator paid for them.
+        // F7: the provider error may echo the request body; redact it first.
+        console.error('[agent] upstream error', redactForLog(error));
+        finalise({ status: 'failed', usage: usageMeter.totals(), text: '' });
+      },
+      onStepFinish: ({ usage }) => {
+        // D6: one finished step, counted once. This is the only place tokens are
+        // accumulated, so `onFinish` cannot add the same usage a second time.
+        usageMeter.record(usage);
+      },
+      onFinish: ({ text, usage, totalUsage, finishReason }) => {
+        /**
+         * D6-R2b: the aggregate is handed to `totals()` as a fallback, not recorded
+         * as a step. `totals()` uses it only when no step reported anything, so a
+         * provider that omits per-step usage still contributes its consumption
+         * without inventing a context occupancy — and finished steps are never
+         * counted twice.
+         */
+        finalise({
+          status: input.abortSignal.aborted
+            ? 'aborted'
+            : finishReason === 'error'
+              ? 'failed'
+              : 'completed',
+          usage: usageMeter.totals(totalUsage ?? usage),
+          text,
         });
       },
-    }),
-  );
+    });
+
+    /**
+     * A7: persist the assistant turn with every part, not just its final text.
+     * Without the tool-call parts a replayed thread loses the cards that make the
+     * execution legible, and the next turn cannot see what the agent already did.
+     */
+    input.writer.merge(
+      result.toUIMessageStream({
+        sendReasoning: true,
+        originalMessages: input.uiMessages,
+        onFinish: ({ messages }) => {
+          const assistant = [...messages].reverse().find((message) => message.role === 'assistant');
+          if (!assistant) return;
+
+          insertMessage({
+            id: randomUUID(),
+            session_id: input.session.id,
+            role: 'assistant',
+            content: messageText(assistant),
+            parts_json: JSON.stringify(assistant.parts),
+          });
+        },
+      }),
+    );
+  } catch (error) {
+    finalise({
+      status: input.abortSignal.aborted ? 'aborted' : 'failed',
+      usage: usageMeter.totals(),
+      text: '',
+    });
+    throw error;
+  }
 }

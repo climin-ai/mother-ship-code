@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as MenuPrimitive from '@ui-sdk/react/menu';
-import { cn } from 'cn';
+import { cn } from '@/lib/utils';
 import { CaretRightIcon, CheckIcon } from '@phosphor-icons/react';
 
 function DropdownMenu({ ...props }: React.ComponentProps<typeof MenuPrimitive.Menu>) {

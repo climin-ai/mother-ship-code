@@ -9,7 +9,7 @@ This file is the mandatory rulebook for every AI coding assistant (OpenCode, Cla
 1. **Mothership Code** is a self-hosted, browser-based AI coding agent deployed exclusively on a Linux VPS via Docker Compose and Caddy Auto-HTTPS.
 2. Developers connect any OpenAI-compatible API (**Fireworks Nexus**, **Climin AI Gateway**, or custom endpoints) to clone GitHub repos, edit files, run shell commands, and open Pull Requests without a local machine.
 3. The stack is 100% TypeScript in a `pnpm` monorepo: **React + Vite + Tailwind CSS + shadcn/ui + `@ai-sdk/react`** on the frontend, **Node.js 22 + Hono + `@ai-sdk/openai-compatible` + SQLite (`better-sqlite3`)** on the backend.
-4. The agent operates strictly through **6 sandboxed tools** (`list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`) guarded by canonical path-jails, timeouts, and 4-tier VPS SSD permissions.
+4. The agent operates strictly through **7 sandboxed tools** (`list_files`, `read_file`, `write_file`, `search_code`, `run_command`, `git_diff`, and read-only `web_fetch`) guarded by canonical path-jails, SSRF blocklists, timeouts, and 4-tier VPS SSD permissions.
 5. The UI follows a strict solid-color matte dark charcoal design system with cherry royal dark red and royal dark blue accents—zero neon glows and zero glassmorphism.
 
 ---
@@ -18,7 +18,7 @@ This file is the mandatory rulebook for every AI coding assistant (OpenCode, Cla
 
 Before writing code, read the relevant source-of-truth documents. If two documents ever appear to disagree, follow this priority order:
 
-1. **`PRD.md`** — Product scope, features, 6-tool rules, and Buildathon MVP boundaries.
+1. **`PRD.md`** — Product scope, features, 7-tool rules, and Buildathon MVP boundaries.
 2. **`DESIGN.md`** — Strict solid-only HEX color palette, typography, spacing, 6-state component specs, and accessibility rules.
 3. **`ARCHITECTURE.md`** — Locked tech stack, monorepo folder structure, data flow, state management, and naming conventions.
 4. **`docs/DATABASE.md`** — SQLite tables, constraints, indexes, migrations, and encryption rules.

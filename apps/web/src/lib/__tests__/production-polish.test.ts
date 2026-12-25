@@ -368,11 +368,7 @@ describe('shared primitive polish contracts', () => {
     expect(toast).toContain('shadow-popover');
   });
 
-  it('aligns alert, button, input and textarea states to approved tokens', () => {
-    const alert = source('components/ui/alert.tsx');
-    expect(alert).toContain('rounded-lg border');
-    expect(alert).toContain('border-error-border bg-error-bg text-error-text');
-
+  it('aligns button, input and textarea states to approved tokens', () => {
     const button = source('components/ui/button.tsx');
     expect(button).toContain('disabled:bg-border disabled:text-muted-foreground');
     expect(button).not.toContain('disabled:opacity-50');

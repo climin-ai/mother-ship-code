@@ -46,27 +46,53 @@ const DARK_THEME = 'github-dark-high-contrast';
 let agentCodeHighlighter: Promise<HighlighterCore> | null = null;
 
 // Streamed code changes on every chunk, and each version is a new key, so the
-// cache keeps only the most recently used entries.
-const TOKEN_CACHE_LIMIT = 50;
-const tokenCache = new Map<string, AgentCodeTokenLines>();
+// cache is bounded by both entry count and total cached characters.
+export const TOKEN_CACHE_LIMIT = 50;
+export const TOKEN_CACHE_MAX_CHARS = 100_000;
+export const TOKEN_CACHE_MAX_ENTRY_CHARS = 25_000;
 
-function readTokens(key: string) {
-  const lines = tokenCache.get(key);
-  if (lines) {
-    tokenCache.delete(key);
-    tokenCache.set(key, lines);
-  }
-  return lines;
+interface TokenCacheEntry {
+  lines: AgentCodeTokenLines;
+  chars: number;
 }
 
-function storeTokens(key: string, lines: AgentCodeTokenLines) {
+const tokenCache = new Map<string, TokenCacheEntry>();
+let tokenCacheChars = 0;
+
+function readTokens(key: string) {
+  const entry = tokenCache.get(key);
+  if (!entry) return undefined;
   tokenCache.delete(key);
-  tokenCache.set(key, lines);
-  while (tokenCache.size > TOKEN_CACHE_LIMIT) {
-    const oldest = tokenCache.keys().next().value;
-    if (oldest === undefined) break;
-    tokenCache.delete(oldest);
+  tokenCache.set(key, entry);
+  return entry.lines;
+}
+
+export function storeTokens(key: string, lines: AgentCodeTokenLines) {
+  const chars = key.length;
+  const previous = tokenCache.get(key);
+  if (previous) {
+    tokenCache.delete(key);
+    tokenCacheChars -= previous.chars;
   }
+  if (chars > TOKEN_CACHE_MAX_ENTRY_CHARS) return;
+
+  tokenCache.set(key, { lines, chars });
+  tokenCacheChars += chars;
+  while (tokenCache.size > TOKEN_CACHE_LIMIT || tokenCacheChars > TOKEN_CACHE_MAX_CHARS) {
+    const oldest = tokenCache.entries().next().value;
+    if (!oldest) break;
+    tokenCache.delete(oldest[0]);
+    tokenCacheChars -= oldest[1].chars;
+  }
+}
+
+export function getTokenCacheStatsForTests() {
+  return { size: tokenCache.size, chars: tokenCacheChars };
+}
+
+export function resetTokenCacheForTests() {
+  tokenCache.clear();
+  tokenCacheChars = 0;
 }
 
 function getAgentCodeHighlighter() {
@@ -108,7 +134,7 @@ function tokenCacheKey(code: string, language: AgentCodeLanguage) {
 
 export function useAgentCodeTokens(code: string, language: AgentCodeLanguage) {
   const key = tokenCacheKey(code, language);
-  const cached = tokenCache.get(key);
+  const cached = tokenCache.get(key)?.lines;
   const [result, setResult] = useState<{
     key: string;
     code: string;

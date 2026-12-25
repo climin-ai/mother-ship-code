@@ -578,6 +578,59 @@ export function listMessagesBySession(sessionId: string): MessageRow[] {
     .all(sessionId);
 }
 
+export interface MessagePage {
+  messages: MessageRow[];
+  hasMore: boolean;
+  nextBefore: string | null;
+}
+
+/**
+ * Cursor-paginated session message loader. Returns the latest `limit` messages
+ * strictly before `before` (when given) in chronological ASC order. Returns
+ * `null` when the supplied `before` cursor does not belong to this session.
+ */
+export function listMessagesBySessionPage(
+  sessionId: string,
+  options: { limit: number; before?: string },
+): MessagePage | null {
+  const db = getDb();
+  let rows: MessageRow[];
+
+  if (options.before) {
+    const cursor = db
+      .prepare<[string, string], { created_at: string; rowid: number }>(
+        `SELECT created_at, rowid FROM messages WHERE id = ? AND session_id = ?`,
+      )
+      .get(options.before, sessionId);
+    if (!cursor) return null;
+
+    rows = db
+      .prepare<[string, string, string, number, number], MessageRow>(
+        `SELECT * FROM messages
+          WHERE session_id = ?
+            AND (created_at < ? OR (created_at = ? AND rowid < ?))
+          ORDER BY created_at DESC, rowid DESC
+          LIMIT ?`,
+      )
+      .all(sessionId, cursor.created_at, cursor.created_at, cursor.rowid, options.limit + 1);
+  } else {
+    rows = db
+      .prepare<[string, number], MessageRow>(
+        `SELECT * FROM messages
+          WHERE session_id = ?
+          ORDER BY created_at DESC, rowid DESC
+          LIMIT ?`,
+      )
+      .all(sessionId, options.limit + 1);
+  }
+
+  const hasMore = rows.length > options.limit;
+  const page = (hasMore ? rows.slice(0, options.limit) : rows).reverse();
+  const nextBefore = hasMore && page[0] ? page[0].id : null;
+
+  return { messages: page, hasMore, nextBefore };
+}
+
 export interface InsertMessageInput {
   id: string;
   session_id: string;

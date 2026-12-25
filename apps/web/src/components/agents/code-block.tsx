@@ -1,7 +1,7 @@
 'use client';
 // beui.dev/components/agents/chat-app
 
-import { Check, Copy, FileCode2, LoaderCircle } from 'lucide-react';
+import { Check, CircleNotch, Copy, FileCode } from '@phosphor-icons/react';
 import { motion, useReducedMotion } from 'motion/react';
 import { type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
 import {
@@ -117,7 +117,7 @@ export function CodeBlock({
       )}
     >
       <div className="flex h-10 items-center gap-2 border-b border-line px-3">
-        <FileCode2 aria-hidden="true" className="size-3.5 shrink-0 text-ink-secondary" />
+        <FileCode aria-hidden="true" className="size-3.5 shrink-0 text-ink-secondary" />
         {filename ? (
           <span className="min-w-0 truncate font-mono text-code text-ink">{filename}</span>
         ) : null}
@@ -132,7 +132,7 @@ export function CodeBlock({
         >
           <IconSwap id={streaming ? 'writing' : 'ready'}>
             {streaming ? (
-              <LoaderCircle className={cn('size-3', !reduce && 'animate-spin')} />
+              <CircleNotch className={cn('size-3', !reduce && 'animate-spin')} />
             ) : (
               <Check className="size-3" />
             )}

@@ -150,9 +150,23 @@ export async function executeRunCommand(
     child.stdout.on('data', append);
     child.stderr.on('data', append);
 
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      killTree();
+      resolve({ ok: false, output: 'Aborted by operator' });
+    };
+
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      ctx.abortSignal?.removeEventListener('abort', onAbort);
+    };
+
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      cleanup();
       killTree();
       resolve({
         ok: false,
@@ -164,18 +178,10 @@ export async function executeRunCommand(
     child.on('error', (error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       console.error('[runner] command spawn failed', redactForLog(error));
       resolve({ ok: false, output: 'Failed to start command' });
     });
-
-    const onAbort = (): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      killTree();
-      resolve({ ok: false, output: 'Aborted by operator' });
-    };
 
     if (ctx.abortSignal) {
       if (ctx.abortSignal.aborted) {
@@ -188,7 +194,7 @@ export async function executeRunCommand(
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
 
       const exitCode = code ?? -1;
       const body = output.trim().length > 0 ? output.trimEnd() : '(no output)';

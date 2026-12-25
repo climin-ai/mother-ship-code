@@ -9,7 +9,7 @@ import { issueSessionToken } from '../../auth/middleware.js';
 import { config, SESSION_COOKIE_NAME } from '../../config.js';
 import { getDb, initDatabase } from '../../db/client.js';
 import { runMigrations, seedDatabase } from '../../db/migrations.js';
-import { insertSession, insertWorkspace } from '../../db/queries.js';
+import { insertMessage, insertSession, insertWorkspace } from '../../db/queries.js';
 import { createSessionRoutes, sanitizeExportSessionId } from '../sessions.routes.js';
 
 let app: Hono;
@@ -113,5 +113,90 @@ describe('Security B3 session export header sanitization', () => {
     expect(sanitizeExportSessionId('abc"DEF;../\\\r\n')).toBe('abc_DEF_______');
     expect(sanitizeExportSessionId('')).toBe('session');
     expect(sanitizeExportSessionId('x'.repeat(300)).length).toBe(128);
+  });
+});
+
+describe('GET /api/v1/sessions/:id optional message pagination', () => {
+  it('pages backward with limit/before while keeping chronological order and full default', async () => {
+    const pagedSessionId = randomUUID();
+    insertSession({
+      id: pagedSessionId,
+      workspace_id: workspaceId,
+      kind: 'code',
+      provider_id: 'prov_fireworks',
+      title: 'pagination test',
+      model_id: 'accounts/fireworks/models/deepseek-v3p1',
+      mode: 'build',
+      reasoning_effort: 'max',
+      permission_mode: 'workspace_jail',
+    });
+
+    const ids: string[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      const id = `msg-${i}-${randomUUID()}`;
+      ids.push(id);
+      insertMessage({
+        id,
+        session_id: pagedSessionId,
+        role: i % 2 === 1 ? 'user' : 'assistant',
+        content: `message ${i}`,
+        parts_json: null,
+      });
+    }
+
+    // Default (no params) keeps all 5 messages in chronological order.
+    const fullRes = await api(`/api/v1/sessions/${pagedSessionId}`);
+    expect(fullRes.status).toBe(200);
+    const full = (await fullRes.json()) as {
+      messages: Array<{ id: string }>;
+      messages_has_more?: boolean;
+    };
+    expect(full.messages.map((m) => m.id)).toEqual(ids);
+    expect(full.messages_has_more).toBeUndefined();
+
+    // Latest 2 messages.
+    const page1Res = await api(`/api/v1/sessions/${pagedSessionId}?limit=2`);
+    expect(page1Res.status).toBe(200);
+    const page1 = (await page1Res.json()) as {
+      messages: Array<{ id: string }>;
+      messages_has_more: boolean;
+      messages_next_before: string | null;
+    };
+    expect(page1.messages.map((m) => m.id)).toEqual(ids.slice(3, 5));
+    expect(page1.messages_has_more).toBe(true);
+    expect(page1.messages_next_before).toBe(ids[3]);
+
+    // Previous 2 messages using cursor.
+    const page2Res = await api(
+      `/api/v1/sessions/${pagedSessionId}?limit=2&before=${encodeURIComponent(page1.messages_next_before!)}`,
+    );
+    expect(page2Res.status).toBe(200);
+    const page2 = (await page2Res.json()) as {
+      messages: Array<{ id: string }>;
+      messages_has_more: boolean;
+      messages_next_before: string | null;
+    };
+    expect(page2.messages.map((m) => m.id)).toEqual(ids.slice(1, 3));
+    expect(page2.messages_has_more).toBe(true);
+    expect(page2.messages_next_before).toBe(ids[1]);
+
+    // Final page.
+    const page3Res = await api(
+      `/api/v1/sessions/${pagedSessionId}?limit=2&before=${encodeURIComponent(page2.messages_next_before!)}`,
+    );
+    expect(page3Res.status).toBe(200);
+    const page3 = (await page3Res.json()) as {
+      messages: Array<{ id: string }>;
+      messages_has_more: boolean;
+      messages_next_before: string | null;
+    };
+    expect(page3.messages.map((m) => m.id)).toEqual(ids.slice(0, 1));
+    expect(page3.messages_has_more).toBe(false);
+    expect(page3.messages_next_before).toBeNull();
+
+    // Validation errors on bad limit / unknown cursor.
+    expect((await api(`/api/v1/sessions/${pagedSessionId}?limit=0`)).status).toBe(400);
+    expect((await api(`/api/v1/sessions/${pagedSessionId}?limit=501`)).status).toBe(400);
+    expect((await api(`/api/v1/sessions/${pagedSessionId}?before=missing-id`)).status).toBe(400);
   });
 });

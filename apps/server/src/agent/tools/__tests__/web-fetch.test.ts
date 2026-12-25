@@ -50,6 +50,8 @@ describe('isBlockedIp', () => {
     '255.255.255.255',
     '::',
     '::1',
+    '2002:7f00:0001::',
+    '2001:0000:4136:e378:8000:63bf:3fff:fdd2',
     'fc00::1',
     'fd12:3456::1',
     'fe80::1',
@@ -106,6 +108,8 @@ describe('executeWebFetch URL and SSRF validation', () => {
     'http://172.16.0.1/',
     'http://192.168.1.1/',
     'http://[::1]/',
+    'http://[2002:7f00:0001::]/',
+    'http://[2001:0000::1]/',
     'http://[fc00::1]/',
     'http://[fe80::1]/',
     'http://[::ffff:169.254.169.254]/',
@@ -249,7 +253,29 @@ describe('executeWebFetch content handling', () => {
     expect(result.output).toContain('[Fetched URL: https://public.example/doc (text/html)');
     expect(result.output).toContain('Hello & welcome');
     expect(result.output).not.toContain('alert(1)');
+    expect(stripHtmlToText('<p>One<br/>Two</p><ul><li>Item</li></ul><!-- secret -->')).toBe(
+      'One\nTwo\n- Item',
+    );
+    expect(stripHtmlToText('<SCRIPT type="text/javascript">bad()</SCRIPT>ok')).toBe('ok');
+    expect(stripHtmlToText('<svg><g>hidden</g></svg>after')).toBe('after');
     expect(result.output).not.toContain('svg-secret');
+  });
+
+  it('strips large HTML with many unclosed tags or blocks in linear time', () => {
+    const cases = [
+      { name: 'unclosed scripts', html: '<script>'.repeat(10_000) + 'tail' },
+      { name: 'unclosed anchors', html: '<a '.repeat(10_000) },
+      { name: 'unclosed comments', html: '<!--'.repeat(10_000) + 'tail' },
+      { name: 'unclosed style', html: '<style>'.repeat(10_000) + 'tail' },
+    ];
+
+    for (const testCase of cases) {
+      const startedAt = performance.now();
+      const output = stripHtmlToText(testCase.html);
+      const elapsedMs = performance.now() - startedAt;
+      expect(elapsedMs, `${testCase.name} took ${Math.round(elapsedMs)}ms`).toBeLessThan(50);
+      expect(typeof output).toBe('string');
+    }
   });
 
   it('truncates extracted output to 50 KB and marks truncated', async () => {

@@ -149,7 +149,7 @@ export type ProviderUrlValidationResult =
   { ok: true; url: ParsedProviderUrl; canonicalUrl: string } | { ok: false; message: string };
 
 const BLOCKED_INTERNAL_HOSTNAMES = new Set(['runner', 'caddy', 'app']);
-const BLOCKED_METADATA_HOSTNAMES = [
+export const BLOCKED_METADATA_HOSTNAMES: ReadonlySet<string> = new Set([
   'metadata.google.internal',
   'metadata.goog',
   'metadata.azure.com',
@@ -159,7 +159,7 @@ const BLOCKED_METADATA_HOSTNAMES = [
   'instance-data',
   'instance-data.ec2.internal',
   'metadata',
-];
+]);
 
 /** Normalize a URL hostname for comparisons (brackets, zone IDs, trailing dot, case). */
 export function normalizeProviderHostname(hostname: string): string {
@@ -173,7 +173,7 @@ export function normalizeProviderHostname(hostname: string): string {
   return normalized;
 }
 
-function parseProviderIPv4(value: string): [number, number, number, number] | null {
+export function parseIpv4(value: string): [number, number, number, number] | null {
   const parts = value.split('.');
   if (parts.length !== 4) return null;
   const octets = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : NaN));
@@ -183,12 +183,12 @@ function parseProviderIPv4(value: string): [number, number, number, number] | nu
   return octets as [number, number, number, number];
 }
 
-function parseProviderIPv6(value: string): number[] | null {
+export function parseIpv6(value: string): number[] | null {
   let address = value.toLowerCase();
   if (address.includes('.')) {
     const lastColon = address.lastIndexOf(':');
     if (lastColon === -1) return null;
-    const embedded = parseProviderIPv4(address.slice(lastColon + 1));
+    const embedded = parseIpv4(address.slice(lastColon + 1));
     if (!embedded) return null;
     const high = ((embedded[0] << 8) | embedded[1]).toString(16);
     const low = ((embedded[2] << 8) | embedded[3]).toString(16);
@@ -217,28 +217,10 @@ function parseProviderIPv6(value: string): number[] | null {
   return parsed.every((group) => Number.isFinite(group)) ? parsed : null;
 }
 
-function isBlockedIPv4Octets(a: number, b: number): boolean {
-  return a === 169 && b === 254;
-}
-
-/** True when an IP literal is link-local, AWS IPv6 IMDS or a mapped link-local address. */
-export function isBlockedProviderAddress(address: string): boolean {
-  const host = normalizeProviderHostname(address);
-  if (host.length === 0) return false;
-
-  const ipv4 = parseProviderIPv4(host);
-  if (ipv4) return isBlockedIPv4Octets(ipv4[0], ipv4[1]);
-
-  const ipv6 = parseProviderIPv6(host);
-  if (!ipv6) return false;
-
-  // fe80::/10 link-local IPv6.
-  if (((ipv6[0] ?? 0) & 0xffc0) === 0xfe80) return true;
-  // AWS IPv6 IMDS: fd00:ec2::254.
-  const awsImds = [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
-  if (awsImds.every((group, index) => ipv6[index] === group)) return true;
-
-  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) forms.
+/** Extract the embedded IPv4 octets from an IPv4-mapped or IPv4-compatible IPv6 address. */
+export function unwrapEmbeddedIpv4(
+  ipv6: readonly number[],
+): [number, number, number, number] | null {
   const mapped =
     ipv6[0] === 0 &&
     ipv6[1] === 0 &&
@@ -253,12 +235,37 @@ export function isBlockedProviderAddress(address: string): boolean {
     ipv6[3] === 0 &&
     ipv6[4] === 0 &&
     ipv6[5] === 0;
-  if (mapped || compatible) {
-    const high = ipv6[6] ?? 0;
-    const first = (high >> 8) & 0xff;
-    const second = high & 0xff;
-    return isBlockedIPv4Octets(first, second);
-  }
+  if (!mapped && !compatible) return null;
+
+  const high = ipv6[6] ?? 0;
+  const low = ipv6[7] ?? 0;
+  return [(high >> 8) & 0xff, high & 0xff, (low >> 8) & 0xff, low & 0xff];
+}
+
+function isBlockedIPv4Octets(a: number, b: number): boolean {
+  return a === 169 && b === 254;
+}
+
+/** True when an IP literal is link-local, AWS IPv6 IMDS or a mapped link-local address. */
+export function isBlockedProviderAddress(address: string): boolean {
+  const host = normalizeProviderHostname(address);
+  if (host.length === 0) return false;
+
+  const ipv4 = parseIpv4(host);
+  if (ipv4) return isBlockedIPv4Octets(ipv4[0], ipv4[1]);
+
+  const ipv6 = parseIpv6(host);
+  if (!ipv6) return false;
+
+  // fe80::/10 link-local IPv6.
+  if (((ipv6[0] ?? 0) & 0xffc0) === 0xfe80) return true;
+  // AWS IPv6 IMDS: fd00:ec2::254.
+  const awsImds = [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
+  if (awsImds.every((group, index) => ipv6[index] === group)) return true;
+
+  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) forms.
+  const embedded = unwrapEmbeddedIpv4(ipv6);
+  if (embedded) return isBlockedIPv4Octets(embedded[0], embedded[1]);
 
   return false;
 }
@@ -272,10 +279,8 @@ export function isBlockedProviderHostname(
   if (host.length === 0) return false;
   if (isBlockedProviderAddress(host)) return true;
   if (BLOCKED_INTERNAL_HOSTNAMES.has(host)) return true;
-  if (
-    BLOCKED_METADATA_HOSTNAMES.some((blocked) => host === blocked || host.endsWith(`.${blocked}`))
-  ) {
-    return true;
+  for (const blocked of BLOCKED_METADATA_HOSTNAMES) {
+    if (host === blocked || host.endsWith(`.${blocked}`)) return true;
   }
 
   for (const blocked of options.blockedHostnames ?? []) {

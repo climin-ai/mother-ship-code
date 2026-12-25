@@ -562,6 +562,7 @@ Use the enum values in `docs/DATABASE.md` §2. Session modes are `build`, `plan`
 
 #### `GET /api/v1/sessions/:id`
 * **Purpose:** Fetch a single session along with its chronological `messages` and recent `runs` telemetry (Agent Canvas + Context Drawer).
+* **Query Parameters (optional):** `limit` (`1..500`, defaults to `100` when `before` is provided) and `before` (message ID cursor). When either parameter is supplied, the endpoint returns the latest `limit` messages strictly before `before` in chronological order plus `messages_has_more` and `messages_next_before`. Omitting both keeps the full message list; `GET /api/v1/sessions/:id/export` always exports full history.
 * **Auth Required:** Yes (`admin`)
 * **Request Headers:** `Cookie: mothership_session=<jwt>`
 * **Success Response (`200 OK`):**

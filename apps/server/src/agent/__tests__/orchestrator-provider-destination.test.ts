@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   insertMessage: vi.fn(),
   insertToolCall: vi.fn(),
   completeToolCall: vi.fn(),
+  discardRunApprovals: vi.fn(),
+  convertToModelMessages: vi.fn(async () => []),
   streamText: vi.fn(),
   createOpenAICompatible: vi.fn(),
 }));
@@ -23,12 +25,12 @@ vi.mock('../../db/queries.js', () => ({
 
 vi.mock('../approvals.js', () => ({
   createApproval: vi.fn(),
-  discardRunApprovals: vi.fn(),
+  discardRunApprovals: mocks.discardRunApprovals,
 }));
 
 vi.mock('ai', () => ({
   streamText: mocks.streamText,
-  convertToModelMessages: vi.fn(async () => []),
+  convertToModelMessages: mocks.convertToModelMessages,
   stepCountIs: vi.fn(() => () => false),
   tool: vi.fn((definition: unknown) => definition),
 }));
@@ -89,6 +91,11 @@ function turn(baseUrl: string): Promise<void> {
 beforeEach(() => {
   mocks.createOpenAICompatible.mockReset();
   mocks.streamText.mockReset();
+  mocks.insertRun.mockClear();
+  mocks.completeRun.mockClear();
+  mocks.discardRunApprovals.mockClear();
+  mocks.convertToModelMessages.mockReset();
+  mocks.convertToModelMessages.mockResolvedValue([]);
   mocks.createOpenAICompatible.mockReturnValue((modelId: string) => ({ modelId }));
   mocks.streamText.mockReturnValue({ toUIMessageStream: () => ({}) });
 });
@@ -125,6 +132,77 @@ describe('AUD-04 orchestrator provider destination enforcement', () => {
       experimental_download?: unknown;
     };
     expect(options.experimental_download).toBe(safeInlineMediaDownload);
+  });
+
+  it('finalises a run as failed if setup throws before streamText starts', async () => {
+    mocks.convertToModelMessages.mockRejectedValueOnce(new Error('conversion failed'));
+
+    await expect(turn('http://127.0.0.1:11434/v1')).rejects.toThrow('conversion failed');
+
+    expect(mocks.insertRun).toHaveBeenCalledTimes(1);
+    expect(mocks.completeRun).toHaveBeenCalledTimes(1);
+    expect(mocks.completeRun).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'failed', error_code: 'UPSTREAM_ERROR' }),
+    );
+    expect(mocks.discardRunApprovals).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips inserting a run when abortSignal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await runAgentTurn({
+      session,
+      workspace: null,
+      provider: provider('http://127.0.0.1:11434/v1'),
+      modelId: 'mock-model',
+      permissionMode: 'workspace_jail',
+      uiMessages: [
+        { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+      ] as UIMessage[],
+      mode: 'chat',
+      writer: { merge: vi.fn() } as never,
+      abortSignal: controller.signal,
+    });
+
+    expect(mocks.insertRun).not.toHaveBeenCalled();
+    expect(mocks.streamText).not.toHaveBeenCalled();
+  });
+
+  it('removes its abort listener when a run finishes normally', async () => {
+    const controller = new AbortController();
+    const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+
+    await runAgentTurn({
+      session,
+      workspace: null,
+      provider: provider('http://127.0.0.1:11434/v1'),
+      modelId: 'mock-model',
+      permissionMode: 'workspace_jail',
+      uiMessages: [
+        { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
+      ] as UIMessage[],
+      mode: 'chat',
+      writer: { merge: vi.fn() } as never,
+      abortSignal: controller.signal,
+    });
+
+    const streamArgs = mocks.streamText.mock.calls[0]?.[0] as {
+      onFinish?: (args: {
+        text: string;
+        usage: undefined;
+        totalUsage: undefined;
+        finishReason: string;
+      }) => void;
+    };
+    streamArgs.onFinish?.({
+      text: 'done',
+      usage: undefined,
+      totalUsage: undefined,
+      finishReason: 'stop',
+    });
+
+    expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
   });
 });
 

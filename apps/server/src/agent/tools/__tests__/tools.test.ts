@@ -415,6 +415,20 @@ describe('run_command', () => {
     }
   });
 
+  it('removes its abort listener after a local command exits', async () => {
+    const controller = new AbortController();
+    const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+
+    const result = await executeRunCommand(
+      ctx({ abortSignal: controller.signal }),
+      { command: 'echo clean' },
+      { timeoutMs: 5_000 },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+
   it('kills a command that exceeds the timeout', async () => {
     // The production timeout is 60s; the seam shortens it so the kill path is
     // covered without making the suite wait a minute.

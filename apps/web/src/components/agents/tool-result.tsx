@@ -2,18 +2,18 @@
 // beui.dev/components/agents/chat-app
 
 import {
-  Ban,
-  Braces,
+  ArrowCounterClockwise,
+  BracketsCurly,
+  CaretDown,
   Check,
-  ChevronDown,
-  CircleCheck,
-  CircleX,
+  CheckCircle,
+  CircleNotch,
   Copy,
-  LoaderCircle,
-  RotateCcw,
-  SquareTerminal,
+  Prohibit,
+  TerminalWindow,
   Wrench,
-} from 'lucide-react';
+  XCircle,
+} from '@phosphor-icons/react';
 import { motion, useReducedMotion } from 'motion/react';
 import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 import { AgentCode, type AgentCodeLanguage } from '@/components/agents/agent-code';
@@ -109,18 +109,18 @@ function getStatusClass(status: ToolResultStatus) {
 }
 
 function KindIcon({ kind }: { kind: ToolResultKind }) {
-  if (kind === 'terminal') return <SquareTerminal className="size-4" />;
-  if (kind === 'request') return <Braces className="size-4" />;
+  if (kind === 'terminal') return <TerminalWindow className="size-4" />;
+  if (kind === 'request') return <BracketsCurly className="size-4" />;
   return <Wrench className="size-4" />;
 }
 
 function StatusIcon({ status, reduce }: { status: ToolResultStatus; reduce: boolean }) {
   if (status === 'running') {
-    return <LoaderCircle className={cn('size-3', !reduce && 'animate-spin')} />;
+    return <CircleNotch className={cn('size-3', !reduce && 'animate-spin')} />;
   }
-  if (status === 'success') return <CircleCheck className="size-3" />;
-  if (status === 'error') return <CircleX className="size-3" />;
-  return <Ban className="size-3" />;
+  if (status === 'success') return <CheckCircle className="size-3" />;
+  if (status === 'error') return <XCircle className="size-3" />;
+  return <Prohibit className="size-3" />;
 }
 
 function ToolResultAction({
@@ -280,7 +280,7 @@ export function ToolResult({
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
           className="shrink-0 text-ink-secondary transition-colors group-hover:text-ink"
         >
-          <ChevronDown className="size-3.5" />
+          <CaretDown className="size-3.5" />
         </motion.span>
       </button>
 
@@ -308,7 +308,7 @@ export function ToolResult({
                 ) : null}
                 {onRetry ? (
                   <ToolResultAction label={t('retry')} onClick={onRetry}>
-                    <RotateCcw className="size-3.5" />
+                    <ArrowCounterClockwise className="size-3.5" />
                   </ToolResultAction>
                 ) : null}
               </div>

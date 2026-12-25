@@ -1,7 +1,7 @@
 'use client';
 // beui.dev/components/agents/context-meter
 
-import { ChevronDown, LoaderCircle, Shrink, TriangleAlert } from 'lucide-react';
+import { CaretDown, CircleNotch, ArrowsInSimple, Warning } from '@phosphor-icons/react';
 import {
   AnimatePresence,
   animate,
@@ -334,7 +334,7 @@ export function ContextMeter({
   );
   // Points the way the panel folds back: down toward a pill below it, up otherwise.
   const chevron = (
-    <ChevronDown
+    <CaretDown
       aria-hidden="true"
       className={cn('size-4 text-muted-foreground', side === 'bottom' && 'rotate-180')}
     />
@@ -468,9 +468,9 @@ export function ContextMeter({
                               )}
                             >
                               {compacting ? (
-                                <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                                <CircleNotch aria-hidden="true" className="size-4 animate-spin" />
                               ) : (
-                                <Shrink aria-hidden="true" className="size-4" />
+                                <ArrowsInSimple aria-hidden="true" className="size-4" />
                               )}
                             </button>
                           </Tooltip>
@@ -530,7 +530,7 @@ export function ContextMeter({
                           variants={ITEM}
                           className={cn('mt-3 flex items-start gap-1.5 text-xs', LEVEL_TEXT[level])}
                         >
-                          <TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+                          <Warning aria-hidden="true" className="mt-px size-3.5 shrink-0" />
                           {level === 'danger' ? t('danger') : t('warning')}
                         </motion.p>
                       )}

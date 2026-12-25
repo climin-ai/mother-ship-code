@@ -18,6 +18,7 @@ import {
   findWorkspaceById,
   insertSession,
   listMessagesBySession,
+  listMessagesBySessionPage,
   listRecentRuns,
   listToolCallsBySession,
   listSessions,
@@ -179,19 +180,53 @@ export function createSessionRoutes(options: SessionRouteOptions = {}): Hono {
       throw new ApiError('NOT_FOUND', 'Session not found');
     }
 
+    const rawLimit = c.req.query('limit');
+    const rawBefore = c.req.query('before');
+    const paginated = rawLimit !== undefined || rawBefore !== undefined;
+
+    let messages;
+    let pagination: { messages_has_more: boolean; messages_next_before: string | null } | null =
+      null;
+
+    if (paginated) {
+      const limit = rawLimit !== undefined ? Number(rawLimit) : 100;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+        throw new ApiError('VALIDATION_ERROR', 'limit must be an integer between 1 and 500', {
+          field: 'limit',
+        });
+      }
+      const page = listMessagesBySessionPage(id, {
+        limit,
+        ...(rawBefore ? { before: rawBefore } : {}),
+      });
+      if (!page) {
+        throw new ApiError('VALIDATION_ERROR', 'Invalid message cursor for this session', {
+          field: 'before',
+        });
+      }
+      messages = page.messages;
+      pagination = {
+        messages_has_more: page.hasMore,
+        messages_next_before: page.nextBefore,
+      };
+    } else {
+      messages = listMessagesBySession(id);
+    }
+
     return c.json({
       session: {
         ...toSessionDto(session),
         // Summed across every run, not just the recent page (docs/API.md §3.4).
         cache_read_tokens: sumCacheReadTokens(id),
       },
-      messages: listMessagesBySession(id).map((message) => ({
+      messages: messages.map((message) => ({
         id: message.id,
         role: message.role,
         content: message.content,
         parts_json: message.parts_json,
         created_at: message.created_at,
       })),
+      ...(pagination ?? {}),
       // D6: cost is reported with its availability, not as a bare zero.
       runs: listRecentRuns(id).map(toRunDto),
       /**

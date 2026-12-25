@@ -1,7 +1,7 @@
 'use client';
 // beui.dev/components/agents/agent-activity
 
-import { ChevronDown } from 'lucide-react';
+import { CaretDown } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AgentDisclosure } from '@/components/agents/agent-disclosure';
@@ -204,7 +204,7 @@ export function AgentActivity({
             transition={reduce ? { duration: 0 } : SPRING_SWAP}
             className="inline-flex shrink-0 text-muted-foreground/70 group-hover:text-foreground"
           >
-            <ChevronDown className="size-3.5" />
+            <CaretDown className="size-3.5" />
           </motion.span>
         </button>
       )}

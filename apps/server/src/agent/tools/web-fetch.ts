@@ -2,7 +2,16 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import { TOOL_LIMITS, webFetchArgsSchema, type ToolResult } from '@mothership/shared';
+import {
+  BLOCKED_METADATA_HOSTNAMES,
+  TOOL_LIMITS,
+  normalizeProviderHostname as normalizeHostname,
+  parseIpv4,
+  parseIpv6,
+  unwrapEmbeddedIpv4,
+  webFetchArgsSchema,
+  type ToolResult,
+} from '@mothership/shared';
 import type { SandboxContext } from './sandbox.js';
 
 /**
@@ -56,69 +65,6 @@ export function setWebFetchTransportForTests(hooks: WebFetchTestHooks | null): v
   testHooks = hooks;
 }
 
-const BLOCKED_METADATA_HOSTNAMES = new Set([
-  'metadata.google.internal',
-  'metadata.goog',
-  'metadata.azure.com',
-  'metadata.azure.internal',
-  'metadata.tencentyun.com',
-  'metadata.aliyun.com',
-  'instance-data',
-  'instance-data.ec2.internal',
-  'metadata',
-]);
-
-function normalizeHostname(raw: string): string {
-  let host = raw.trim().toLowerCase();
-  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
-  const zoneIndex = host.indexOf('%');
-  if (zoneIndex !== -1) host = host.slice(0, zoneIndex);
-  while (host.endsWith('.')) host = host.slice(0, -1);
-  return host;
-}
-
-function parseIpv4(value: string): [number, number, number, number] | null {
-  const parts = value.split('.');
-  if (parts.length !== 4) return null;
-  const octets = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : NaN));
-  if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return null;
-  return octets as [number, number, number, number];
-}
-
-function parseIpv6(value: string): number[] | null {
-  let address = value.toLowerCase();
-  if (address.includes('.')) {
-    const lastColon = address.lastIndexOf(':');
-    if (lastColon === -1) return null;
-    const embedded = parseIpv4(address.slice(lastColon + 1));
-    if (!embedded) return null;
-    const high = ((embedded[0] << 8) | embedded[1]).toString(16);
-    const low = ((embedded[2] << 8) | embedded[3]).toString(16);
-    address = `${address.slice(0, lastColon + 1)}${high}:${low}`;
-  }
-
-  const doubleColon = address.indexOf('::');
-  let groups: string[];
-  if (doubleColon !== -1) {
-    if (address.indexOf('::', doubleColon + 2) !== -1) return null;
-    const left = address.slice(0, doubleColon);
-    const right = address.slice(doubleColon + 2);
-    const leftGroups = left.length > 0 ? left.split(':') : [];
-    const rightGroups = right.length > 0 ? right.split(':') : [];
-    const missing = 8 - leftGroups.length - rightGroups.length;
-    if (missing < 0) return null;
-    groups = [...leftGroups, ...Array<string>(missing).fill('0'), ...rightGroups];
-  } else {
-    groups = address.split(':');
-  }
-
-  if (groups.length !== 8) return null;
-  const parsed = groups.map((group) =>
-    /^[0-9a-f]{1,4}$/.test(group) ? Number.parseInt(group, 16) : NaN,
-  );
-  return parsed.every((group) => Number.isFinite(group)) ? parsed : null;
-}
-
 function isBlockedIpv4([a, b, c]: [number, number, number, number]): boolean {
   if (a === 0) return true; // 0.0.0.0/8
   if (a === 10) return true; // 10.0.0.0/8
@@ -136,8 +82,8 @@ function isBlockedIpv4([a, b, c]: [number, number, number, number]): boolean {
 }
 
 /**
- * True for every non-public/unsafe IPv4 or IPv6 address (including bracketed
- * and IPv4-mapped/compatible IPv6 forms).
+ * True for every non-public/unsafe IPv4 or IPv6 address (including bracketed,
+ * IPv4-mapped/compatible, 6to4 and Teredo IPv6 forms).
  */
 export function isBlockedIp(rawIp: string): boolean {
   const host = normalizeHostname(rawIp);
@@ -149,26 +95,8 @@ export function isBlockedIp(rawIp: string): boolean {
   const ipv6 = parseIpv6(host);
   if (!ipv6) return true;
 
-  const mapped =
-    ipv6[0] === 0 &&
-    ipv6[1] === 0 &&
-    ipv6[2] === 0 &&
-    ipv6[3] === 0 &&
-    ipv6[4] === 0 &&
-    ipv6[5] === 0xffff;
-  const compatible =
-    ipv6[0] === 0 &&
-    ipv6[1] === 0 &&
-    ipv6[2] === 0 &&
-    ipv6[3] === 0 &&
-    ipv6[4] === 0 &&
-    ipv6[5] === 0;
-
-  if (mapped || compatible) {
-    const high = ipv6[6] ?? 0;
-    const low = ipv6[7] ?? 0;
-    return isBlockedIpv4([(high >> 8) & 0xff, high & 0xff, (low >> 8) & 0xff, low & 0xff]);
-  }
+  const embedded = unwrapEmbeddedIpv4(ipv6);
+  if (embedded) return isBlockedIpv4(embedded);
 
   if (ipv6.every((group) => group === 0)) return true; // ::
   if (
@@ -186,7 +114,10 @@ export function isBlockedIp(rawIp: string): boolean {
   if ((ipv6[0]! & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   if ((ipv6[0]! & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
   if ((ipv6[0]! & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-  // Only global unicast (2000::/3) remains allowed.
+  // Transition ranges inside 2000::/3 that can tunnel arbitrary IPv4 targets.
+  if (ipv6[0] === 0x2002) return true; // 2002::/16 6to4
+  if (ipv6[0] === 0x2001 && ipv6[1] === 0x0000) return true; // 2001:0000::/32 Teredo
+  // Only remaining global unicast (2000::/3) addresses are allowed.
   return (ipv6[0]! & 0xe000) !== 0x2000;
 }
 
@@ -350,26 +281,163 @@ function decodeHtmlEntities(text: string): string {
   });
 }
 
-/** Strip HTML to clean readable text/Markdown, removing active/embedded blocks. */
+const SKIPPED_BLOCK_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'template']);
+const BLOCK_CLOSE_TAGS = new Set([
+  'p',
+  'div',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'main',
+  'aside',
+  'nav',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'li',
+  'tr',
+  'table',
+  'ul',
+  'ol',
+  'pre',
+  'blockquote',
+]);
+
+function isTagNameChar(code: number): boolean {
+  return (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 45;
+}
+
+function isTagBoundary(code: number): boolean {
+  return (
+    Number.isNaN(code) ||
+    code === 62 || // >
+    code === 47 || // /
+    code === 32 || // space
+    code === 9 || // \t
+    code === 10 || // \n
+    code === 13 || // \r
+    code === 12 // \f
+  );
+}
+
+/** Find the closing `</tagName...>` end index in O(n) from `from`, or -1 if absent. */
+function findClosingBlockEnd(lower: string, tagName: string, from: number): number {
+  const prefix = `</${tagName}`;
+  let searchFrom = from;
+  for (;;) {
+    const idx = lower.indexOf(prefix, searchFrom);
+    if (idx === -1) return -1;
+    const after = lower.charCodeAt(idx + prefix.length);
+    if (
+      after === 62 ||
+      after === 32 ||
+      after === 9 ||
+      after === 10 ||
+      after === 13 ||
+      after === 12
+    ) {
+      const gt = lower.indexOf('>', idx + prefix.length);
+      return gt === -1 ? -1 : gt + 1;
+    }
+    searchFrom = idx + prefix.length;
+  }
+}
+
+/**
+ * Strip HTML to clean readable text/Markdown in a single linear pass.
+ *
+ * Scanning with indexOf avoids the quadratic regex backtracking caused by
+ * unclosed `<script>`, `<style>`, comment, or `<a ` sequences in hostile pages,
+ * which would otherwise stall the single-threaded event loop past the timeout.
+ */
 export function stripHtmlToText(html: string): string {
-  let text = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ')
-    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript\s*>/gi, ' ')
-    .replace(/<svg\b[^>]*>[\s\S]*?<\/svg\s*>/gi, ' ')
-    .replace(/<template\b[^>]*>[\s\S]*?<\/template\s*>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ');
+  const lower = html.toLowerCase();
+  const out: string[] = [];
+  let i = 0;
 
-  text = text
-    .replace(/<\s*br\s*\/?>/gi, '\n')
-    .replace(
-      /<\/\s*(?:p|div|section|article|header|footer|main|aside|nav|h[1-6]|li|tr|table|ul|ol|pre|blockquote)\s*>/gi,
-      '\n',
-    )
-    .replace(/<\s*li\b[^>]*>/gi, '- ')
-    .replace(/<[^>]+>/g, ' ');
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      out.push(html.slice(i));
+      break;
+    }
+    if (lt > i) out.push(html.slice(i, lt));
 
-  text = decodeHtmlEntities(text);
+    if (lower.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      out.push(' ');
+      if (end === -1) break;
+      i = end + 3;
+      continue;
+    }
+
+    const next = lower.charCodeAt(lt + 1);
+    if (next === 47) {
+      // Closing tag `</...>`
+      let nameEnd = lt + 2;
+      while (nameEnd < lower.length && isTagNameChar(lower.charCodeAt(nameEnd))) nameEnd += 1;
+      const gt = html.indexOf('>', lt + 2);
+      if (gt === -1) {
+        out.push(html.slice(lt));
+        break;
+      }
+      const tagName = lower.slice(lt + 2, nameEnd);
+      out.push(BLOCK_CLOSE_TAGS.has(tagName) ? '\n' : ' ');
+      i = gt + 1;
+      continue;
+    }
+
+    if ((next >= 97 && next <= 122) || next === 33 || next === 63) {
+      // Opening tag, declaration, or processing instruction.
+      const gt = html.indexOf('>', lt + 1);
+      if (gt === -1) {
+        out.push(html.slice(lt));
+        break;
+      }
+
+      if (next >= 97 && next <= 122) {
+        let nameEnd = lt + 1;
+        while (nameEnd < lower.length && isTagNameChar(lower.charCodeAt(nameEnd))) nameEnd += 1;
+        const tagName = lower.slice(lt + 1, nameEnd);
+        const validBoundary = isTagBoundary(lower.charCodeAt(nameEnd));
+
+        if (validBoundary && SKIPPED_BLOCK_TAGS.has(tagName)) {
+          out.push(' ');
+          const selfClosing = tagName !== 'script' && gt > lt + 1 && html.charCodeAt(gt - 1) === 47;
+          if (selfClosing) {
+            i = gt + 1;
+            continue;
+          }
+          const closeEnd = findClosingBlockEnd(lower, tagName, gt + 1);
+          if (closeEnd === -1) break;
+          i = closeEnd;
+          continue;
+        }
+
+        if (validBoundary && tagName === 'br') {
+          out.push('\n');
+        } else if (validBoundary && tagName === 'li') {
+          out.push('- ');
+        } else {
+          out.push(' ');
+        }
+      } else {
+        out.push(' ');
+      }
+
+      i = gt + 1;
+      continue;
+    }
+
+    out.push('<');
+    i = lt + 1;
+  }
+
+  const text = decodeHtmlEntities(out.join(''));
   return text
     .split('\n')
     .map((line) => line.replace(/[ \t\f\v]+/g, ' ').trim())

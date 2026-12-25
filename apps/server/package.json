@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Mothership Code API \u2014 Hono, Vercel AI SDK, better-sqlite3 and the 6-tool sandbox.",
+  "description": "Mothership Code API \u2014 Hono, Vercel AI SDK, better-sqlite3 and the 7-tool sandbox.",
   "main": "dist/index.js",
   "scripts": {
     "dev": "cd ../.. && tsx watch --env-file-if-exists=.env apps/server/src/index.ts",
